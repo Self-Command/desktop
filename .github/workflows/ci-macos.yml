@@ -1,0 +1,50 @@
+# macOS test run, outside the PR-blocking path. GitHub-hosted macOS arm64 runners are capacity-constrained:
+# jobs sit queued until GitHub cancels them after 15 minutes ("The job was not acquired by Runner of type
+# hosted even after multiple attempts"), which turns a PR or main run red for a reason unrelated to the diff.
+# Keep the coverage on pushes to main, a weekly schedule and manual runs; the failure alert watches the "CI"
+# workflow (ci.yml) only, so a macOS runner shortage here does not page anyone.
+name: ci-macos
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # the pnpm version comes from "packageManager" in package.json
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build (course player, CLI, app shell)
+        run: pnpm build
+
+      - name: Skill playbooks match the CLI
+        run: node --test "skills/bilimind/test/*.test.mjs"
