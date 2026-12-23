@@ -1,5 +1,11 @@
 import tailwindcss from '@tailwindcss/vite'
 
+const apiBase = process.env.BILIMIND_API_BASE || 'app://bilimind/api'
+// A relative path or an absolute URL. Catches accidental values (e.g. a Windows shell rewriting /api into a drive path).
+if (!/^(\/|[a-z][a-z0-9+.-]*:)/i.test(apiBase)) {
+  throw new Error(`BILIMIND_API_BASE must be "/api" or a URL, got "${apiBase}". On Windows, use PowerShell or prefix the command with MSYS_NO_PATHCONV=1.`)
+}
+
 // The companion as a client-side SPA for the Electron shell. Its /api lives in the main process, on the same origin.
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
@@ -30,7 +36,9 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     public: {
-      apiBase: 'app://bilimind/api',
+      // The desktop serves the API in-process on app://bilimind/api; the web host is same-origin, so its build sets
+      // BILIMIND_API_BASE=/api.
+      apiBase,
       companionDemo: '',
     },
   },

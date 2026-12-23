@@ -1,0 +1,23 @@
+{
+  "name": "@bilimind/web",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "BiliMind self-hosted web host: serves the exported companion SPA and its API from one Node process, with single-user sign-in.",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "spa": "node scripts/spa.mjs",
+    "build": "node scripts/build.mjs",
+    "start": "node dist/main.cjs",
+    "typecheck": "node scripts/ensure-merged.mjs && tsc -p tsconfig.json --noEmit",
+    "test": "node scripts/ensure-merged.mjs && vitest run"
+  },
+  "devDependencies": {
+    "@bilimind/companion": "workspace:*",
+    "@bilimind/engine": "workspace:*",
+    "@types/node": "^24.0.0",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vitest": "5.0.3"
+  }
+}

@@ -463,7 +463,30 @@ async function readStreamedReply(res: Response, req: LlmRequest) {
   return { choices: content ? [{ message: { content }, finish_reason: finish }] : [], usage, model };
 }
 
-export const callJson: CallJson = async <T = unknown>(ctx: Ctx, req: LlmRequest): Promise<LlmResult<T>> => {
+// ---------------------------------------------------------------- who is watching (the web host's acceptance log)
+// Every model call goes through callJson or streamChat. Desktop and the CLI never set an observer; the web host uses
+// it to write local acceptance/usage events (never the prompt or reply).
+export interface LlmObservation {
+  ok: boolean
+  stage: string
+  provider: ProviderId
+  model: string
+  cached?: boolean
+  cost_usd?: number
+  prompt_tokens?: number
+  completion_tokens?: number
+  duration_ms?: number
+  /** Refused before reaching the provider: a cap, the reserve floor, or no key. */
+  blocked?: boolean
+  message?: string
+}
+let llmObserver: ((o: LlmObservation) => void) | null = null
+/** The web host's local acceptance log watches every model call here; desktop and the CLI never set one. */
+export function observeLlm(observer: ((o: LlmObservation) => void) | null): void { llmObserver = observer }
+function observed(o: LlmObservation): void { try { llmObserver?.(o) } catch { /* the log must never break a call */ } }
+const REFUSED = /\bcap\b|would cross|reserve you set|--max-usd|API key found/i
+
+const callJsonCore: CallJson = async <T = unknown>(ctx: Ctx, req: LlmRequest): Promise<LlmResult<T>> => {
   const cfg = activeConfig();
   const who = providerLabel(cfg.provider);
   if (!cfg.apiKey && needsKey(cfg.provider)) throw new BilimindError(`No ${who} API key found.`, keyHint(cfg.provider));
@@ -604,6 +627,24 @@ export const callJson: CallJson = async <T = unknown>(ctx: Ctx, req: LlmRequest)
   throw lastFailure ?? new BilimindError(FAILURE.http, 'Run the same command again in a minute.');
 };
 
+export const callJson: CallJson = async <T = unknown>(ctx: Ctx, req: LlmRequest): Promise<LlmResult<T>> => {
+  const t0 = Date.now();
+  const cfg = activeConfig();
+  const model = req.model ?? ctx.model ?? cfg.models.fast;
+  try {
+    const out = await callJsonCore<T>(ctx, req);
+    observed({ ok: true, stage: req.stage, provider: out.provider ?? cfg.provider, model: out.model ?? model, cached: out.cached === true,
+      cost_usd: out.cost_usd, prompt_tokens: out.usage?.prompt_tokens, completion_tokens: out.usage?.completion_tokens,
+      duration_ms: out.ms ?? Date.now() - t0 });
+    return out;
+  } catch (error) {
+    const message = redact(error instanceof Error ? error.message : String(error)).slice(0, 300);
+    observed({ ok: false, stage: req.stage, provider: cfg.provider, model, duration_ms: Date.now() - t0,
+      blocked: REFUSED.test(message), message });
+    throw error;
+  }
+};
+
 // ---------------------------------------------------------------- streaming, for a reply someone is watching
 export interface StreamRequest {
   /** What the ledger calls this call. */
@@ -660,7 +701,7 @@ function streamFailure(who: string, status: number): BilimindError {
  * Transport errors, 429 and 5xx retry (3 attempts) only while nothing has been shown: a retry after that would write
  * the answer twice. An abort stops at once. Never reads reasoning_content.
  */
-export async function streamChat(cfg: EngineConfig, req: StreamRequest): Promise<StreamResult> {
+async function streamChatCore(cfg: EngineConfig, req: StreamRequest): Promise<StreamResult> {
   const who = providerLabel(cfg.provider);
   if (!cfg.apiKey && needsKey(cfg.provider)) throw new BilimindError(`No ${who} API key found.`, 'Add one in Settings.');
   const model = req.model ?? cfg.models.fast;
@@ -757,4 +798,22 @@ export async function streamChat(cfg: EngineConfig, req: StreamRequest): Promise
     return { text, model: served, usage: billed, cost_usd: cost };
   }
   throw failure;
+}
+
+export async function streamChat(cfg: EngineConfig, req: StreamRequest): Promise<StreamResult> {
+  const t0 = Date.now();
+  const model = req.model ?? cfg.models.fast;
+  try {
+    const out = await streamChatCore(cfg, req);
+    observed({ ok: true, stage: req.stage, provider: cfg.provider, model: out.model ?? model, cost_usd: out.cost_usd,
+      prompt_tokens: out.usage?.prompt_tokens, completion_tokens: out.usage?.completion_tokens, duration_ms: Date.now() - t0 });
+    return out;
+  } catch (error) {
+    // The reader left: a stopped answer is not a failure.
+    if (req.signal?.aborted) throw error;
+    const message = redact(error instanceof Error ? error.message : String(error)).slice(0, 300);
+    observed({ ok: false, stage: req.stage, provider: cfg.provider, model, duration_ms: Date.now() - t0,
+      blocked: REFUSED.test(message), message });
+    throw error;
+  }
 }
