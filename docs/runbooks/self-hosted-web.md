@@ -85,8 +85,8 @@ docker compose exec -T bilimind /app/ops/backup.sh
 
 ## 4. 恢复（停服）
 
-**回滚路径（先读）**：恢复前脚本会把现存数据移到 `/data/backups/pre-restore-<UTC>/`。若恢复结果不对，停服后把
-该目录的 `companion.db`、`files/`、`config/`、`logs/` 移回 `/data` 再启动即可回到恢复前状态。
+**回滚路径（先读）**：恢复前脚本会把现存数据快照到 `/data/backups/pre-restore-<UTC>/`。若恢复结果不对，停服后把
+该目录的 `companion.db`、`files/`、`config/` 移回 `/data` 再启动即可回到恢复前状态；`logs/` 在恢复时未被回滚（见下文）。
 
 ```sh
 docker compose stop bilimind
@@ -96,10 +96,13 @@ docker compose start bilimind
 deploy/scripts/verify.sh https://<domain>
 ```
 
-`restore.sh` 的顺序：校验 `.sha256` → 解包到临时目录 → `PRAGMA integrity_check` → 现存数据移到
-`pre-restore-<UTC>/` → 安装 → 再次 `integrity_check` → 写验收事件 `restore full ok`。
+`restore.sh` 的顺序：校验 `.sha256` → 解包到临时目录 → `PRAGMA integrity_check` → 现存数据快照到
+`pre-restore-<UTC>/`（`logs/` 保留原位并复制一份进快照）→ 安装 → 再次 `integrity_check` → 写验收事件 `restore full ok`。
 脚本检测到 `companion.db` 仍被进程占用（有 `fuser` 时）会拒绝执行。
 
+- **验收日志**：`logs/acceptance.jsonl` 是实例的实时追加记录，restore 不回滚它——备份点之后写入的事件（含
+  `backup:full:ok`）保留，`restore:full:ok` 追加在其后。只有数据根没有现有日志（新环境）时才用归档内的 `logs/`。
+  恢复前的日志副本在 `pre-restore-<UTC>/logs/`。
 - **同环境恢复**：备份中没有的密钥文件（`auth.json`、`keys.json`、`master.key`）保持不动 → 登录密码与 AI key 无需重搭。
 - **新环境恢复**：准备同一 `BILIMIND_MASTER_KEY` 与密码（hash 或首次明文）；用 `--include-secrets` 的备份可带回
   `keys.json` 与 `auth.json`（否则重新录入 AI key）。示例（`docker cp` 进容器，避免宿主目录 bind mount）：

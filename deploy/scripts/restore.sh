@@ -1,9 +1,10 @@
 #!/bin/sh
 # Restore a backup archive into a BiliMind data root. Stop the instance first (see the runbook).
-# Steps: verify sha256 -> unpack to staging -> PRAGMA integrity_check -> move current data aside to
+# Steps: verify sha256 -> unpack to staging -> PRAGMA integrity_check -> snapshot current data to
 # <data dir>/backups/pre-restore-<stamp>/ -> install restored data -> check the installed copy.
 # Secrets not in the archive (auth.json, keys.json, master.key) stay as they are in the data root.
-# Usage: restore.sh <backup.tar.gz> [--data-dir DIR]
+# The live acceptance log (logs/acceptance.jsonl) is kept, not rolled back; the archive's log is used only
+# when the data root has none. Usage: restore.sh <backup.tar.gz> [--data-dir DIR]
 . "$(dirname "$0")/common.sh"
 
 ARCHIVE=""
@@ -54,20 +55,28 @@ if [ -f "$DATA_DIR/companion.db" ] && command -v fuser >/dev/null 2>&1; then
   fi
 fi
 
-# 4. Keep the previous business data so this step can itself be undone.
+# 4. Snapshot the previous business data so this step can itself be undone. The acceptance log is the live
+#    append-only record of the instance: it stays in place (a copy goes into the snapshot) because the backup
+#    archive was packaged before `backup:full:ok` was written, so rolling logs back would always drop it.
 mkdir -p "$DATA_DIR"
 SAVE="$DATA_DIR/backups/pre-restore-$STAMP"
 mkdir -p "$SAVE"
-for item in companion.db companion.db-wal companion.db-shm files config logs; do
+for item in companion.db companion.db-wal companion.db-shm files config; do
   if [ -e "$DATA_DIR/$item" ]; then mv "$DATA_DIR/$item" "$SAVE/$item"; fi
 done
+if [ -d "$DATA_DIR/logs" ]; then cp -Rp "$DATA_DIR/logs" "$SAVE/logs"; fi
 
-# 5. Install the archive: business data always; secrets only when the archive carries them, so a
-# default backup restored into the same environment keeps the existing auth.json and keys.json.
+# 5. Install the archive: business data always; the archive's logs only into a data root that has no live
+# log (a fresh environment); secrets only when the archive carries them, so a default backup restored into
+# the same environment keeps the existing auth.json and keys.json.
 cp -p "$WORK/payload/companion.db" "$DATA_DIR/companion.db"
-for dir in files config logs; do
+for dir in files config; do
   if [ -d "$WORK/payload/$dir" ]; then cp -Rp "$WORK/payload/$dir" "$DATA_DIR/$dir"; fi
 done
+if [ ! -e "$DATA_DIR/logs/acceptance.jsonl" ] && [ -d "$WORK/payload/logs" ]; then
+  rm -rf "$DATA_DIR/logs"
+  cp -Rp "$WORK/payload/logs" "$DATA_DIR/logs"
+fi
 for file in auth.json keys.json; do
   if [ -f "$WORK/payload/$file" ]; then
     if [ -f "$DATA_DIR/$file" ]; then mv "$DATA_DIR/$file" "$SAVE/$file"; fi
