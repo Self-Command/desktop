@@ -1,56 +1,52 @@
 /**
- * What the learner has marked in a chat quiz, kept on this device so a
- * finished quiz opens on its score after a reload or when the chat is opened
- * again from history, and an unfinished one picks up at its next question.
- * Keyed by the answer's server id and the card's place in it, the way
- * `made.ts` keys an action card, so two quizzes in one chat never share
- * marks. "Again" clears the entry. The newest 300 are kept.
+ * The server's record of a chat quiz's marks. `messageWire` adds `marks`, the
+ * `score` they imply and `answered_at` to every quiz action, so a reload, the
+ * chat opened from history and another device all read the same answers; an
+ * older message, or one stored before this, reads as unanswered.
+ *
+ * Pure helpers: the component sends the marks (`PUT /companion/ask/messages/
+ * :messageId/quiz`), and reads what comes back with the same normalisation.
  */
-import { ref } from 'vue'
+import type { AiAction } from './types'
 
 export type QuizMark = 'got' | 'missed'
 
-const KEY = 'bm:ai-quiz'
-const LIMIT = 300
+export interface QuizScore {
+  got: number
+  total: number
+}
 
-function store(): Storage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage
-  } catch {
-    return null
+export interface QuizState {
+  marks: QuizMark[]
+  score: QuizScore
+  answered_at: string | null
+}
+
+function marksFrom(raw: unknown, total: number): QuizMark[] {
+  if (!Array.isArray(raw)) return []
+  return raw.filter((m): m is QuizMark => m === 'got' || m === 'missed').slice(0, Math.max(0, total))
+}
+
+function countOf(raw: unknown, max: number): number | null {
+  return Number.isInteger(raw) && (raw as number) >= 0 && (raw as number) <= max ? (raw as number) : null
+}
+
+/** The quiz state a wire object carries; `fallbackTotal` is the quiz's question count when no score was sent. */
+export function quizStateFrom(raw: unknown, fallbackTotal = 0): QuizState {
+  const r = raw && typeof raw === 'object' ? (raw as { marks?: unknown; score?: unknown; answered_at?: unknown }) : {}
+  const s = r.score && typeof r.score === 'object' ? (r.score as { got?: unknown; total?: unknown }) : null
+  const total = countOf(s?.total, Number.MAX_SAFE_INTEGER) ?? Math.max(0, fallbackTotal)
+  const marks = marksFrom(r.marks, total)
+  const got = countOf(s?.got, total) ?? marks.filter((m) => m === 'got').length
+  return {
+    marks,
+    score: { got, total },
+    answered_at: typeof r.answered_at === 'string' ? r.answered_at : null,
   }
 }
 
-function read(): Record<string, QuizMark[]> {
-  try {
-    const raw = store()?.getItem(KEY)
-    const parsed = raw ? (JSON.parse(raw) as unknown) : {}
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    const out: Record<string, QuizMark[]> = {}
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (Array.isArray(value) && value.every((m) => m === 'got' || m === 'missed')) out[key] = value as QuizMark[]
-    }
-    return out
-  } catch {
-    return {}
-  }
-}
-
-const all = ref<Record<string, QuizMark[]>>(read())
-
-export function quizMarksFor(key: string | null | undefined): QuizMark[] | null {
-  return key ? all.value[key] ?? null : null
-}
-
-export function rememberQuizMarks(key: string | null | undefined, marks: QuizMark[]): void {
-  if (!key) return
-  const next = { ...all.value }
-  if (marks.length) next[key] = [...marks]
-  else delete next[key]
-  all.value = Object.fromEntries(Object.entries(next).slice(-LIMIT))
-  try {
-    store()?.setItem(KEY, JSON.stringify(all.value))
-  } catch {
-    // Private mode: it holds until the tab closes.
-  }
+/** A stored quiz action as the server sends it (older messages carry no marks fields). */
+export function quizStateOf(action: AiAction): QuizState {
+  const total = action.type === 'quiz' ? action.questions.length : 0
+  return quizStateFrom(action, total)
 }
