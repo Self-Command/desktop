@@ -1,0 +1,75 @@
+{
+  "badge": "Self-hosted",
+  "login": {
+    "continue": "Sign in to continue where you left off.",
+    "singleUser": "This instance has one account, set by its operator.",
+    "requiredEmail": "Enter your email or username.",
+    "requiredPassword": "Enter your password.",
+    "working": "Signing in…",
+    "rateLimited": "Too many attempts. Wait a moment and try again.",
+    "retryIn": "Try again in {n}s.",
+    "network": "Can't reach this BiliMind instance. Check your connection and try again.",
+    "server": "The server hit an error. Try again in a moment.",
+    "signedIn": "Signed in."
+  },
+  "identity": {
+    "footer": "Self-hosted BiliMind — an unofficial build based on the open-source BiliMind repository.",
+    "source": "Source code",
+    "license": "AGPL-3.0",
+    "licenseLabel": "License",
+    "aboutTitle": "About this instance",
+    "aboutText": "Self-hosted, for one user. Not a BiliMind official product or service.",
+    "basedOn": "Based on",
+    "basedOnValue": "BiliMind open-source repository (bilimind/desktop)",
+    "version": "Version"
+  },
+  "folder": {
+    "short": "Not available in this self-hosted version",
+    "badge": "Unavailable",
+    "title": "Build from a folder isn't available yet",
+    "body": "This self-hosted build cannot build a course from a folder yet. Upload files or paste text instead.",
+    "upload": "Upload files"
+  },
+  "logs": {
+    "tab": "Local logs",
+    "intro": "What this instance has done: AI requests, spending, backups and account changes. Kept on this server only.",
+    "privacy": "API keys and message contents are never recorded.",
+    "export": "Export logs",
+    "exporting": "Exporting…",
+    "exported": "Log file downloaded.",
+    "exportFailed": "The log file couldn't be made. Try again.",
+    "emptyTitle": "No activity yet",
+    "emptyBody": "AI requests, spending, backups and account changes will appear here.",
+    "loadFailed": "Your local logs didn't load.",
+    "loadMore": "Load more",
+    "loadMoreFailed": "That page didn't load. Try again.",
+    "failed": "Failed",
+    "cat": {
+      "ai": "AI",
+      "spend": "Spending",
+      "backup": "Backup",
+      "account": "Account",
+      "system": "System"
+    },
+    "action": {
+      "companion_ask": "Chat request",
+      "companion_draw": "Drawing request",
+      "expand": "Lesson generated",
+      "expand_block": "Block rewritten",
+      "grade": "Answer graded",
+      "outline": "Course outlined",
+      "credential_add": "API key added",
+      "credential_activate": "API key switched",
+      "credential_remove": "API key removed",
+      "spending_caps": "Spending limits changed",
+      "login": "Signed in",
+      "logout": "Signed out",
+      "start": "Server started",
+      "stop": "Server stopped",
+      "egress_blocked": "Outbound request blocked"
+    }
+  },
+  "error": {
+    "body": "Nothing you were working on is lost: it is all on this instance."
+  }
+}
