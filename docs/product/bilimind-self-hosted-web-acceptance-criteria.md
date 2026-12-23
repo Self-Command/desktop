@@ -3,7 +3,7 @@
 - **Status:** Draft（与 PRD 同步评审）
 - **Owner:** @wire
 - **Date:** 2026-12-23
-- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34
+- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）
 - **配套 PRD:** [`bilimind-self-hosted-web-prd.md`](./bilimind-self-hosted-web-prd.md)
 
 ## 使用方式
@@ -14,9 +14,17 @@
   - **P0** — 不依赖外部账号即可验证，所属切片必须通过。
   - **P1** — 验证需要 Operator 本人第三方账号/授权，或需要官方登录后走查；必须有真实验证证据，或在发布记录中写明 `unknown` 与获取方式。**不得**用"未验证"冒充通过，不得伪造。
 - **基准路径约定：** 本文中 `exported/...`、`overlay/...` 路径相对于 `apps/companion/`；`packages/...` 相对于仓库根。
-- **切片：** M1 基座 · M2 核心学习闭环 · M3 知识与练习 · M4 搜索/集成/导出/设置 · M5 托管独有与 parity 收口（定义见 PRD §8）。
+- **切片：** M1 基座 · M2 核心学习闭环 · M3 知识与练习 · M4 搜索/集成/导出/设置 · M5 托管独有与 parity 收口（定义见 PRD §8；Q6 口径见下）。
 - **验证方式缩写：** 走查 = 人工对照官方基准逐项操作与截图；E2E = 自动化端到端用例；抓包 = 浏览器/服务端网络记录；往返 = 写入后刷新/重登/重启/升级/备份恢复并比对；代码对照 = 与 `exported/` 路由、组件、文案清单逐项比对；实网 = 使用 Operator 本人外部账号真实调用。
 - **横切规则：** 除标注外，每条涉及数据的 AC 都必须在桌面与手机浏览器各验证一次；每条涉及 AI 的 AC 都必须使用 Operator 配置的模型服务，且不得要求 BiliMind 官方账号、额度或订阅。
+
+## 切片口径裁定（RFC-0001 Q6 · DEV-37 · 2026-12-23）
+
+三处 Phase ↔ 里程碑差异的最终口径（完整理由与架构同步项见 PRD §8.1）：
+
+1. **自配 AI 与用量/费用**：M1 使用现有设置 `AI key` 节（OpenRouter / DeepSeek preset 凭据）与 `Spending` 节（真实账本费用 + 单课程/单日上限）——AC-SET-03/04 的 M1 收窄口径，AC-AI-17/19 同步。自定义 OpenAI 兼容 provider/模型选择 → AC-SET-11（M4）；托管式 Usage 页（`/companion/usage` 真实数据）→ AC-SET-12（M4）。
+2. **文件夹建课**：AC-CRT-04 从 M2 移到 M4（Phase 1 folder zip 上传 / 决策 4）；多份单文件资料建课仍属 M2（AC-CRT-03）。
+3. **全部内容块**：AC-CRT-06 留在 M2，仅覆盖不依赖外部语音/图像/研究服务的 19 类块；其余 8 类（audio/speaking/dialogue/illustration/annotated_media/video/resource/exam）→ AC-CRT-13（M5，Phase 2，依赖 RFC Q3）。
 
 ## 追踪矩阵（DEV-33 → AC）
 
@@ -112,7 +120,7 @@
 | M2 | AC-CRS-05 | P0 | 对课程执行移动分组、排序/拖拽、归档/取消归档、删除：每项真实生效；归档后按官方规则从活跃列表移除/可找回；删除后课程库与相关入口一致，不出现悬挂链接 | E2E | `courses/{MoveDialog,DeleteDialog}.vue`、`companion/course-menu.ts` |
 | M2 | AC-CRS-06 | P0 | 对删除/归档等破坏性操作触发官方确认对话框；点取消后数据不变 | E2E | `DeleteDialog.vue` |
 | M2 | AC-CRS-07 | P0 | 在课程路径中设置跳过/进行中/完成等官方状态标记：界面反映状态并在刷新后保留 | E2E | `components/companion/CoursePath.vue`、`companion/roadmap.ts` |
-| M2 | AC-CRS-08 | P0 | 打开课时：全部官方内容块完整渲染；学习进度、学习时间、完成状态被记录并在刷新/重登后保留 | E2E | `components/companion/course/LessonPane.vue`、`blocks/BlockRenderer.vue` |
+| M2 | AC-CRS-08 | P0 | 打开课时：M2 已启用内容块全部完整渲染（块类型范围与 AC-CRT-06 一致；外部服务依赖块见 AC-CRT-13）；学习进度、学习时间、完成状态被记录并在刷新/重登后保留 | E2E | `components/companion/course/LessonPane.vue`、`blocks/BlockRenderer.vue` |
 
 ---
 
@@ -123,15 +131,16 @@
 | M2 | AC-CRT-01 | P0 | 在 AI 对话中说明学习目标 → 生成课程草案（路径、天数、时长、截止/考试日期）→ 修改草案 → 确认创建：课程真实出现在课程库；未确认的草案可继续编辑或放弃，不污染课程库 | E2E | `components/companion/ai/{Proposal,ProposalEdit,ProposalPath}.vue`、`companion/ai/propose.ts` |
 | M2 | AC-CRT-02 | P0 | 输入一句话学习目标 + 水平 + 截止/考试日期 + 可学习时间：生成的学习计划与路径随参数变化；修改任一参数后重新生成草案内容相应变化 | E2E | `companion/create.ts`、`companion/week-plan.ts` |
 | M2 | AC-CRT-03 | P0 | 逐一上传官方支持的资料类型（PDF、Word、PowerPoint、Excel、纯文本、Markdown、HTML、图片、音频、视频）并创建课程：能解析的类型生成对应课程/内容；当前模型不能处理的类型（如纯文本模型读取图片）给出明确的拒绝原因与替代建议，不静默失败 | E2E + 走查 | README L34；`components/companion/create/{AttachmentChip,CalendarAttach,PhotoImport,PasteModal}.vue`；`companion/imports/*` |
-| M2 | AC-CRT-04 | P0 | 选择一个文件夹或多份资料构建课程：生成一门课程并保留每份资料与来源的关联，可追溯到原文件 | E2E | `components/companion/create/SchoolDoors.vue`、`companion/sources`；README L22 |
+| M4 | AC-CRT-04 | P0 | Build from a folder：通过浏览器上传文件夹 zip（≤50 MB、≤500 文件、深度 ≤4）或选择配置的服务端只读目录（`BILIMIND_IMPORT_ROOT`）构建课程：生成一门课程并保留每份资料与来源的关联，可追溯到原文件；解包拒绝路径穿越与 zip bomb；多份单文件资料建课见 AC-CRT-03（M2），相关导入见 AC-SRC-06（M4） | E2E + 安全用例 | 决策 4；`overlay/shell/src/api/lessons/folder.ts`、`overlay/shell/src/main/folder-host.ts`（桌面 dialog/utilityProcess 需替换）；架构 §8 Phase 1 |
 | M2 | AC-CRT-05 | P0 | 走完官方创建流程的全部步骤（引导、问题澄清、草案、修改、确认、完成）：每一步可交互；生成中显示真实状态；失败可重试；刷新/中断后不重复创建同一课程、不丢已确认内容 | E2E | `components/companion/create/{Composer,Review,Building,PathEditor}.vue` |
-| M2 | AC-CRT-06 | P0 | 生成课时覆盖官方全部内容格式/块类型（以官方 27 格式与 `BlockRenderer` 组件为准，含说明、示例、类比、步骤、清单、项目、代码、图表、时间线、对比、参考表、闪卡、情景、例题、演练场、口语、对话、测验、要点、误区、音频、反思、插图、批注媒体、视频、资源、考试等）：每种在生成的课时中可正常渲染 | 代码对照 + E2E | `packages/core/src/blocks.ts`、`exported/app/components/blocks/*`；`/features` 27 格式 |
+| M2 | AC-CRT-06 | P0 | 生成课时覆盖不依赖外部语音/图像/研究服务的 19 类官方内容块：explainer、example、analogy、walkthrough、checklist、project、code、diagram、timeline、comparison、reference_table、flashcards、scenario、worked_example、playground、quiz、key_points、misconception、reflection（`ENABLED_TYPES` 22 类减去 `NEEDS_VOICE` 3 类）：每种在生成的课时中可正常渲染并可用。其余 8 类见 AC-CRT-13（M5） | 代码对照 + E2E | `packages/core/src/blocks.ts:13-16`、`overlay/shell/src/api/lessons/writer.ts:28`（`NEEDS_VOICE`）、`exported/app/components/blocks/BlockRenderer.vue` |
 | M2 | AC-CRT-07 | P0 | 对课时执行查看/阅读/编辑/修改/重写/改写/重新生成/恢复历史版本：每项真实生效并持久化；历史版本可查看差异并恢复 | E2E | `components/history/{HistoryPanel,BlockDiff}.vue`、`editor/RewriteDialog.vue`、`companion/ai/make.ts` |
 | M2 | AC-CRT-08 | P0 | 对单个内容块执行局部改写或重新生成：仅该块变化，同页其它块内容不变；操作结果保存，可恢复或再次生成 | E2E | `BlockEditor.vue`、`RewriteDialog.vue`、`lessons/revisions.ts` |
-| M2 | AC-CRT-09 | P0 | 课时中的附件、引用、标注、图片、音频、视频、代码和交互内容：均可渲染并交互，引用/来源可定位；附件在刷新/重登后仍存在且可下载或预览 | E2E | `attachments/*`、`markup/*`、`blocks/{AudioBlock,VideoBlock,CodeBlock,PlaygroundBlock}.vue` |
+| M2 | AC-CRT-09 | P0 | 课时中的附件、引用、标注、图片、音频、视频、代码和交互内容：均可渲染并交互，引用/来源可定位；附件在刷新/重登后仍存在且可下载或预览（音频/视频附件播放不依赖语音服务；Audio/Video 等块类型的生成与外部服务见 AC-CRT-13） | E2E | `attachments/*`、`markup/*`、`blocks/{AudioBlock,VideoBlock,CodeBlock,PlaygroundBlock}.vue` |
 | M2 | AC-CRT-10 | P0 | 学习课时后：课时/课程的学习进度、学习时间、完成状态累计并显示；多设备访问显示一致 | E2E + 多设备 | `companion/lessons.ts`、`companion/store.ts` |
 | M2 | AC-CRT-11 | P0 | 触发生成/重写等耗时操作：显示真实进度/处理中状态；失败显示明确原因并可重试；已完成的内容块/课时不丢失 | 走查 + E2E | DEV-33 §8；`components/companion/Thinking.vue`、`WritingStatus.vue` |
 | M2 | AC-CRT-12 | P0 | 在生成中途关闭/刷新/断网：重开后能看到可恢复或可重试的状态；不产生结构损坏、打不开的课程/课时 | 走查 + E2E | DEV-33 §8 |
+| M5 | AC-CRT-13 | P1 | 生成并渲染其余 8 类官方内容块：audio、speaking、dialogue、illustration、annotated_media、video、resource、exam。在 Operator 自配服务提供对应能力时（TTS/STT/图像生成/视觉等，见 RFC Q3）真实生成并可用；未配置或模型不支持时显示明确原因，不生成空块/死块，不伪造音频/图片/视频。`blocks.ts:16` 禁用 5 类与 `writer.ts:28` `NEEDS_VOICE` 3 类按 Phase 2 启用，不改 `exported/` | E2E + 走查 | `packages/core/src/blocks.ts:16`、`overlay/shell/src/api/lessons/writer.ts:28`、`exported/app/composables/useSpeech.ts:224-226`；架构 §8 Phase 2；决策 2 |
 
 ---
 
@@ -266,14 +275,16 @@
 |---|---|---|---|---|---|
 | M4 | AC-SET-01 | P0 | 设置个人资料（头像、姓名、语言、时区、偏好）：保存后立即生效，刷新与换设备一致 | E2E | `components/companion/settings/Preferences.vue`；`/app/settings`（官方标签） |
 | M4 | AC-SET-02 | P0 | 外观、主题、显示与界面设置（亮/暗/系统、阅读设置、侧栏宽度/折叠等官方项）：修改生效并持久化 | E2E | `ThemeSwitch.vue`、`components/reading/ReadingSettings.vue`、`companion/sidebar.ts`、`panel-width.ts` |
-| M1 | AC-SET-03 | P0 | 配置自配 AI 服务：选择 provider/模型、录入并更新凭据、查看当前模型；凭据保存后不回显完整明文、不写入日志；切换模型后后续请求使用新模型；无效凭据报错明确 | E2E + 抓包 + 日志检查 | `overlay/app/pages/app/settings.vue`、`components/account/ApiKeys.vue`、`overlay/shell/src/api/credentials.ts`、`components/companion/settings/KeyStorage.vue` |
-| M1 | AC-SET-04 | P0 | 查看 AI 用量、费用统计与消费上限：显示真实调用与费用（来自自配 provider 账本）；修改上限（如 $1/课程、$2/天或 Operator 设置值）生效；达到上限阻止后续付费调用并提示，不静默超支 | E2E | `components/companion/settings/{Spending,Usage}.vue`、`companion/usage.ts`、`overlay/shell/src/api/spend.ts`；README L28 |
+| M1 | AC-SET-03 | P0 | 在设置 → AI key 配置自配 AI provider 凭据：选择 provider（OpenRouter / DeepSeek，现有 preset）、录入并更新 key、查看当前生效 provider 与末四位；凭据保存后不回显完整明文、不写入日志；切换到另一已配置 provider 后后续请求使用新 provider；无效凭据报错明确。自定义 OpenAI 兼容端点/模型选择见 AC-SET-11（M4） | E2E + 抓包 + 日志检查 | `overlay/app/pages/app/settings.vue`（keys 节）、`components/account/ApiKeys.vue`、`overlay/shell/src/api/credentials.ts:15`、`:150-170`、`KeyStorage.vue` |
+| M1 | AC-SET-04 | P0 | 在设置 → Spending 查看 AI 真实费用：显示来自自配 provider 账本的真实今日费用、按课程费用、最近调用记录；修改单课程与单日消费上限并生效；达到上限阻止后续付费调用并给出明确提示，不静默超支；与 AC-AI-17 一致。托管式 Usage 页见 AC-SET-12（M4） | E2E | `overlay/app/components/companion/settings/Spending.vue`、`overlay/shell/src/api/spend.ts`、`handler.ts:364-366`、`packages/engine/src/llm.ts` `checkBudget` |
 | M4 | AC-SET-05 | P0 | 在设置中查看并管理第三方连接、日历、资料等集成：显示状态、可连接/断开/重新授权（与 AC-SRC-07..13 一致） | E2E | `settings.json` tabs/integrations；`components/companion/settings/{Calendar,Assistants}.vue` |
 | M4 | AC-SET-06 | P0 | 设置内提供数据导出、备份、恢复与删除入口并可用（详见 AC-EXP-04..07） | E2E | `Backup.vue`、`settings.json` |
 | M4 | AC-SET-07 | P0 | 通知与提醒设置保存并生效（浏览器/站内官方通道）；不支持的通道明确说明 | E2E | `settings/Preferences.vue`；`notifications` |
 | M4 | AC-SET-08 | P0 | 对照官方设置标签（Usage、Preferences、Integrations、Account、Plan & billing、API keys、Team）检查：全部官方设置项、说明与状态提示存在，且每项有真实效果或真实状态；不得以桌面 overlay 的 3 项（AI key/Spending/Preferences）作为完整设置页 | 代码对照 + 走查 | `exported/i18n/locales/en/settings.json` L5–12；`overlay/app/pages/app/settings.vue` L9–13（桌面子集反例） |
 | M4 | AC-SET-09 | P0 | 账户操作：Sign out 生效并清除会话；"Delete account"在自托管中对应删除 Operator 的全部数据并真实执行（有确认与后果说明） | E2E | `settings.json` signOut/delete；DEV-33 §5.11 |
 | M4 | AC-SET-10 | P0 | 偏好开关（Quiet AI、Make me try first、Share my results with my class 等官方项）：前两项真实改变 AI 行为；Share 项在单用户状态下显示真实状态（无班级可分享，不发送任何数据），不伪造共享 | E2E + 走查 | `settings/Preferences.vue`、`companion/quiet-ai.ts`、`settings.json` prefs |
+| M4 | AC-SET-11 | P0 | 配置自定义 OpenAI 兼容 provider：在完整设置页录入 base URL、模型（fast/smart）与凭据，显示当前生效 provider 与模型；切换后后续请求发往新 endpoint/模型；保存后不回显完整凭据、不写入日志；无效配置报错明确；禁止 `bilimind` 官方 provider | E2E + 抓包 + 日志检查 | 架构 §5 `custom` provider、§8 Phase 1；`overlay/shell/src/api/credentials.ts:15`、`:161-170`（现仅 preset）、`packages/engine/src/config.ts:94`（`base_url` 需接入） |
+| M4 | AC-SET-12 | P0 | 设置 → Usage 显示真实自托管用量：`/companion/usage` 返回来自本地账本的真实数据（不再恒为 0 占位）；今日/本周费用与按阶段分布与 Spending 账本一致；展示真实自托管状态，不展示虚假官方套餐/额度或伪造 credits（与 AC-SU-10 一致） | E2E + 走查 | `exported/app/components/companion/settings/Usage.vue`、`companion/usage.ts`、`overlay/shell/src/api/handler.ts:340-343`（当前全 0 占位）；架构 §8 Phase 1 |
 
 ---
 
@@ -290,7 +301,7 @@
 | M2 | AC-AI-05 | P0 | 从学习目标生成课程方案、学习路径、学习计划与截止日期：结果真实显示、可编辑、可确认创建 | E2E | `companion/create.ts`、`ai/propose.ts`、`companion/plan.ts` |
 | M2 | AC-AI-06 | P0 | 对课程、课时、单个内容块执行生成、改写、扩写、重写、重新生成：每项真实生效并保存，可恢复历史或再次生成 | E2E | `ai/make.ts`、`lessons/{writer,routes,revisions}.ts`、`editor/RewriteDialog.vue` |
 | M2 | AC-AI-07 | P0 | 生成笔记、页面、闪卡、练习、测验、评分标准、项目任务与学习建议：每类结果真实创建、可打开、可编辑、可保存 | E2E | `ai/made.ts`、`ai/actions.ts`、`notes/actions.ts`、`companion/checks.ts` |
-| M3 | AC-AI-08 | P0 | 判分/反馈覆盖官方题型（选择题、填空题、简答题、论述题、代码题、项目题、口语题，以官方支持能力为准）：给出得分/反馈/通过状态；支持自动追问、继续提问、重新评分；判分失败明确说明 | E2E | `lessons/grading.ts`、`components/assessments/*`、`companion/grades.ts` |
+| M3 | AC-AI-08 | P0 | 判分/反馈覆盖官方题型（选择题、填空题、简答题、论述题、代码题、项目题、口语题，以官方支持能力为准）：给出得分/反馈/通过状态；支持自动追问、继续提问、重新评分；判分失败明确说明（口语题判分依赖语音服务，随 AC-CRT-13/M5 验收；M3 覆盖其余题型） | E2E | `lessons/grading.ts`、`components/assessments/*`、`companion/grades.ts` |
 | M3 | AC-AI-09 | P0 | 对照课程资料分析笔记遗漏、检查理解程度：输出带可定位引用；无足够资料时不编造引用 | E2E | `doc/gap.ts`、`proof/notes-ai.ts` |
 | M2 | AC-AI-10 | P0 | 生成思维导图、知识图谱、白板内容与结构化学习内容：结果真实写入对应模块（白板对象/思维导图/笔记/课程结构）并可编辑 | E2E | `ai/graphic.ts`、`board/{ai,mindmap}.ts` |
 | M2 | AC-AI-11 | P0 | 生成教学示意图、SVG、3D 示意场景及其他官方可视化：在对话或页面中渲染，可保存、重开可见 | E2E + 走查 | `components/companion/ai/{Graphic,Scene}.vue`、`ask/drawing.ts` |
@@ -299,9 +310,9 @@
 | M5 | AC-AI-14 | P1 | 朗读、句子高亮、听力、口语、对话、角色扮演与跟读练习（官方支持范围内）：播放真实音频/语音，高亮与播放同步；口语/角色扮演可录音或交互并保存结果；TTS 不可用时明确说明 | E2E + 走查 | `packages/engine/src/tts-edge.ts`、`blocks/{AudioBlock,SpeakingBlock,DialogueBlock}.vue`、`components/companion/recording/*`；`/features` 格式清单 |
 | M5 | AC-AI-15 | P1 | 录音转写、语音输入、口头讲解转文字、课堂录音/音频转文字：请求浏览器麦克风权限 → 录音保存 → 显示转写进度 → 结果可编辑、可搜索、可重开；中断后可从已有进度继续或重试 | E2E + 走查 | `companion/transcribe/index.ts`、`companion/native/recorder.ts`、`components/companion/recording/{Transcript,ExplainAloud}.vue`；DEV-33 §5.4、§6 |
 | M5 | AC-AI-16 | P1 | 图片识别、图片理解、基于图片的问答与图片内容导入：多模态 provider 下真实返回基于图片内容的回答/导入结果；文本模型下明确拒绝并说明原因（如课表照片，README L34），不伪造识别结果 | E2E + 走查 | `components/companion/create/PhotoImport.vue`、`ai/attach.ts`；README L34 |
-| M1 | AC-AI-17 | P0 | AI 用量统计、费用估算与可设置使用上限：每次调用计入本地账本，界面可见；修改上限生效；超出上限阻断并提示（与 AC-SET-04 一致） | E2E | `companion/usage.ts`、`settings/Usage.vue`、`overlay/shell/src/api/spend.ts` |
+| M1 | AC-AI-17 | P0 | AI 费用统计与可设置使用上限（与 AC-SET-04 的 M1 口径一致）：每次付费调用计入本地账本，设置 → Spending 可见今日/按课程/最近调用费用；修改单课程/单日上限生效；超出上限阻断并提示；托管式 Usage 页见 AC-SET-12（M4） | E2E | `overlay/app/components/companion/settings/Spending.vue`、`overlay/shell/src/api/spend.ts`、`packages/engine/src/llm.ts` `checkBudget` |
 | M2 | AC-AI-18 | P0 | 对各类 AI 生成结果（课时块、笔记、闪卡、测验、白板对象、可视化、学习计划）执行保存 → 重新打开 → 编辑 → 重新生成 → 参与后续学习流程（搜索/检查/复习）：全部可用，无"只显示不落盘" | E2E | DEV-33 §6；各模块 AC |
-| M1 | AC-AI-19 | P0 | 全部 AI 功能在 Operator 配置的模型服务下工作：不使用 BiliMind 官方账号、官方免费额度、订阅或官方 AI 服务；provider 可替换（如 DeepSeek/OpenRouter/兼容端点）且切换后可用 | 抓包 + E2E | DEV-33 §6；`overlay/shell/src/api/ai.ts`、`companion/openrouter.ts` |
+| M1 | AC-AI-19 | P0 | 全部 AI 功能在 Operator 配置的模型服务下工作：不使用 BiliMind 官方账号、官方免费额度、订阅或官方 AI 服务；provider 可替换（M1：DeepSeek / OpenRouter preset 之间切换；自定义兼容端点见 AC-SET-11/M4）且切换后可用 | 抓包 + E2E | DEV-33 §6；`overlay/shell/src/api/ai.ts`、`companion/openrouter.ts`、`overlay/shell/src/api/credentials.ts:15` |
 | M2 | AC-AI-20 | P0 | 模拟 AI 故障（无 key、错误 key、超时、限流、内容拒绝、模型不支持该能力）：显示明确错误类别与可操作重试；不写入假结果；已有内容不丢、不损坏 | E2E（mock provider） | DEV-33 §6、§8 |
 
 ---
