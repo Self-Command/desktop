@@ -1,0 +1,24 @@
+# HTTPS front door for the self-hosted BiliMind Web host. The app only listens on the Compose network.
+# BILIMIND_DOMAIN is the hostname whose DNS record points at this machine; Caddy gets a public certificate
+# for it automatically (ACME HTTP-01 on port 80 / TLS-ALPN on 443).
+# With the default "localhost" Caddy issues an internal-CA certificate instead:
+#   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-root.crt
+# then trust caddy-root.crt on the machine/browser (or pass it to verify.sh as BILIMIND_CA_CERT).
+{$BILIMIND_DOMAIN:localhost} {
+	encode zstd gzip
+
+	reverse_proxy bilimind:3000 {
+		# /api/companion/ask is Server-Sent Events: stream it through, do not buffer.
+		flush_interval -1
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
