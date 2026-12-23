@@ -66,6 +66,8 @@ function hintFor(row: Row): string {
 }
 
 function openFolder(event: Event): void {
+  // The composer's box focuses its text box on any click inside it; this click opens a dialog instead.
+  event.stopPropagation()
   folderReturnFocus = event.currentTarget as HTMLElement | null
   open.value = false
   folderOpen.value = true
@@ -184,7 +186,7 @@ const sheetOpen = computed({
 })
 
 const item =
-  'flex w-full cursor-pointer items-center gap-2.5 rounded-[11px] px-2 py-1.5 text-left transition-colors duration-120 outline-none hover:bg-surface-sunken focus-visible:bg-surface-sunken max-lg:min-h-12 max-lg:py-2'
+  'flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[11px] px-2 py-1.5 text-left transition-colors duration-120 outline-none hover:bg-surface-sunken focus-visible:bg-surface-sunken max-lg:min-h-12 max-lg:py-2'
 const tile = 'grid size-8 shrink-0 place-items-center rounded-[9px] bg-surface-sunken text-text-soft'
 </script>
 

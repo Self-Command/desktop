@@ -62,8 +62,8 @@
       "credential_activate": "API key switched",
       "credential_remove": "API key removed",
       "spending_caps": "Spending limits changed",
-      "login": "Signed in",
-      "logout": "Signed out",
+      "login": "Sign-in",
+      "logout": "Sign-out",
       "start": "Server started",
       "stop": "Server stopped",
       "egress_blocked": "Outbound request blocked"
