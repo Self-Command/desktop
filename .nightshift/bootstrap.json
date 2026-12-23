@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "template_profile": "nightshift",
+  "template_version": "1.0.0",
+  "repo": "Self-Command/desktop",
+  "repo_url": "https://github.com/Self-Command/desktop",
+  "project_id": "9370289a-7639-42bd-8809-f859b79612ac",
+  "initialized_at": "2026-12-23T07:30:08Z",
+  "managed_files": [
+    ".github/CODEOWNERS",
+    ".github/ISSUE_TEMPLATE/bug_report.md",
+    ".github/ISSUE_TEMPLATE/feature_request.md",
+    ".github/pull_request_template.md",
+    ".github/workflows/ci-failure-alert.yml",
+    ".github/workflows/pr-title-lint.yml",
+    "CLAUDE.md",
+    "docs/adrs/README.md",
+    "docs/product/README.md",
+    "docs/rfcs/README.md"
+  ]
+}
