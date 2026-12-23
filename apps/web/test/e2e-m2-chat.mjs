@@ -977,6 +977,7 @@ try {
         (await switchLink.isVisible()) && (await switchLink.getAttribute('href')) === '/app/settings?section=keys' && (await retryButton.isVisible()),
         `href=${await switchLink.getAttribute('href')} retry=${await retryButton.isVisible()}`)
       check('AC-CHAT-04 unsupported capability (UI): the chat shows no COULD NOT BE READ wording', !keptBody.includes('COULD NOT BE READ') && !alertText.includes('COULD NOT BE READ'), alertText.replace(/\s+/g, ' ').slice(0, 80))
+      await shot(pageA, '12b-chat-unsupported-capability')
       await retryButton.click()
       await waitText(pageA, 'Now I can see the diagram.', 20_000)
       const uiThreadId = pageA.url().match(/chat\/([0-9a-f-]{36})$/)?.[1] ?? ''
@@ -986,7 +987,7 @@ try {
       check('AC-AI-20 unsupported capability (UI): Try again re-asks the same question with its image and stores one user turn + answer',
         uiAlerts === 0 && uiRoles === 'user,assistant' && uiThread.messages[0].text === uiQuestion && JSON.stringify(lastUserMedia()) === JSON.stringify(expectedImage),
         `alerts=${uiAlerts} roles=${uiRoles} media=${lastUserMedia()[0]?.type ?? 'missing'}`)
-      await shot(pageA, '12b-chat-unsupported-capability')
+      await shot(pageA, '12c-chat-capability-recovered')
 
       // following the switch link opens Settings on the AI key section; the failed question stays stored
       await pageA.goto(`${base}/app/chat`)
