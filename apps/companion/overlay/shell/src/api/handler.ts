@@ -45,6 +45,8 @@ export interface ApiOptions {
   seedStarter?: boolean
   /** The folder dialog and the pipeline that runs in a process of its own. Absent, building from a folder says so. */
   folders?: FolderDeps
+  /** Local acceptance log: key operations only, never keys, passwords or request bodies. */
+  observe?: (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => void
 }
 
 // ---------- the one local user ----------
@@ -64,7 +66,7 @@ function userOf(store: Store, name: string): LocalUser {
   return store.getMeta<LocalUser>('user') ?? { id: 1, name, email: '', has_password: false, locale: 'en', avatar_url: null, preferences: {}, current_organization_id: 1 }
 }
 
-function me(store: Store, name: string) {
+export function me(store: Store, name: string) {
   return {
     user: userOf(store, name),
     organization: { id: 1, name: 'This computer', slug: null, type: 'individual', is_owner: true, is_current: true, role: 'owner', plan: 'local' },
@@ -188,6 +190,10 @@ export function createApi(options: ApiOptions) {
     })
   }
 
+  const note = (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => {
+    try { options.observe?.(event) } catch { /* logging must never fail the operation */ }
+  }
+
   /** A row of the collection, or the 404 the hosted API gives for one that isn't there. */
   function byId(collection: Collection, id: string, what = 'Not found.'): Row | Response {
     if (!UUID.test(id)) return notFound(what)
@@ -270,6 +276,10 @@ export function createApi(options: ApiOptions) {
         }).catch((error: unknown) => {
           if (stop.signal.aborted) return
           if (!(error instanceof BilimindError)) console.error('ask', error)
+          // The chat's own day-cap guard runs before any provider call, so no model call was observed to fail.
+          if (error instanceof BilimindError && /\bcap\b|would cross/i.test(error.message)) {
+            note({ kind: 'ai', action: 'companion_ask', outcome: 'blocked', message: error.message })
+          }
           emit('error', { message: error instanceof BilimindError ? error.message : "That answer didn't come through. Try again in a minute." })
         }).finally(() => {
           if (!stop.signal.aborted) controller.close()
@@ -363,18 +373,35 @@ export function createApi(options: ApiOptions) {
     }
     if (key === 'GET /companion/spending') return ok({ ...spendView(store, keys.keyState(), options.configDir), building_from_folder: folders.running() })
     if (key === 'DELETE /companion/folders/build') return folders.stop() ? empty() : notFound('Nothing is being built.')
-    if (key === 'PUT /companion/spending/caps') return ok(setCaps(options.configDir, input))
+    if (key === 'PUT /companion/spending/caps') {
+      const caps = setCaps(options.configDir, input)
+      note({ kind: 'config', action: 'spending.caps', outcome: 'ok', run_usd: caps.run_usd, day_usd: caps.day_usd })
+      return ok(caps)
+    }
     const lesson = lessons.answer(method, path, params, input)
     if (lesson) return lesson
 
     if (key === 'GET /credentials') return ok(keys.list())
     if (key === 'GET /credentials/storage') return ok(keys.storage())
-    if (key === 'POST /credentials') return ok(keys.add(input), 201)
+    if (key === 'POST /credentials') {
+      const added = keys.add(input)
+      note({ kind: 'config', action: 'credential.add', outcome: 'ok', provider: added.provider, last_four: added.last_four })
+      return ok(added, 201)
+    }
     const credential = path.match(/^\/credentials\/(\d+)(\/activate)?$/)
     if (credential) {
       const id = Number(credential[1])
-      if (method === 'POST' && credential[2]) return keys.activate(id) ? ok(keys.list().find((c) => c.id === id)) : notFound()
-      if (method === 'DELETE' && !credential[2]) return keys.remove(id) ? empty() : notFound()
+      const provider = keys.list().find((c) => c.id === id)?.provider
+      if (method === 'POST' && credential[2]) {
+        const activated = keys.activate(id)
+        if (activated) note({ kind: 'config', action: 'credential.activate', outcome: 'ok', provider })
+        return activated ? ok(keys.list().find((c) => c.id === id)) : notFound()
+      }
+      if (method === 'DELETE' && !credential[2]) {
+        const removed = keys.remove(id)
+        if (removed) note({ kind: 'config', action: 'credential.remove', outcome: 'ok', provider })
+        return removed ? empty() : notFound()
+      }
     }
 
     // The plan and Today.
