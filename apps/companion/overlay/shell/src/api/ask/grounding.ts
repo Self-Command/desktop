@@ -15,6 +15,7 @@ import type { Row, Store } from '../store.ts'
 import { UUID } from '../rules.ts'
 import { dayStart } from '../zone.ts'
 import { headerOf, materialReader, placeOf, scoreOf, termsOf, type Cite, type Excerpt } from './material.ts'
+import type { MediaAttachment } from './media.ts'
 
 export interface AskInput {
   message: string
@@ -46,6 +47,8 @@ export interface Grounding {
   now: number
   attached: number
   unread: string[]
+  /** Images, audio and video sent with this turn as real provider content parts (base64). */
+  media: MediaAttachment[]
   tryFirst: Record<string, string>
   tryFirstEverywhere: boolean
   focusSubjectId: string | null
@@ -382,6 +385,7 @@ export async function buildGrounding(store: Store, reader: Reader, input: AskInp
     now,
     attached: given.excerpts.length,
     unread: given.unread,
+    media: given.media,
     tryFirst: Object.fromEntries(subjects.filter((s) => s.try_first).map((s) => [s.id, s.title])),
     tryFirstEverywhere,
     focusSubjectId: focus?.id ?? null,
@@ -392,7 +396,7 @@ const render = (excerpts: Excerpt[]) => excerpts.map((e) => `${headerOf(e)}\n${e
 /** The excerpts as the model reads them. */
 export const materialText = (g: Grounding) => render(g.excerpts.slice(g.attached))
 export const attachmentsText = (g: Grounding) => render(g.excerpts.slice(0, g.attached))
-export const hasAttachments = (g: Grounding) => g.attached > 0 || g.unread.length > 0
+export const hasAttachments = (g: Grounding) => g.attached > 0 || g.unread.length > 0 || g.media.length > 0
 
 /** The row an action's id names: an alias shown to the model, or a raw uuid behind one. "{S1}" with its braces is still S1. */
 export function resolveAlias(g: Grounding, kind: Alias['kind'], ref: unknown): Alias | null {

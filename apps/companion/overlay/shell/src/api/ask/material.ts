@@ -4,6 +4,7 @@ import { extractFile } from '@bilimind/engine/ingest/index'
 import { htmlToSections } from '@bilimind/engine/ingest/html'
 import { basename, join } from 'node:path'
 import { publicFetch } from './public-fetch.ts'
+import { mediaKindOf, readMedia, type MediaAttachment } from './media.ts'
 import type { Row, Store } from '../store.ts'
 import { dayKey } from '../../../../app/companion/time.ts'
 
@@ -232,7 +233,7 @@ export function materialReader(store: Store, filesDir: string, fetcher: typeof f
    * One with nothing readable is named in `unread`, so the answer can say so instead of pretending.
    */
   async function attached(list: Record<string, any>[], terms: string[], status: (text: string) => void) {
-    if (!list.length) return { excerpts: [] as Pair[], unread: [] as string[], itemIds: [] as string[] }
+    if (!list.length) return { excerpts: [] as Pair[], unread: [] as string[], itemIds: [] as string[], media: [] as MediaAttachment[] }
     const first = list[0]!
     status(list.length === 1 && ['file', 'note', 'link', 'calendar'].includes(first.kind)
       ? `Reading ${String(first.label ?? 'your attachment').slice(0, 60)}…`
@@ -240,6 +241,8 @@ export function materialReader(store: Store, filesDir: string, fetcher: typeof f
     const bySource: Pair[][] = []
     const unread: string[] = []
     const itemIds: string[] = []
+    const media: MediaAttachment[] = []
+    let mediaBytes = 0
     let texts = 0
     for (const a of list) {
       const label = String(a.label ?? 'Attachment')
@@ -248,6 +251,15 @@ export function materialReader(store: Store, filesDir: string, fetcher: typeof f
         const item = store.get('items', a.item_id)
         if (item) {
           itemIds.push(item.id)
+          const kind = mediaKindOf(String(item.meta?.mime ?? a.mime ?? ''))
+          if (kind) {
+            const found = readMedia(item, filesDir, label, kind, mediaBytes)
+            if (found) {
+              media.push(found)
+              mediaBytes += found.bytes
+              continue
+            }
+          }
           pairs = (await excerpts([item], PER_SOURCE, PER_SOURCE)).map((e): Pair => {
             const place = placeOf(e)
             return [e, { kind: 'item', id: item.id, label: `${e.title}${place ? ` · ${place}` : ''}`, at_seconds: e.atSeconds ?? null, subject_id: item.subject_id ?? null }]
@@ -265,7 +277,7 @@ export function materialReader(store: Store, filesDir: string, fetcher: typeof f
       if (pairs.length) bySource.push(pairs)
       else unread.push(label)
     }
-    return { excerpts: fit(bySource, terms), unread, itemIds }
+    return { excerpts: fit(bySource, terms), unread, itemIds, media }
   }
 
   /** All of an item's words, with each page or slide marked: what a course is drafted from. */

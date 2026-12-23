@@ -135,6 +135,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     if (observation.prompt_tokens !== undefined) event.prompt_tokens = observation.prompt_tokens
     if (observation.completion_tokens !== undefined) event.completion_tokens = observation.completion_tokens
     if (observation.duration_ms !== undefined) event.duration_ms = observation.duration_ms
+    if (observation.category) event.category = observation.category
     if (observation.message) event.message = observation.message
     log.record(event)
   })
