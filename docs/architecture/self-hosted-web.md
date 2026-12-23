@@ -6,6 +6,7 @@
 - **代码基线**：`Self-Command/desktop` @ `02fb347`（fork of `bilimind/desktop` v1.1.0，上游 `5899658`）
 - **需求基线**：DEV-33（`01a2a1c9-00b1-70b5-8ee7-2a4702e1c712`）
 - **后续**：决策后由 @index 按 `docs/rfcs/` 归档 RFC，决定落定后归档 ADR。本文是架构设计与差距分析，不是 RFC/ADR 记录。
+- **Q6 切片对齐**：2026-12-23 由 DEV-37 裁定（裁定表见 PR #4，`docs/product/`）；§8 的 Phase 0/1/2 范围与验收已按裁定同步，RFC-0001 对齐表同步更新。
 - **可信度标注**：**verified** = 本轮读过仓库文件证实；**inferred** = 由代码结构推断、未运行验证；**assumed** = 假设，需确认。本轮只做静态阅读，**未安装依赖、未运行 `pnpm build` / `pnpm test`**；首次实现前应先跑一遍基线构建与测试。
 
 ---
@@ -109,7 +110,7 @@ flowchart LR
   │                                       ├─ dataDir/files/
   │                                       ├─ Vault(server AES-GCM) ← keys.json
   │                                       ├─ engine callJson ──► Operator 模型服务
-  │                                       └─ FolderDeps(Node) ──► child_process.fork(worker/build.cjs)
+  │                                       └─ FolderDeps(Node) ──► child_process.fork(worker/build.cjs)  （Phase 1）
   ├─ 静态 SPA（spa/、200.html 回退、CSP、缓存头）  ← 构建自 merged/（exported + overlay，不改 exported）
   └─ 管理/备份（仅本机或 admin token）
 ```
@@ -125,7 +126,7 @@ flowchart LR
 4. **服务器化替换（`createApi` 的注入项，`handler.ts:33-48`）**
    - `Vault`（`credentials.ts:19`）：AES-256-GCM 实现，主密钥来自 `BILIMIND_MASTER_KEY`（env 或 0600 文件）；`available: true` 时 `keys.json` 加密。无主密钥时退化为 0600 明文，`KeyStorage.vue` 已有提示路径。
    - `dataDir` / `configDir`：单一数据根 `BILIMIND_DATA_DIR`（默认 `./data`）：`companion.db`、`files/`、`keys.json`、`drafts/`、`config/config.json`、`config/ledger.jsonl`、`backups/`。
-   - `folders`（`FolderDeps`，`lessons/folder.ts:24-29`）：`pick()` 改为浏览器上传（zip 解包到 `dataDir/imports/<token>/`，带路径穿越/zip bomb 防护、沿用 500 文件/深度 4 上限 `folder.ts:20-35`）或服务端只读目录 `BILIMIND_IMPORT_ROOT`；`build()` 用 `node:child_process.fork` 起 `worker/build.cjs`（新增 Node 入口：`process.on('message')`，复用 `runPipeline`）；`stop()` kill 子进程。**注意**：现有 `worker/build.ts:5-6` 用的是 Electron `utilityProcess` 的 `process.parentPort`，Node `fork` 没有该对象，需要新入口或改用 `worker_threads`。
+   - `folders`（`FolderDeps`，`lessons/folder.ts:23-29`，**Phase 1 落地，见 §8**）：`pick()` 改为浏览器上传（zip 解包到 `dataDir/imports/<token>/`，带路径穿越/zip bomb 防护、沿用 500 文件/深度 4 上限 `folder.ts:20-35`）或服务端只读目录 `BILIMIND_IMPORT_ROOT`；`build()` 用 `node:child_process.fork` 起 `worker/build.cjs`（新增 Node 入口：`process.on('message')`，复用 `runPipeline`）；`stop()` kill 子进程。**注意**：现有 `worker/build.ts:5-6` 用的是 Electron `utilityProcess` 的 `process.parentPort`，Node `fork` 没有该对象，需要新入口或改用 `worker_threads`。Phase 0 不注入 `folders`（`handler.ts:47` 缺省），`folder.ts:217` 返回明确不可用状态。
    - `fallbackFetch`：Node 全局 `fetch`（桌面传 `net.fetch`，`main.ts:207`）；`userName`：读配置/环境。
    - `preload/local.ts` 的 `bilimind_token=local` 只对 `app:` 生效，Web 不需要，改为真实登录（下条）。
 5. **单用户鉴权（推荐 A1：应用内登录 + Bearer 会话）**
@@ -134,7 +135,7 @@ flowchart LR
    - **HTTPS 是硬约束**：`authCookieOptions()` 生产构建设 `secure: true`（`useApi.ts:107`），明文 HTTP（`http://192.168.x.x`）浏览器不会保存 cookie（`http://localhost` 例外）。所以推荐前置 TLS 反代（Caddy 自动证书、Tailscale Serve、或内网自签 CA）。不接受 TLS 时只有二选一：overlay 覆盖 `useApi.ts` 改 cookie 选项（改导出代码语义，不推荐），或反代 Basic Auth + 注入 cookie（A2，见下）。
    - **A2（备选，不推荐默认）**：反代 Basic Auth 做边界，服务端在 HTML 响应注入 `Set-Cookie: bilimind_token=local; Secure; SameSite=Lax` 让 SPA 认为已登录。问题：认证与退出登录分离、SSE/长连接需要反代调参、多一层配置。
 6. **多设备同源**：服务端单一 SQLite + `files/`；SPA 启动 `GET /companion/bootstrap`，之后 `GET /companion/changes?since=` 在 focus、online 与每 60 秒拉取（`exported/app/companion/store.ts:429-439`），本地 outbox 补发离线写（`store.ts:126-127,194`）；Yjs 文档（页面/白板）经 `GET /items/:id/doc` + `POST /updates` 合并（`doc/persistence.ts`、`board/persistence.ts`）。双端并发写为行级后写胜（`updated_ms`）与 Yjs 合并，单人场景无冲突风险。
-7. **AI 自配模型**：沿用 `credentials.ts:150-166` 生成 `EngineConfig`；扩展读取 Operator 配置（`config.json` 的 `base_url` / `models` 已被 engine `config.ts:189-220` 解析；desktop 的 `credentials.ts` 目前只取 `PRESETS[provider]`）。建议增加 `custom`（OpenAI 兼容 `baseUrl` + `models.fast/smart`，密钥进 `Vault`），禁止 `bilimind` free provider（默认已关，且 Web 端应显式剔除）。价格表未知模型按 `llm.ts` `UNKNOWN_PRICE` 估算或由 Operator 配置单价（见 §7 决策 2/3）。
+7. **AI 自配模型**：沿用 `credentials.ts:150-166` 生成 `EngineConfig`；扩展读取 Operator 配置（`config.json` 的 `base_url` / `models` 已被 engine `config.ts:189-220` 解析；desktop 的 `credentials.ts` 目前只取 `PRESETS[provider]`）。建议增加 `custom`（OpenAI 兼容 `baseUrl` + `models.fast/smart`，密钥进 `Vault`），禁止 `bilimind` free provider（默认已关，且 Web 端应显式剔除）。价格表未知模型按 `llm.ts` `UNKNOWN_PRICE` 估算或由 Operator 配置单价（见 §7 决策 2/3）。**阶段边界（DEV-37 ①）**：Phase 0（M1）只用现有 preset 凭据（`AI key` 节：OpenRouter / DeepSeek）与 `Spending` 真实账本/上限；`custom` provider 属 Phase 1（M4，`AC-SET-11`）；`createApi` 的 `ApiOptions.baseUrl`（`handler.ts:40-41`，注释写明“for the tests' fake one”）保持测试专用，**不在 Phase 0 或生产启用**。
 8. **长任务与重启**
    - 课时生成：`writer.ts` 进程内队列 `POOL = 2`（`:22`），`/nodes/:id` 轮询 `status` 与内存 draft（`draftOf`）；启动时 `writer.ts:149-160` 把未完成的 `queued/generating` 节点复位为 `ready|stub` 并清 `rewriting_since` → 重启不丢已保存内容，用户可重触发。V1 接受；V1.1 可加 `jobs` 表做持久状态/重启提示。
    - 对话 SSE：断连即 abort provider（`handler.ts:278-280`），问题已先落库。
@@ -191,7 +192,7 @@ headless Electron + 远程桌面或浏览器串流。零 API 适配，但手机�
 |---|---|---|---|
 | 登录/会话 | `overlay` 无 `/login` 页；`useApi.ts:132-148`、`auth.global.ts` 已具备跳转；`preload/local.ts` 仅 `app:` 注入 cookie | 服务端 `POST /auth/login`（单密码）+ `sessions` 表；overlay `login.vue`；HTTPS 反代 | 无（TLS 证书/域名按决策 1） |
 | 搜索 `GET /search` | `useSearch.ts:243` 调 `/search`，overlay 无此路由 | SQLite FTS5 或 `minisearch` 索引；返回 `SearchResponse` | 无 |
-| Folder 输入 | `folder-host.ts` Electron dialog + `utilityProcess` | zip 上传或服务端目录 + `child_process.fork` Node worker | 无 |
+| Folder 输入 | `folder-host.ts` Electron dialog + `utilityProcess` | zip 上传或服务端目录 + `child_process.fork` Node worker | 无（Phase 1；M4 `AC-CRT-04`，见 §8） |
 | 备份/恢复 | 仅客户端 `bundle.ts`（不含上传文件） | `VACUUM INTO` + 打包 `files/`/`config/`；恢复 runbook；升级前自动备份 | 无 |
 | 朗读 `/audio/tts`、`/audio/voices` | `useAudio.ts:123,138`；engine 有 `tts-edge.ts`（`msedge-tts`，发文本给 Microsoft 在线语音） | 走 Operator 配置的 OpenAI 兼容 `/audio/speech`，或经同意使用 Edge TTS；服务端按文本+voice 缓存音频 | **是**（决策 2） |
 | 口语/转写 `/speech/{transcribe,coach,dialogue}` | `useSpeech.ts:264,347`、`DialogueBlock.vue:66`；`useSpeech.ts:224-226` 浏览器端直接 abort；客户端有 `companion/transcribe/`（`onnx-community/whisper-base`，需从 Hugging Face Hub 下载 80–210 MB） | transcribe 走 Operator 配置的 `/audio/transcriptions`，或启用浏览器本地 Whisper（模型下载需同意）；coach/dialogue 走文本模型；放开 `writer.ts:28` `NEEDS_VOICE` | **是**（决策 2） |
@@ -203,8 +204,8 @@ headless Electron + 远程桌面或浏览器串流。零 API 适配，但手机�
 | Notion / Moodle / Quizlet | `imports/{notion,links,quizlet}.ts`；`platform/web.ts:79` `moodleSignIn:false` | Notion/Moodle 需各自 OAuth/集成端点；Quizlet 可能是客户端解析（需进一步核对 `imports/quizlet.ts`） | **是**（决策 2） |
 | 分享/公开页 | `shares.ts` 调 `/companion/shares/*`、`/public/shares/:code`；`auth.global.ts` 已放行 `/shared`、`/join`、课程路由；`overlay/shared/pages.ts` 为空 | 单人语义：只读分享链接（token URL）可真实实现；多人加入/协作流返回单用户状态 | 无 |
 | 设置页完整化 | 见矩阵第 11 行 | overlay 重组 settings 页面，复用 `exported` 的 `Preferences/Usage/Backup/Calendar/Assistants` 组件 + 新组件；`?section=usage` / `integrations` / `plan` 必须命中 | 无 |
-| `/companion/usage` 真实数据 | `handler.ts:340-343` 返回全 0 | 用 `spend.ts`/`ledger.jsonl` 汇总今日/近 7 天/按阶段费用；单用户无需 credits | 无 |
-| `custom` 模型 provider | `credentials.ts:15` 仅两 preset | 增加 custom OpenAI 兼容配置；模型列表可选填 | 无 |
+| `/companion/usage` 真实数据 | `handler.ts:340-343` 返回全 0 | 用 `spend.ts`/`ledger.jsonl` 汇总今日/近 7 天/按阶段费用；单用户无需 credits | 无（Phase 1；M4 `AC-SET-12`） |
+| `custom` 模型 provider | `credentials.ts:15` 仅两 preset | 增加 custom OpenAI 兼容配置；模型列表可选填 | 无（Phase 1；M4 `AC-SET-11`） |
 
 ---
 
@@ -229,7 +230,7 @@ headless Electron + 远程桌面或浏览器串流。零 API 适配，但手机�
 | 1 | **暴露方式与传输安全** | 默认只监听 `127.0.0.1`，前置 HTTPS 反代（Caddy 自动证书 / Tailscale Serve / 内网自签 CA）+ 应用内单用户密码登录 + Bearer 会话（A1） | 需要域名/证书或 Tailscale 客户端；纯 HTTP 局域网下 `useApi.ts:107` 的 `secure` cookie 不生效，只能改 overlay `useApi.ts` 或退到反代 Basic Auth（A2），安全性与维护性更差 |
 | 2 | **外部服务边界**（TTS/STT/图像/视觉/第三方 OAuth/YouTube） | 一律走 Operator 自配的 OpenAI 兼容服务；设置里逐项开关，默认禁止出境；免费外部服务（Edge TTS、Hugging Face 模型、jsdelivr 运行时）需显式同意后启用 | 需要 Operator 提供可用模型/密钥；不支持的能力只能显示“未配置 + 原因 + 重试”。**决定 DEV-33 §6/§7 哪些能力算“真实可用”** |
 | 3 | **数据根与密钥保管** | 单数据根 `BILIMIND_DATA_DIR`；`BILIMIND_MASTER_KEY` 加密 `keys.json`；备份默认不含密钥 | 主密钥丢失 → AI key 重填（业务数据不受影响）；不设主密钥则 0600 明文（`KeyStorage.vue` 提示） |
-| 4 | **Build from a folder 输入方式** | 浏览器上传 zip（≤50 MB、解包上限沿用 500 文件/深度 4）并保留服务端目录 `BILIMIND_IMPORT_ROOT` 作为备选 | 需要新 overlay UI（`overlay/app/companion/folder.ts` 可改，`exported` 不动）+ 解包安全加固 |
+| 4 | **Build from a folder 输入方式** | 浏览器上传 zip（≤50 MB、解包上限沿用 500 文件/深度 4）并保留服务端目录 `BILIMIND_IMPORT_ROOT` 作为备选（Phase 1；M4 `AC-CRT-04`） | 需要新 overlay UI（`overlay/app/companion/folder.ts` 可改，`exported` 不动）+ 解包安全加固 |
 | 5 | **备份策略** | 升级前自动备份 + 每日保留 N 份到 `backups/`（可配外部挂载路径）；恢复手工停服执行（runbook） | 磁盘占用；无在线恢复（单人可接受） |
 | 6 | **“完整还原 bilimind.com”的验收基线** | 以仓库 `exported/`（companion SPA）+ README “Not here” 清单为基线，缺失能力按 §5 补齐；若要求逐页对账 bilimind.com，由 Operator 提供可访问页面/截图清单 | 与 DEV-33“完整还原官方 Web UI”的字面要求可能存在差距；**最可能与 DEV-35 验收口径冲突**（见 §9） |
 
@@ -238,19 +239,37 @@ headless Electron + 远程桌面或浏览器串流。零 API 适配，但手机�
 ## 8. 分阶段落地建议（含 cut lines）
 
 > 实现顺序按“主路径先通、外部依赖后置”。每阶段结束都是一个可部署、可验收的版本。
+>
+> **切片口径（DEV-37，2026-12-23）**：本节已按 PRD §8.1 的 Q6 裁定表（PR #4）同步——① M1 的「自配 AI」收窄为现有 `AI key` preset 凭据 + `Spending` 真实账本/上限；② `FolderDeps` 由 Phase 0 移到 Phase 1，`AC-CRT-04` 由 M2 移到 M4；③ 8 类块按 Phase 2 分条件启用，`AC-CRT-06` 拆分 M2 19 类 / M5 8 类（`AC-CRT-13`）。方案 A 与 7 项决策不变。
 
 ### Phase 0 — Web 宿主 MVP（先能日常用）
-- **范围**：`apps/web`（Node HTTP 适配 + 静态 SPA + CSP + 缓存头）；`nuxt.config.ts` `apiBase` 环境变量；overlay `pages/login.vue` + 服务端 `/auth/login|logout` + 会话中间件；`Vault`（AES-GCM）；`FolderDeps`（先支持服务端目录，或 zip 上传）；`/api/health`；Dockerfile/Compose + Caddy 示例 + 备份/恢复 runbook；CI 增加 web 冒烟（起服务 + fake provider + 401→login→bootstrap→SSE）。
-- **验收**：三端浏览器登录后使用 Today/课程/AI 对话/课时生成/笔记/白板/练习/检查/任务/日历与桌面端同等功能；重启/刷新/重登/升级数据不丢；两台设备并发读写一致；未登录 API 全 401；抓包确认除 Operator 配置的模型服务外无外呼。
-- **Cut line**：不做搜索、语音、图像、第三方集成、完整设置页；设置页沿用 overlay 现有三节（可用的真实设置，无假按钮）。
+- **范围**：`apps/web`（Node HTTP 适配 + 静态 SPA + CSP + 缓存头）；`nuxt.config.ts` `apiBase` 环境变量；overlay `pages/login.vue` + 服务端 `/auth/login|logout` + 会话中间件；`Vault`（AES-GCM）；`/api/health`；Dockerfile/Compose + Caddy 示例 + 备份/恢复 runbook；CI 增加 web 冒烟（起服务 + fake provider + 401→login→bootstrap→SSE）。
+  - **AI 与用量（DEV-37 ①）**：只走现有 `AI key` 节（OpenRouter / DeepSeek preset 凭据）与 `Spending` 节（`spend.ts` 真实账本费用 + 可设上限，超限阻断）；**不启用 `ApiOptions.baseUrl`**（`handler.ts:40-41` 保持测试专用）；`custom` provider（`AC-SET-11`）与 `/companion/usage` 真实数据（`AC-SET-12`）留 Phase 1 / M4。
+  - **FolderDeps 不在 Phase 0（DEV-37 ②）**：`createApi` 不注入 `folders`（`handler.ts:47` 缺省），`folder.ts:217` 返回明确不可用状态；`FolderDeps`（服务端只读目录 / zip 上传）随 Phase 1 与 folder zip 上传同批落地。
+- **验收**：三端浏览器登录后使用 Today/课程/AI 对话/课时生成/笔记/白板/练习/检查/任务/日历与桌面端同等功能——**不含 Build from a folder**（入口保留，操作须给出明确状态说明，不得死按钮/静默失败；文件夹建课按 `AC-CRT-04` 在 M4 / Phase 1 验收）；重启/刷新/重登/升级数据不丢；两台设备并发读写一致；未登录 API 全 401；抓包确认除 Operator 配置的模型服务外无外呼。
+- **Cut line**：不做搜索、语音、图像、第三方集成、完整设置页；不做 `FolderDeps` / Build from a folder、`custom` provider、托管式 Usage 页（Phase 1；M4 `AC-CRT-04` / `AC-SET-11` / `AC-SET-12`）；设置页沿用 overlay 现有三节（`AI key` / `Spending` / `Preferences`，可用的真实设置，无假按钮）。
 
 ### Phase 1 — 高频缺口与设置完整化
-- **范围**：`GET /api/search`（FTS）；服务端备份/恢复（含设置页触发下载、升级前自动备份）；overlay 设置页重组（资料/语言/时区/主题、AI 服务含 custom provider、真实用量费用、集成分区、数据导出/备份/恢复/删除、通知）；folder zip 上传；`/companion/usage` 接账本；课程离线 HTML 导出（复用 `packages/player`，可选）。
-- **Cut line**：语音/图像/视觉/第三方 OAuth 仍留待 Phase 2；对应入口按 DEV-35 口径处理（明确“未配置+原因+可重试”，不得静默失效）。
+- **范围**：`GET /api/search`（FTS）；服务端备份/恢复（含设置页触发下载、升级前自动备份）；overlay 设置页重组（资料/语言/时区/主题、AI 服务含 `custom` provider（`AC-SET-11`）、真实用量费用（`AC-SET-12`）、集成分区、数据导出/备份/恢复/删除、通知）；**`FolderDeps`（DEV-37 ②）**——浏览器 zip 上传（≤50 MB；500 文件/深度 4；解包防路径穿越/zip bomb）或可选服务端只读目录 `BILIMIND_IMPORT_ROOT` 供 `pick()`，`build()` 用 `child_process.fork` 起 Node 入口运行 `worker/build.cjs`、`stop()` kill 子进程（替换桌面 `folder-host.ts` 的 `dialog + utilityProcess`），folder 建课按 `AC-CRT-04`（M4）验收；`/companion/usage` 接账本；课程离线 HTML 导出（复用 `packages/player`，可选）。
+- **Cut line**：语音/图像/研究来源块/第三方 OAuth 仍留待 Phase 2；对应入口按 DEV-35 口径处理（明确“未配置+原因+可重试”，不得静默失效）。
 
 ### Phase 2 — 语音、图像与外部集成（取决于决策 2）
-- **范围**：`/audio/tts`、`/audio/voices` → 放开 `NEEDS_VOICE`（`writer.ts:28`）；`/speech/transcribe|coach|dialogue` → 口语/对话 block 与 ExplainAloud；`/blocks/:id/illustration` + Web 构建启用 illustration block；`/companion/links/unfurl`、`/companion/imports/youtube`；`/companion/feed` + `/companion/ingest/ics`；Google Drive/Calendar/Classroom、Notion、Moodle 按 Operator 授权逐个接入。
-- **Cut line**：每个集成独立开关；未授权时入口保留并显示原因与重试（DEV-33 §9）。YouTube/Notion/Moodle 若 Operator 不授权，则按 DEV-35 决定入口状态（不可假按钮）。
+- **范围**：`/audio/tts`、`/audio/voices`；`/speech/transcribe|coach|dialogue`；`/blocks/:id/illustration`；`/companion/links/unfurl`、`/companion/imports/youtube`；`/companion/feed` + `/companion/ingest/ics`；Google Drive/Calendar/Classroom、Notion、Moodle 按 Operator 授权逐个接入；**8 类分阶段块按下表启用**（`AC-CRT-13`，M5，P1）。
+- **AC 口径（DEV-37 ③）**：`AC-CRT-06` 留在 M2，仅覆盖不依赖外部语音/图像/研究服务的 **19 类**（`ENABLED_TYPES` 22 − `NEEDS_VOICE` 3）；其余 **8 类**（`audio`、`speaking`、`dialogue`、`illustration`、`annotated_media`、`video`、`resource`、`exam`）→ `AC-CRT-13`（M5，P1），随 Phase 2 启用。未配置服务/来源时显示明确原因与重试，不出空块/死块，不伪造音频/图片/视频。
+- **8 类块启用条件（verified 现状 → 所需）**：5 类禁用块在 `packages/engine/src/prompts/php.ts` 的原始 prompt 目录中有条目，但被 `DISABLED_TYPES` 剥离（`expand.ts:36`）；core 无对应 payload schema，normaliser 丢弃（`normalise/lesson.ts:95`）、校验拒绝（`rules.ts:66`）。
+
+| 块类型 | 现有状态（verified） | 启用条件（Phase 2） |
+|---|---|---|
+| `audio` | 在 `ENABLED_TYPES`（Tier B），schema 与 prompt 目录已有；被 `writer.ts:28` `NEEDS_VOICE` 排除（`folder.ts:97` 同） | 服务端 `/audio/tts`、`/audio/voices`（决策 2：Operator 自配 OpenAI 兼容 TTS，或显式同意后使用 Edge TTS / `packages/engine/src/tts-edge.ts`）；端点就绪后从 `NEEDS_VOICE` 放开 `audio` |
+| `speaking` | 在 `ENABLED_TYPES`（Tier A），`NEEDS_VOICE` 排除；`useSpeech.ts:224-226` 在浏览器端硬 abort | TTS（同上）+ STT：`/speech/transcribe` 走 Operator 自配 `/audio/transcriptions`，或经显式同意启用浏览器本地 Whisper（模型下载见 §5）；放开 `useSpeech.ts:224-226` 硬禁用；从 `NEEDS_VOICE` 放开 |
+| `dialogue` | 在 `ENABLED_TYPES`（Tier A），`NEEDS_VOICE` 排除；`DialogueBlock.vue:66` 调 `/speech/dialogue` | TTS（同上）+ `/speech/dialogue`（文本模型即可，沿用 Operator 自配模型）+ 可选 STT 语音输入；从 `NEEDS_VOICE` 放开 |
+| `illustration` | 在 `DISABLED_TYPES`（`blocks.ts:16`）；前端 `IllustrationBlock.vue` + `useIllustration.ts` → `/blocks/:id/illustration` 已就位 | Web 构建启用该类型（payload schema / prompt 目录 / 校验按构建或配置开关放开，桌面默认不变）；实现 `/blocks/:id/illustration` 生成队列（Operator 自配图像生成服务）；结果落 `files/`；无图时以 `alt_text` 完整教学；成本计入账本/上限（每张实费约 $0.0387，`useIllustration.ts:11`） |
+| `annotated_media` | 在 `DISABLED_TYPES`；payload 为 `AnnotatedMediaPayload`（`media: ResearchedResource` + `alt_text` + `hotspots`）；仓库无研究阶段——`expand.ts:78-79` 固定返回“found nothing”，`archetypes.ts:56-59` 把 spatial 的 `annotated_media` 降级为 `walkthrough` | 启用类型 + 媒体来源：实现研究阶段（外部检索/抓取校验与许可署名；`AnnotatedMediaBlock.vue` 注明官方来源为 Wikimedia Commons），或由 Operator 自配图像服务/本人资料生成带 `hotspots` 的图片；来源不可用时保持现状降级为 `walkthrough`，不出空块 |
+| `video` | 在 `DISABLED_TYPES`；payload 为 `VideoPayload`（`items: ResearchedResource[]`，含 `provider_id` = YouTube videoId、`embeddable`、`start_seconds`）；仓库无研究阶段 | 启用类型 + 来源：实现研究阶段（YouTube Data API 检索并校验 `status.embeddable`——需外部网络与 Operator 授权/API key），或由 Operator 本人提供可嵌入视频链接；未授权时入口保留并显示原因（决策 2 / DEV-33 §9） |
+| `resource` | 在 `DISABLED_TYPES`；payload 为 `ResourcePayload`（`items: ResearchedResource[]` + `note`），依赖研究阶段“搜索 → 抓取 URL → 只保留有应答的地址” | 启用类型 + 研究阶段（外部搜索/抓取，SSRF 防护沿用 `publicFetch`）或 Operator 本人提供的链接；与 `video` 同批 |
+| `exam` | 在 `DISABLED_TYPES`，但作答/评分基建已就位（`CARRIES_ASSESSMENTS` 含 `exam`、`ExamBlock.vue`、`lessons/grading.ts`、`plannedBlockTypes` 已识别 `exam`）；缺 payload schema / normaliser / 目录条目 | **不依赖外部服务**：补 `exam` payload schema（`intro` / `time_limit_minutes` / `assessment_ids`）、normaliser、prompt 目录条目与 Web 启用开关即可；可与 `illustration` 同批先行启用，验收统一归 `AC-CRT-13`（M5） |
+
+- **Cut line**：每个集成独立开关；未授权时入口保留并显示原因与重试（DEV-33 §9）。YouTube/Notion/Moodle 若 Operator 不授权，则按 DEV-35 决定入口状态（不可假按钮）。8 类块未配置对应服务/来源时不生成空块/死块。
 
 ### Phase 3 — 单用户表面与打磨
 - **范围**：`/companion/shares/*` 只读分享 + 公开页（恢复 `overlay/shared/pages.ts` 白名单与 `/shared/*`）；课程 logo 上传（`/companion/subjects/:id/logo`）；通知已读（`/notifications/:id/read`）；MCP/Assistants；classes/billing/plan 单用户状态页面（UI 归 @doop/@palette）；持久 `jobs` 表与重启恢复；监控增强。
@@ -264,7 +283,7 @@ headless Electron + 远程桌面或浏览器串流。零 API 适配，但手机�
 2. **“全部 AI 功能真实可用” vs 现有模型接口仅文本**：`ProviderId` 仅 `deepseek | openrouter | bilimind`（`contracts.ts:59`），`proof/routes.ts:17` 明确拒绝图片，无图像生成/TTS/STT 端点。要满足“真实可用”，DEV-35 必须把这些能力写成“依赖 Operator 配置的模型服务（决策 2）”，不能写成“开箱即用”。
 3. **“不能有假按钮/占位/未说明缺失” vs 单人保留 classes/billing/plan/第三方入口**：入口保留与外部服务不可用时的状态需要在验收标准里写成终态（例如：未配置/未授权显示具体原因 + 可重试），而不是隐藏或置灰无说明。
 4. **“不向外部发送学习数据” vs 朗读/转写/模型/沙箱**：Edge TTS 会把课文发给 Microsoft；浏览器 Whisper 会从 Hugging Face Hub 下载模型（80–210 MB）；代码沙箱从 `cdn.jsdelivr.net` 下载 Python/SQL 运行时（`README.md:46`）；模型本身会把相关文本发给 Operator 配置的服务。验收标准需要区分“Operator 主动配置的模型服务”与“其他外部依赖”，并逐项开关。
-5. **“官方 Web UI 支持的全部课程内容类型” vs core 禁用 5 种 block、writer 排除 3 种**：`blocks.ts:16` 禁用 `illustration/annotated_media/video/resource/exam`；`writer.ts:28` 排除 `audio/speaking/dialogue`。Phase 2 需在 Web 构建启用（或经批准改 core），DEV-35 的验收标准应允许“分阶段启用”，否则 Phase 0/1 无法通过。
+5. **“官方 Web UI 支持的全部课程内容类型” vs core 禁用 5 种 block、writer 排除 3 种**：`blocks.ts:16` 禁用 `illustration/annotated_media/video/resource/exam`；`writer.ts:28` 排除 `audio/speaking/dialogue`。Phase 2 需在 Web 构建启用（或经批准改 core），DEV-35 的验收标准应允许“分阶段启用”，否则 Phase 0/1 无法通过。**已由 DEV-37 裁定（2026-12-23）**：`AC-CRT-06` 留 M2 覆盖 19 类，其余 8 类归 `AC-CRT-13`（M5，P1），逐类启用条件见 §8 Phase 2。
 6. **“口语/朗读真实可用” vs 客户端当前硬禁用**：`useSpeech.ts:224-226` 在浏览器端直接 abort 并提示“需要语音转文字服务”；这是仓库现状的功能缺口，不是配置问题，应列入 P0 功能清单。
 
 ---
