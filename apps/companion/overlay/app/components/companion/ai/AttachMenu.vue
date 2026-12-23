@@ -34,7 +34,7 @@ export type AttachChoice =
   | 'drive'
   | `connect:${ConnectKind}`
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     /** "Make a course" is on. */
     course?: boolean
@@ -52,6 +52,33 @@ const isPhone = useIsPhone()
 const { t } = useI18n()
 const root = ref<HTMLElement | null>(null)
 const page = ref<'main' | 'school'>('main')
+
+/**
+ * The desktop popover is teleported to <body> and placed from the trigger, so it is not trapped
+ * in the composer's `isolate` stacking context (on Today, the "Get set up" card painted over it).
+ */
+const pop = ref<HTMLElement | null>(null)
+const popStyle = ref<Record<string, string>>({})
+
+function triggerEl(): HTMLElement | null {
+  return root.value?.querySelector<HTMLElement>('button[aria-haspopup="menu"]') ?? null
+}
+
+function placePopover(): void {
+  const anchor = root.value?.getBoundingClientRect()
+  if (!anchor) return
+  const margin = 8
+  const width = Math.min(300, window.innerWidth - 32)
+  const left = Math.max(margin, Math.min(anchor.left, window.innerWidth - width - margin))
+  const style: Record<string, string> = { left: `${left}px`, width: `${width}px` }
+  if (props.placement === 'up') style.bottom = `${Math.max(margin, window.innerHeight - anchor.top + margin)}px`
+  else style.top = `${anchor.bottom + margin}px`
+  popStyle.value = style
+}
+
+function onViewportChange(): void {
+  if (open.value && !isPhone.value) placePopover()
+}
 
 /**
  * Self-hosted M1 has no FolderDeps: "Build from a folder" keeps its row and explains itself in a
@@ -89,8 +116,7 @@ watch(folderOpen, async (isOpen) => {
   folderReturnFocus = null
   if (!fallback) return
   await nextTick()
-  const trigger = root.value?.querySelector<HTMLElement>('button[aria-haspopup="menu"]')
-  ;(trigger ?? fallback).focus({ preventScroll: true })
+  ;(triggerEl() ?? fallback).focus({ preventScroll: true })
 })
 
 interface Row {
@@ -141,12 +167,15 @@ function choose(key: AttachChoice): void {
 
 watch(open, (now) => {
   if (!now) page.value = 'main'
+  else if (!isPhone.value) placePopover()
 })
 
 /* -- Closing on a click outside, Esc, and the arrow keys ------------------------ */
 
 function onPointerDown(event: PointerEvent): void {
-  if (open.value && !isPhone.value && !root.value?.contains(event.target as Node)) open.value = false
+  if (!open.value || isPhone.value) return
+  const target = event.target as Node
+  if (!root.value?.contains(target) && !pop.value?.contains(target)) open.value = false
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -156,11 +185,14 @@ function onKeydown(event: KeyboardEvent): void {
     event.stopPropagation()
     event.preventDefault()
     if (page.value === 'school') page.value = 'main'
-    else open.value = false
+    else {
+      open.value = false
+      void nextTick(() => triggerEl()?.focus({ preventScroll: true }))
+    }
     return
   }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-  const items = Array.from(root.value?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
+  const items = Array.from(pop.value?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
   if (!items.length) return
   event.preventDefault()
   const at = items.indexOf(document.activeElement as HTMLElement)
@@ -168,14 +200,24 @@ function onKeydown(event: KeyboardEvent): void {
   items[next]?.focus()
 }
 
-onMounted(() => document.addEventListener('pointerdown', onPointerDown, true))
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown, true))
+onMounted(() => {
+  document.addEventListener('pointerdown', onPointerDown, true)
+  window.addEventListener('resize', onViewportChange)
+  window.addEventListener('scroll', onViewportChange, true)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onPointerDown, true)
+  window.removeEventListener('resize', onViewportChange)
+  window.removeEventListener('scroll', onViewportChange, true)
+})
 
 // Opened from the keyboard: the first row takes the focus, so ↓ and Enter work at once.
-watch([open, page], ([now]) => {
-  if (now && !isPhone.value) {
-    void nextTick(() => root.value?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }))
-  }
+watch([open, page], async ([now]) => {
+  if (!now || isPhone.value) return
+  await nextTick()
+  if (!open.value) return
+  placePopover()
+  pop.value?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
 })
 
 const sheetOpen = computed({
@@ -198,21 +240,25 @@ const tile = 'grid size-8 shrink-0 place-items-center rounded-[9px] bg-surface-s
   >
     <slot />
 
-    <Transition
-      enter-active-class="transition duration-150 ease-out"
-      :enter-from-class="placement === 'up' ? 'opacity-0 translate-y-1 scale-[0.98]' : 'opacity-0 -translate-y-1 scale-[0.98]'"
-      leave-active-class="transition duration-100 ease-in"
-      leave-to-class="opacity-0"
-    >
-      <div
-        v-if="open && !isPhone"
-        :class="[
-          'absolute left-0 z-40 w-[300px] max-w-[calc(100vw-32px)] rounded-[15px] bg-surface p-1.5 shadow-pop',
-          placement === 'up' ? 'bottom-full mb-2 origin-bottom-left' : 'top-full mt-2 origin-top-left',
-        ]"
-        role="menu"
-        aria-label="Add to the message"
+    <Teleport to="body">
+      <Transition
+        enter-active-class="transition duration-150 ease-out"
+        :enter-from-class="placement === 'up' ? 'opacity-0 translate-y-1 scale-[0.98]' : 'opacity-0 -translate-y-1 scale-[0.98]'"
+        leave-active-class="transition duration-100 ease-in"
+        leave-to-class="opacity-0"
       >
+        <div
+          v-if="open && !isPhone"
+          ref="pop"
+          :style="popStyle"
+          :class="[
+            'fixed z-40 max-w-[calc(100vw-32px)] rounded-[15px] bg-surface p-1.5 shadow-pop',
+            placement === 'up' ? 'origin-bottom-left' : 'origin-top-left',
+          ]"
+          role="menu"
+          aria-label="Add to the message"
+          @keydown="onKeydown"
+        >
         <template v-if="page === 'main'">
           <button
             type="button"
@@ -341,7 +387,8 @@ const tile = 'grid size-8 shrink-0 place-items-center rounded-[9px] bg-surface-s
           </button>
         </template>
       </div>
-    </Transition>
+      </Transition>
+    </Teleport>
 
     <!-- Phone: the same list as a sheet. -->
     <UiSheet

@@ -300,12 +300,19 @@ onBeforeUnmount(() => controller?.abort())
         </div>
         <div class="flex items-center gap-2 sm:justify-end">
           <UiBadge
-            v-if="row.outcome !== 'ok'"
+            v-if="row.outcome === 'error'"
             size="xs"
             tone="danger"
             icon="alert"
           >
             {{ t('selfhosted.logs.failed') }}
+          </UiBadge>
+          <UiBadge
+            v-else-if="row.outcome === 'blocked'"
+            size="xs"
+            tone="neutral"
+          >
+            {{ t('selfhosted.logs.blocked') }}
           </UiBadge>
           <span
             v-if="typeof row.cost_usd === 'number'"

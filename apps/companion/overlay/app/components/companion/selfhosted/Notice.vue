@@ -10,8 +10,14 @@ const props = withDefaults(defineProps<{ compact?: boolean }>(), { compact: fals
 const SOURCE_URL = 'https://github.com/bilimind/desktop'
 const version = ref<string | null>(null)
 
+/** The web host serves `/api/health`; the desktop shell's in-process API does not, so desktop must not ask. */
+function isWebHost(): boolean {
+  const base = String(useRuntimeConfig().public.apiBase ?? '')
+  return /^https?:\/\//i.test(base) || base.replace(/\/+$/, '') === '/api'
+}
+
 onMounted(async () => {
-  if (props.compact) return
+  if (props.compact || !isWebHost()) return
   try {
     const health = await useApi().get<{ ok?: boolean; version?: unknown }>('/health')
     if (typeof health?.version === 'string' && health.version.trim()) version.value = health.version.trim()

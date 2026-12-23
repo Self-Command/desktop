@@ -67,7 +67,8 @@
       "start": "Server started",
       "stop": "Server stopped",
       "egress_blocked": "Outbound request blocked"
-    }
+    },
+    "blocked": "Blocked"
   },
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
