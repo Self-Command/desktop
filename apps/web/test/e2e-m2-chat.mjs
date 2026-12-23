@@ -79,9 +79,19 @@ const LESSON = { blocks: [
 const requests = []
 const flakySeen = new Map()
 const consoleErrors = []
+/** The text of a message's content: a string, or the text part(s) of a media content array. */
+function textOf(content) {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.filter((p) => p?.type === 'text' && typeof p.text === 'string').map((p) => p.text).join('\n')
+}
+/** The image/audio/video parts of a media content array (empty for plain string content). */
+function mediaOf(content) {
+  return Array.isArray(content) ? content.filter((p) => p?.type !== 'text') : []
+}
 function wholeOf(reqOrBody) {
   const msgs = reqOrBody?.body?.messages ?? reqOrBody?.messages ?? []
-  return msgs.map((m) => String(m.content ?? '')).join('\n')
+  return msgs.map((m) => textOf(m.content)).join('\n')
 }
 
 function todayIso(offsetDays = 0) {
@@ -95,7 +105,7 @@ function replyFor(body) {
   const msgs = body.messages ?? []
   const system = String(msgs[0]?.content ?? '')
   const lastMsg = msgs[msgs.length - 1]
-  const last = String(typeof lastMsg?.content === 'string' ? lastMsg.content : '')
+  const last = textOf(lastMsg?.content)
 
   if (system.includes('You classify one lesson')) return { pieces: [JSON.stringify({ archetype: 'conceptual' })] }
   if (system.startsWith('You turn what a learner gives you')) {
@@ -130,6 +140,13 @@ function replyFor(body) {
   if (q.includes('REFUSE-400')) return { status: 400 }
   if (q.includes('EMPTY-ANSWER')) return { pieces: [] }
   if (q.includes('SLOW-TIMEOUT')) return { hang: true }
+  if (q.includes('UNSUPPORTED-CAPABILITY')) {
+    const n = (flakySeen.get(q) ?? 0) + 1
+    flakySeen.set(q, n)
+    return n === 1
+      ? { status: 400, error: 'messages[1].content[1].type: unsupported content type image_url' }
+      : { pieces: inPieces('Now I can see the diagram.') }
+  }
 
   if (q.includes('CONTEXT alpha')) return { pieces: inPieces('Alpha answer.') }
   if (q.includes('CONTEXT beta')) return { pieces: inPieces('Beta answer, building on alpha.') }
@@ -138,8 +155,8 @@ function replyFor(body) {
   if (q.includes('SCOPE-ALL')) return { pieces: inPieces('All courses answer [E1].') }
   if (q.includes('ATTACH QUESTION')) return { pieces: inPieces('The file says normalisation removes partial dependencies [E1].') }
   if (q.includes('ATTACH FOLLOW-UP')) return { pieces: inPieces('Still about normal forms [E1].') }
-  if (q.includes('IMAGE QUESTION')) return { pieces: inPieces('I could not read the image.') }
-  if (q.includes('AUDIO QUESTION')) return { pieces: inPieces('I could not read the audio.') }
+  if (q.includes('IMAGE QUESTION')) return { pieces: inPieces('I can see the diagram.') }
+  if (q.includes('AUDIO QUESTION')) return { pieces: inPieces('The recording says hello.') }
   if (q.includes('QUOTE QUESTION')) return { pieces: inPieces('It keeps only matching rows [E1].') }
   if (q.includes('DRAW BAD')) return action('Drawing it.', [{ type: 'draw', title: 'Bad', mode: '2d', caption: 'bad', brief: 'bad drawing' }])
 
@@ -183,7 +200,7 @@ const provider = createServer((req, res) => {
     if (out.hang) return
     if (out.status) {
       res.writeHead(out.status, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ error: { message: 'fake failure' } }))
+      res.end(JSON.stringify({ error: { message: out.error ?? 'fake failure' } }))
       return
     }
     if (!body.stream) {
@@ -320,7 +337,9 @@ async function api(method, path, { body, tok = token } = {}) {
 }
 const data = (res) => res.json?.data
 const lastRequest = () => requests[requests.length - 1]
-const lastUser = () => String(lastRequest()?.body?.messages?.at(-1)?.content ?? '')
+const lastUserContent = () => lastRequest()?.body?.messages?.at(-1)?.content
+const lastUser = () => textOf(lastUserContent())
+const lastUserMedia = () => mediaOf(lastUserContent())
 const lastSystem = () => String(lastRequest()?.body?.messages?.[0]?.content ?? '')
 const lastPrompt = () => wholeOf(lastRequest())
 async function until(fn, timeout = 15_000, every = 120) {
@@ -577,19 +596,21 @@ try {
       await waitText(pageA, 'normalisation removes partial dependencies')
       check('AC-CHAT-04 note/page can be attached and ground the answer', lastUser().includes('Joins') && lastUser().includes('An inner join keeps only the matching rows of both tables.'))
 
-      // image attachment: accepted, but no vision reading — must not fabricate
+      // image attachment: read from the stored file and sent to the model as image_url base64
       const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
       await pageA.goto(`${base}/app/chat`)
       await pageA.locator('input[type="file"]').first().setInputFiles({ name: 'diagram.png', mimeType: 'image/png', buffer: png })
       await pageA.getByText('diagram.png').first().waitFor({ timeout: 15_000 })
       await ask(pageA, 'IMAGE QUESTION: what does the picture show?')
-      await waitText(pageA, 'I could not read the image.')
+      await waitText(pageA, 'I can see the diagram.')
       const imagePrompt = lastUser()
-      const imagePayload = JSON.stringify(lastRequest()?.body?.messages ?? [])
-      check('AC-CHAT-04 image is accepted as an attachment and named as unread (no fabricated OCR)', imagePrompt.includes('COULD NOT BE READ') || imagePrompt.includes('diagram.png'), imagePrompt.includes('diagram.png') ? 'named' : 'not named')
-      check('AC-CHAT-04 image is not sent to the model as vision content', !imagePayload.includes('image_url') && !imagePayload.includes('base64'), 'no image_url')
+      const imageContent = lastUserContent()
+      const imageMedia = lastUserMedia()
+      const imageUrl = imageMedia.find((p) => p?.type === 'image_url')?.image_url?.url ?? ''
+      check('AC-CHAT-04 image is accepted as an attachment and sent as MEDIA ATTACHED (not COULD NOT BE READ)', imagePrompt.includes('MEDIA ATTACHED TO THIS MESSAGE') && imagePrompt.includes('diagram.png (image)') && !imagePrompt.includes('COULD NOT BE READ'), imagePrompt.includes('diagram.png (image)') ? 'named as media' : 'not named as media')
+      check('AC-CHAT-04 image is sent to the model as an image_url base64 content part', Array.isArray(imageContent) && imageContent[0]?.type === 'text' && JSON.stringify(imageMedia) === JSON.stringify([{ type: 'image_url', image_url: { url: `data:image/png;base64,${png.toString('base64')}` } }]), `${imageMedia[0]?.type ?? 'missing'} ${String(imageUrl).slice(0, 34)}`)
 
-      // audio attachment: accepted, named unread (no fake transcript)
+      // audio attachment: read from the stored file and sent as input_audio base64
       const wav = Buffer.alloc(44)
       wav.write('RIFF', 0, 'ascii'); wav.writeUInt32LE(36, 4); wav.write('WAVE', 8, 'ascii'); wav.write('fmt ', 12, 'ascii')
       const form = new FormData()
@@ -597,7 +618,10 @@ try {
       const uploaded = await fetch(`${base}/api/companion/items/upload`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
       const audioItem = (await uploaded.json())?.data
       const audioAsk = await askViaApi({ message: 'AUDIO QUESTION: what does the recording say?', scope: 'everything', context: { kind: 'everything' }, attachments: [{ kind: 'file', item_id: audioItem?.id, label: 'lecture.wav' }] })
-      check('AC-CHAT-04 audio is accepted as an attachment and named as unread (no fabricated transcript)', uploaded.status === 201 && audioAsk.status === 200 && lastUser().includes('COULD NOT BE READ') && lastUser().includes('lecture.wav'), lastUser().includes('COULD NOT BE READ') ? 'named unread' : 'not named')
+      const audioPrompt = lastUser()
+      const audioMedia = lastUserMedia()
+      const audioDone = audioAsk.events.find((e) => e.event === 'done')?.data?.message
+      check('AC-CHAT-04 audio is accepted as an attachment and sent as input_audio base64 (not COULD NOT BE READ)', uploaded.status === 201 && audioAsk.status === 200 && audioDone?.text === 'The recording says hello.' && audioPrompt.includes('MEDIA ATTACHED TO THIS MESSAGE') && audioPrompt.includes('lecture.wav (audio)') && !audioPrompt.includes('COULD NOT BE READ') && JSON.stringify(audioMedia) === JSON.stringify([{ type: 'input_audio', input_audio: { data: wav.toString('base64'), format: 'wav' } }]), `${audioMedia[0]?.type ?? 'missing'} ${String(audioMedia[0]?.input_audio?.data ?? '').slice(0, 12)}…`)
 
       // AC-CHAT-05: quoting a passage sends it to the model and answers with a locatable citation
       const quoted = await askViaApi({ message: 'QUOTE QUESTION: what does this mean?', quote: 'An inner join keeps only the matching rows of both tables.', scope: 'here', context: { kind: 'page', label: 'Joins', item_id: seeded.joins, subject_id: seeded.db, excerpt: 'Joins\n\nAn inner join keeps only the matching rows of both tables.' } })
@@ -877,6 +901,72 @@ try {
       const keptBody = await pageA.locator('main').innerText()
       const keptThread = errorThread ? data(await api('GET', `/companion/ask/threads/${errorThread}`)) : null
       check('AC-CHAT-11 a failed turn keeps the earlier answer and the sent question', keptBody.includes('Alpha answer.') && (keptThread?.messages ?? []).some((m) => m.role === 'assistant' && m.text === 'Alpha answer.'), `messages=${keptThread?.messages?.length}`)
+    })
+
+    // -------- AC-CHAT-04 / AC-AI-20: provider refuses media → unsupported_capability error, same question retried --------
+    await runSection('capability', async () => {
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+      const expectedImage = [{ type: 'image_url', image_url: { url: `data:image/png;base64,${png.toString('base64')}` } }]
+      const form = new FormData()
+      form.append('file', new File([png], 'diagram.png', { type: 'image/png' }))
+      const uploaded = await fetch(`${base}/api/companion/items/upload`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
+      const imageItem = (await uploaded.json())?.data
+      const attachment = { kind: 'file', item_id: imageItem?.id, label: 'diagram.png' }
+      const question = 'UNSUPPORTED-CAPABILITY: what does the picture show?'
+
+      const first = await askViaApi({ message: question, scope: 'everything', context: { kind: 'everything' }, attachments: [attachment] })
+      const errorEvent = first.events.find((e) => e.event === 'error')?.data
+      const threadId = first.events.find((e) => e.event === 'start')?.data?.thread_id ?? ''
+      const picked = errorEvent
+        ? { category: errorEvent.category, capability: errorEvent.capability, capabilities: errorEvent.capabilities, retryable: errorEvent.retryable, provider: errorEvent.provider, model: errorEvent.model, switch: errorEvent.switch }
+        : null
+      const expectedError = { category: 'unsupported_capability', capability: 'image', capabilities: ['image'], retryable: true, provider: 'deepseek', model: 'deepseek-flash', switch: { route: '/app/settings?section=keys', label: 'Switch AI model' } }
+      check('AC-AI-20 unsupported capability: SSE error carries category, capability, retryable, provider/model and the switch target',
+        uploaded.status === 201 && first.status === 200 && first.events.some((e) => e.event === 'done') === false && JSON.stringify(picked) === JSON.stringify(expectedError) && /can't read images/.test(String(errorEvent?.message ?? '')),
+        JSON.stringify(picked ?? null).slice(0, 170))
+      const refusedContent = lastUserContent()
+      check('AC-CHAT-04 unsupported capability: the refused request still carried the image as image_url base64 and MEDIA ATTACHED prompt',
+        textOf(refusedContent).includes('MEDIA ATTACHED TO THIS MESSAGE') && textOf(refusedContent).includes('diagram.png (image)') && !textOf(refusedContent).includes('COULD NOT BE READ') && JSON.stringify(lastUserMedia()) === JSON.stringify(expectedImage),
+        `${lastUserMedia()[0]?.type ?? 'missing'} thread=${threadId.slice(0, 8)}`)
+      const afterError = threadId ? data(await api('GET', `/companion/ask/threads/${threadId}`)) : null
+      check('AC-AI-20 unsupported capability: the question stays stored and no fake assistant answer is written',
+        (afterError?.messages ?? []).length === 1 && afterError.messages[0].role === 'user' && afterError.messages[0].text === question,
+        `messages=${afterError?.messages?.length ?? 0}`)
+
+      // retry the same question in the same thread: the provider now accepts it, answers, and the question is not duplicated
+      const retried = await askViaApi({ message: question, thread_id: threadId, scope: 'everything', context: { kind: 'everything' }, attachments: [attachment] })
+      const retryDone = retried.events.find((e) => e.event === 'done')?.data?.message
+      const afterRetry = threadId ? data(await api('GET', `/companion/ask/threads/${threadId}`)) : null
+      const retryRoles = (afterRetry?.messages ?? []).map((m) => m.role).join(',')
+      check('AC-AI-20 unsupported capability: retrying the same question with its image answers in the same thread as one user turn + answer',
+        retried.status === 200 && retryDone?.text === 'Now I can see the diagram.' && JSON.stringify(lastUserMedia()) === JSON.stringify(expectedImage) && retryRoles === 'user,assistant' && afterRetry.messages[0].text === question,
+        `roles=${retryRoles}`)
+
+      // the same path through the UI: the failed turn keeps the question and Try again re-asks it with the same image
+      await pageA.goto(`${base}/app/chat`)
+      await pageA.getByRole('heading', { name: 'What should we learn?' }).waitFor({ timeout: 15_000 })
+      await pageA.locator('input[type="file"]').first().setInputFiles({ name: 'diagram.png', mimeType: 'image/png', buffer: png })
+      await pageA.getByText('diagram.png').first().waitFor({ timeout: 15_000 })
+      const uiQuestion = 'UNSUPPORTED-CAPABILITY UI: what does the picture show?'
+      await ask(pageA, uiQuestion)
+      const alert = pageA.getByRole('alert').first()
+      await alert.waitFor({ timeout: 25_000 })
+      const alertText = await alert.innerText()
+      const retryButton = alert.getByRole('button', { name: 'Try again' })
+      const keptBody = await pageA.locator('main').innerText()
+      check('AC-AI-20 unsupported capability (UI): says the model can\'t read images, keeps the question and offers Try again',
+        /can't read images/i.test(alertText) && (await retryButton.isVisible()) && keptBody.includes('UNSUPPORTED-CAPABILITY UI'),
+        alertText.replace(/\s+/g, ' ').slice(0, 120))
+      await retryButton.click()
+      await waitText(pageA, 'Now I can see the diagram.', 20_000)
+      const uiThreadId = pageA.url().match(/chat\/([0-9a-f-]{36})$/)?.[1] ?? ''
+      const uiThread = uiThreadId ? data(await api('GET', `/companion/ask/threads/${uiThreadId}`)) : null
+      const uiRoles = (uiThread?.messages ?? []).map((m) => m.role).join(',')
+      const uiAlerts = await pageA.getByRole('alert').count()
+      check('AC-AI-20 unsupported capability (UI): Try again re-asks the same question with its image and stores one user turn + answer',
+        uiAlerts === 0 && uiRoles === 'user,assistant' && uiThread.messages[0].text === uiQuestion && JSON.stringify(lastUserMedia()) === JSON.stringify(expectedImage),
+        `alerts=${uiAlerts} roles=${uiRoles} media=${lastUserMedia()[0]?.type ?? 'missing'}`)
+      await shot(pageA, '12b-chat-unsupported-capability')
     })
 
     // -------- AC-AI-18: generated results reopen, edit, regenerate, join the flow --------
