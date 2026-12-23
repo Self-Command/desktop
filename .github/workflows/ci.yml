@@ -1,4 +1,6 @@
-# CI: install, typecheck, test and build on every push to main and every pull request, on Linux, Windows and macOS.
+# CI: install, typecheck, test and build on every push to main and every pull request, on Linux and Windows.
+# macOS is in ci-macos.yml (main pushes, weekly, manual): hosted macOS arm64 runners are capacity-constrained, and a
+# job that waits 15 minutes without a runner is cancelled, which fails the run. It is not a required check.
 # On Linux it also runs the app end to end against a fake AI provider (apps/companion/test/e2e.mjs). That never
 # runs a generation: the one test run uses a fake key and must fail cleanly at the first AI call.
 name: ci
@@ -22,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
