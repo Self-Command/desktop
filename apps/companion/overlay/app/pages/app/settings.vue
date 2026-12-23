@@ -3,16 +3,18 @@
 definePageMeta({ layout: 'companion' })
 useSeoMeta({ title: 'Settings · BiliMind' })
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
-const sections = [
+const sections = computed(() => [
   { id: 'keys', label: 'AI key' },
   { id: 'spending', label: 'Spending' },
   { id: 'preferences', label: 'Preferences' },
-] as const
+  { id: 'logs', label: t('selfhosted.logs.tab') },
+] as const)
 
-const active = computed(() => sections.find((s) => s.id === route.query.section)?.id ?? 'keys')
+const active = computed(() => sections.value.find((s) => s.id === route.query.section)?.id ?? 'keys')
 
 function open(id: string): void {
   void router.replace({ query: { ...route.query, section: id } })
@@ -50,7 +52,11 @@ function open(id: string): void {
         <AccountApiKeys />
       </template>
       <CompanionSettingsSpending v-else-if="active === 'spending'" />
-      <CompanionSettingsPreferences v-else />
+      <template v-else-if="active === 'preferences'">
+        <CompanionSettingsPreferences />
+        <CompanionSelfhostedNotice />
+      </template>
+      <CompanionSettingsLocalLogs v-else />
     </div>
   </div>
 </template>
