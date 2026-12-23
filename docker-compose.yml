@@ -1,0 +1,57 @@
+# Self-hosted BiliMind Web. The app container listens only on the Compose network (no published port);
+# Caddy is the single HTTPS front door. Copy deploy/.env.example to .env, fill it in, then:
+#   docker compose up -d --build
+name: bilimind
+
+services:
+  bilimind:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: bilimind-web:${BILIMIND_IMAGE_TAG:-local}
+    restart: unless-stopped
+    environment:
+      BILIMIND_HOST: 0.0.0.0
+      BILIMIND_PORT: "3000"
+      BILIMIND_DATA_DIR: /data
+      BILIMIND_SPA_DIR: /app/spa
+      BILIMIND_TRUST_PROXY: "1"
+      BILIMIND_USER_NAME: ${BILIMIND_USER_NAME:-}
+      BILIMIND_PASSWORD_HASH: ${BILIMIND_PASSWORD_HASH:-}
+      BILIMIND_PASSWORD: ${BILIMIND_PASSWORD:-}
+      BILIMIND_MASTER_KEY: ${BILIMIND_MASTER_KEY:-}
+    volumes:
+      - bilimind-data:/data
+    expose:
+      - "3000"
+    networks:
+      - backend
+
+  caddy:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.caddy
+    image: bilimind-caddy:local
+    restart: unless-stopped
+    depends_on:
+      bilimind:
+        condition: service_healthy
+    environment:
+      BILIMIND_DOMAIN: ${BILIMIND_DOMAIN:-localhost}
+    ports:
+      - "${BILIMIND_HTTP_PORT:-80}:80"
+      - "${BILIMIND_HTTPS_PORT:-443}:443"
+      - "${BILIMIND_HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - backend
+
+networks:
+  backend:
+
+volumes:
+  bilimind-data:
+  caddy-data:
+  caddy-config:

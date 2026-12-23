@@ -19,6 +19,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  web-smoke:
+    name: web smoke (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SPA for the web host (apiBase=/api)
+        run: pnpm --filter @bilimind/web spa
+
+      - name: Build web host
+        run: pnpm --filter @bilimind/web build
+
+      - name: Web host smoke (401 gate, login, bootstrap, SSE with fake provider)
+        run: node apps/web/test/smoke.mjs
+
   test:
     name: test (${{ matrix.os }})
     strategy:
