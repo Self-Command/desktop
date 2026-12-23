@@ -14,6 +14,27 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2340E6" alt="AGPL-3.0"></a>
 </p>
 
+## Self-hosted BiliMind Web (this fork)
+
+This fork of [bilimind/desktop](https://github.com/bilimind/desktop) adds a **self-hosted web build** of BiliMind: the BiliMind web UI and API served from one Node process on a machine you control, behind your own HTTPS front door, with your data and your own AI key staying there. It is an unofficial build, not a BiliMind product or service. It keeps the upstream source, copyright and [AGPL-3.0](LICENSE) licence, and it does not use a BiliMind account, plan, quota or hosted service.
+
+**How it relates to the desktop app.** Both apps run the same BiliMind engine (`packages/engine`) and the same companion API (`apps/companion/overlay/shell/src/api/`). Both draw their interface from the exported BiliMind web UI (`apps/companion/exported/`). The desktop app (`apps/companion` with Electron) still runs from this repository; the rest of this README describes it. The web build (`apps/web`) serves that UI and API over HTTP, so you open it in a browser on your computer, tablet or phone, and every device sees the same data.
+
+**M1 includes**
+
+- Single-user sign-in at `/login` with a password you set. The sign-up and password-reset endpoints are disabled with a single-user message.
+- The exported web UI shell and Today, stored in one data directory on your server.
+- Your own AI key: choose DeepSeek or OpenRouter in Settings → AI key. Keys are sealed with a server-side master key, and the host never calls `bilimind.com`.
+- Settings → Local logs: a local-only record of AI calls, spending, backups and account events that you can view and export.
+- Docker Compose and Caddy deployment (`docker-compose.yml`, `deploy/`), with scripts to back up, restore, roll back and check the instance.
+
+**Not in M1**
+
+- **Build from a folder.** The menu row stays visible and explains that this self-hosted version cannot build a course from a folder yet; use Upload files or paste text instead.
+- The later milestones in [`docs/product/bilimind-self-hosted-web-prd.md`](docs/product/bilimind-self-hosted-web-prd.md): the core course-and-lesson loop and chat (M2); notes, whiteboards, practice, plans and calendar (M3); search across everything, imports, third-party integrations, full backup and export UI (M4); narration, speaking practice, transcription, image generation and vision, timetable links, and the single-user class and billing states (M5).
+
+**Deploy it:** follow [docs/self-hosting.md](docs/self-hosting.md) (in Chinese) for requirements, Docker Compose and Node 24 installs, HTTPS, AI keys, upgrades, backup, restore, rollback and troubleshooting. Operational details and the drill record are in [`docs/runbooks/self-hosted-web.md`](docs/runbooks/self-hosted-web.md) and [`docs/runbooks/drills/2026-12-23-m1-deploy-drill.md`](docs/runbooks/drills/2026-12-23-m1-deploy-drill.md).
+
 ## What works
 
 - **Chat.** Ask about your notes and files, with citations. It can make notes, cards and drawings, and it asks you to try graded work first.
