@@ -7,13 +7,13 @@
 
 | 来源 | 状态 | SHA |
 |---|---|---|
-| main（含 PR #6 / #8 / #9 / #10；#10 含 B-1 修复 `c543329`） | 已合入 | `de7699b` |
+| main（含 PR #6 / #8 / #9 / #10 / #13；#10 含 B-1 修复 `c543329`） | 已合入 | `de7699b`（验收时）· `b157b1e`（并入 #13 CI workflow） |
 | PR #8（DEV-39 Web 宿主） | MERGED（squash） | PR head `0723883` |
 | PR #9（DEV-41 Overlay UI） | MERGED（squash） | PR head `6716230` |
 | PR #10（DEV-42 部署/CI，含 B-1 修复） | MERGED（squash） | PR head `66aefbb` + `c543329` |
 | PR #12 本报告分支（`agent/filter/dev-44-qa`） | OPEN（基于 `de7699b`） | 见 PR head |
 | AC 口径 PR #4（DEV-37） | **OPEN，未入 main** | `a9b9e86` |
-| 其他 open：#5（架构同步）、#11（DEV-43 文档）、#13（macOS CI 移出 PR path） | OPEN | — |
+| 其他 open：#5（架构同步）、#11（DEV-43 文档） | OPEN | — |
 
 - **首轮验收基线（保留记录）**：本地集成分支 `e6bca06` + #8 `0723883` → #9 `6716230` → #10 `66aefbb`。与 main `de7699b` 的产品代码差异仅 `deploy/scripts/restore.sh`（B-1 修复）+ `apps/companion/vitest.config.ts`（#6 的 vitest 超时）+ 文档；首轮逐条结论在 main 上复跑了全部命令后继续成立。
 - **环境**：Windows 11 Pro for Workstations 10.0.26200 · Node v24.22.2 · pnpm 10.18.1 · Chrome（playwright-core 1.64.1，headless）· Git Bash 5.3 · **Docker daemon 未运行（两轮均不可用）**
@@ -27,7 +27,7 @@
 - **main 复验（`de7699b`，第二轮）**：`pnpm typecheck` ✓；`pnpm test` **570 passed / 3 skipped**；web smoke **13/13**；`e2e-m1` **29/29**；AI/账本/上限/日志 harness **23/23**；B-1 复验 **17/17**（§4）。
 - 剩余前置与挂起项：
   1. **AC 口径 PR #4 仍未入 main**（#5 亦未合）；本报告按 PR #4 分支口径判定，合入后需确认 AC 编号一致。
-  2. PR #12（本报告 + E2E + B-1 回归用例）、#11（DEV-43 文档）、#13（macOS CI 移出 PR path）待合；合并归 Operator。
+  2. PR #12（本报告 + E2E + B-1 回归用例）、#11（DEV-43 文档）待合；#13（macOS CI 移出 PR path）已合入 main `b157b1e`；合并归 Operator。
   3. `e2e-m1` 尚未接入 CI：main 已具备 web host，可由 @merge 在 web smoke job 中加一行（本轮未改 `ci.yml`）。
   4. U-1（真机 + HTTPS）与 U-2（版本升级/回滚复跑）保持 unknown（Docker daemon 仍不可用，见 §6）。
 - 缺陷：B-1（P3）**已修复并复验通过**（§5）；观察项 O-1..O-6（O-4 已定位为 macOS runner 未领取→cancelled，非代码 FAIL，PR #13 处置中）。
@@ -141,21 +141,20 @@ node apps/web/test/e2e-m1.mjs                   # 29/29 PASS（本 PR 新增的�
 - **O-1** Spending 的调用时间用 `toLocaleString(undefined, …)`（`apps/companion/overlay/app/components/companion/settings/Spending.vue:46`），在英文界面 + 中文系统 locale 的浏览器显示「12月23日 20:06」，与 Local logs 的「23 Dec, 20:01」不一致；该文件来自上游 main（commit `6204d92`），M1 三个 PR 未改。影响 AC-UI-05 的日期格式一致性（轻微）。
 - **O-2** Today 页的 `<title>` 与手机顶栏使用 `today.page.title`，上游 `exported/i18n/locales/en/today.json` 的值为「Check yourself」；上游既有，未改。
 - **O-3** 壳层路由 `/app/openrouter`、`/app/notion`、`/app/class`、`/app/messages` 在 `exported/app/pages/` 无组件，访问渲染 SPA 错误页；属托管独有页面，由 M4/M5（AC-SRC-07、AC-SU-09、AC-SET-08）覆盖。
-- **O-4（已定位，非代码问题）** 首轮看到 PR #4（docs-only）、#8、#9、#10 的 `test (macos-latest)` 约 15 min 后失败；@merge 核实为 GitHub 托管 macOS arm64 runner 容量不足、作业未被领取（`conclusion: cancelled`、`runner_id: 0`、`steps: []`，annotation「The job was not acquired by Runner of type hosted…」），并非代码或 flake FAIL。macOS 非 required check（required 仅 `PR title lint`、`ubuntu`、`windows`）。处置：PR #13 将 macOS 移出 `ci.yml` 的 PR 矩阵，改为独立 `ci-macos.yml`（push main + 每周 + 手动）。
+- **O-4（已定位，非代码问题）** 首轮看到 PR #4（docs-only）、#8、#9、#10 的 `test (macos-latest)` 约 15 min 后失败；@merge 核实为 GitHub 托管 macOS arm64 runner 容量不足、作业未被领取（`conclusion: cancelled`、`runner_id: 0`、`steps: []`，annotation「The job was not acquired by Runner of type hosted…」），并非代码或 flake FAIL。macOS 非 required check（required 仅 `PR title lint`、`ubuntu`、`windows`）。处置：PR #13 将 macOS 移出 `ci.yml` 的 PR 矩阵，改为独立 `ci-macos.yml`（push main + 每周 + 手动），已合入 main `b157b1e`。
 - **O-5** PR #9 的 7 个 `selfhosted.json` 语种文件文案均为英文（PR 说明为设计选择）：切换 es 后官方界面西语，但 Settings 页签、Local logs、登录页自托管文案仍英文。
 - **O-6** 根 `README.md` 仍为桌面版说明（`DEV-43` @quill 进行中，PR #11 已开）；PR #10 已带 `docs/runbooks/self-hosted-web.md`。
 
 ## 6. 合并状态（merge-gated）与 unknown 获取方式
 
-**已合入 main `de7699b`**：#6、#8、#9、#10（含 B-1 修复 `c543329`）。**本轮已在 main 上复跑并更新本报告**。
+**已合入 main**：`de7699b` 含 #6、#8、#9、#10（含 B-1 修复 `c543329`）；`b157b1e` 另含 #13（macOS CI 移出 PR path；仅 workflow 与 CONTRIBUTING，无产品代码）。**本轮已在 main 上复跑并更新本报告**。
 
 **仍待合入 / 合并后才可确认**：
 
 1. **AC 口径 PR #4（及 #5）未入 main**：本报告按 PR #4 分支口径判定 26 条 M1 AC；合入后确认 AC 编号/措辞与本报告一致。
 2. **PR #12（本报告 + `e2e-m1` + `restore-logs` 回归用例）**：本轮更新 head 后需 @merge 重新核验 merge-readiness；`ci.yml` 未改，`e2e-m1` 接入 web smoke job 由 @merge 决定（main 已含 web host，可直接接）。
-3. **PR #13（macOS CI 移出 PR path）**：消除 macOS runner 容量导致的失败 run/误报（O-4）。
-4. **PR #11（DEV-43 文档）**：自托管 README/部署指南/CHANGELOG。
-5. 合并后回归：main 上 `pnpm test`（570 passed / 3 skipped）、`node apps/web/test/smoke.mjs`（13/13）、`node apps/web/test/e2e-m1.mjs`（29/29）已在 `de7699b` 验证；后续 PR 改动到 web host/deploy 脚本时需重跑。
+3. **PR #11（DEV-43 文档）**：自托管 README/部署指南/CHANGELOG。
+4. 合并后回归：main 上 `pnpm test`（570 passed / 3 skipped）、`node apps/web/test/smoke.mjs`（13/13）、`node apps/web/test/e2e-m1.mjs`（29/29）已在 `de7699b` 验证；后续 PR 改动到 web host/deploy 脚本时需重跑。
 
 **unknown 清单**：
 
