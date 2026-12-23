@@ -1,30 +1,32 @@
 # M2 验收报告 B — AI 对话与 AI 能力矩阵（DEV-46）
 
-- **日期**：2026-12-23
+- **日期**：2026-12-23（DEV-49 R-1 补测同日追加）
 - **验收人**：@filter（独立验收，未参与实现 PR）
-- **验收范围**：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md`（PR #4 已入 main，`00bc8b9`）中 M2 标签的 `AC-CHAT-01..12`（`AC-CHAT-04` 单列 P1）与 `AC-AI-01/02/03/07/10/11/13/18/20`，共 21 条 AC + 任务书横切项
-- **主验对象**：main `00bc8b9`（含 PR #4 口径对齐、PR #12 M1 验收报告与 e2e 基线）
+- **验收范围**：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md`（PR #4 已入 main，`00bc8b9`）中 M2 标签的 `AC-CHAT-01..12`（`AC-CHAT-04` 单列 P1）与 `AC-AI-01/02/03/07/10/11/13/18/20`，共 21 条 AC + 任务书横切项；DEV-49 补测 R-1（`AC-AI-01` 非对话 AI 入口）
+- **主验对象**：main `bfe8995`（DEV-49 补测时 main HEAD；产品代码与 `00bc8b9` 相同，仅 `docs/architecture/self-hosted-web.md` 与 `docs/rfcs/0001-self-hosted-web-architecture.md` 随 PR #5 更新）
 
 | 项 | 值 |
 |---|---|
-| main SHA（验收基线） | `00bc8b9`（`docs/product/*` 口径对齐；产品代码与 `5df9c1e` 相同） |
-| 验证分支 | `agent/filter/dev-46-m2-chat-qa`（基于 `00bc8b9`） |
+| main SHA（验收基线） | `bfe8995`（DEV-49 补测基线；产品代码与 `00bc8b9` 相同） |
+| 验证分支 | `agent/filter/dev-46-m2-chat-qa`（基于 `00bc8b9`；DEV-49 补测提交追加在同一分支） |
 | 构建对象 | `apps/web/dist/main.cjs`（1.1.0）+ `pnpm --filter @bilimind/web spa` 生成的 SPA（`apiBase=/api`） |
 | 环境 | Windows 11 Pro for Workstations 10.0.26200 · Node v24.22.2 · pnpm 10.18.1 · Chrome（playwright-core 1.64.1，headless） |
 | 模型服务 | 仓库外本地 OpenAI 兼容 fake provider（`127.0.0.1`，不花钱、不出网）；host 进程经 preload 把 `api.deepseek.com` / `openrouter.ai` 重定向到 fake provider 并记录被请求的 host 名；`BILIMIND_LLM_TIMEOUT_MS=1500` 用于超时用例 |
-| 未执行 | 真实 Operator provider key 实网调用与计费对账；真实多模态 provider 图片理解（无 key / 无自定义模型配置，见 U-1、U-2）；幻灯片/录音时间点引用定位（U-3）；非对话 AI 入口全量触发（R-1） |
+| R-1 补测脚本（DEV-49） | `apps/web/test/e2e-m2-nonchat-ai.mjs`（21 项检查全 PASS；输出 `docs/qa/m2-b-evidence/e2e-m2-nonchat-ai-run.txt`；截图 18–27） |
+| 未执行 | 真实 Operator provider key 实网调用与计费对账（U-1）；真实多模态 provider 图片理解（U-2）；幻灯片/录音时间点引用定位（U-3）——本轮环境无 Operator DeepSeek/OpenRouter key、线程内无 Operator 实测授权，保持 unknown，获取方式见 §7 |
 
 ## 结论
 
 **本包 M2 门槛：未达成（存在 P0 失败项）。**
 
-- 21 条 AC：**通过 16 · 失败 2（`AC-CHAT-08` P0、`AC-CHAT-04` P1）· 部分 3（`AC-AI-01`、`AC-AI-18`、`AC-AI-20`）· unknown 0**。
-- **P0 阻断项**：`AC-CHAT-08` 在对话内测验完成时发生前端渲染崩溃，且作答/得分不落库、重开即丢失（D-1）。`AC-AI-20` 的“模型不支持该能力”无明确错误类别与切换路径（D-3，与 D-2 同源）。`AC-AI-01` 全量 AI 入口尚未逐项触达（R-1），`AC-AI-18` 受 D-1 影响。
+- 21 条 AC：**通过 17 · 失败 2（`AC-CHAT-08` P0、`AC-CHAT-04` P1）· 部分 2（`AC-AI-18`、`AC-AI-20`）· unknown 0**。
+- **P0 阻断项**：`AC-CHAT-08` 在对话内测验完成时发生前端渲染崩溃，且作答/得分不落库、重开即丢失（D-1）。`AC-AI-20` 的“模型不支持该能力”无明确错误类别与切换路径（D-3，与 D-2 同源）。`AC-AI-18` 受 D-1 影响。
 - **P1 缺陷**：`AC-CHAT-04` 图片/音频/视频附件被接收但不参与回答（仅以 `COULD NOT BE READ` 告知模型），聊天附件链路不发送多模态载荷（D-2）。
+- **R-1 补测（DEV-49，2026-12-23）**：非对话 AI 入口逐项触发**全部通过**（`e2e-m2-nonchat-ai.mjs` 21 项检查全 PASS；provider 调用计数 ask=5 · map=1 · gaps=1 · check_write=1 · check_grade=2）：Today Ask 框 / Hero“Plan my week” / 计划行“Ask for help”、⌘K “Ask Bili”、白板“Map the topics”、笔记“What did I miss?”（含录音 `0:47` 时间点来源）与笔记停靠栏询问、`/app/check` 出题与判分、Settings AI key / Spending 核对。`AC-AI-01` 由“部分”更新为**通过**（边界见 §3.1）。发现 1 项非门槛 UI 文案缺陷（D-4：Check 题面显示原始 i18n key），不改变门槛结论。
 - **通过的核心链路**：新建/多轮/重命名/删除/历史分组与排序、跨刷新/重登/重启/双设备/三视口、五种作用域（当前课时/当前页面、当前课程、指定资料、全部资料/整个学习空间）与引用定位、引用段落、8 类对话动作落库、课程草案与反馈修改、2D/3D 绘图与失败提示、思维导图白板、7 类 provider 故障与重试。
-- **基线回归（`00bc8b9`，本分支复跑）**：`pnpm --filter @bilimind/web test` **31/31**；`node apps/web/test/smoke.mjs` **13/13**；`node apps/web/test/e2e-m1.mjs` **29/29**；`node apps/web/test/e2e-m2-chat.mjs` **95 PASS / 2 FAIL**（2 条 FAIL 即 D-1 的两条断言；修 D-1 后应转绿）。
+- **基线回归（`00bc8b9`，本分支复跑）**：`pnpm --filter @bilimind/web test` **31/31**；`node apps/web/test/smoke.mjs` **13/13**；`node apps/web/test/e2e-m1.mjs` **29/29**；`node apps/web/test/e2e-m2-chat.mjs` **95 PASS / 2 FAIL**（2 条 FAIL 即 D-1 的两条断言；修 D-1 后应转绿）；`node apps/web/test/e2e-m2-nonchat-ai.mjs` **21/21 PASS**（DEV-49 R-1 补测，main `bfe8995` 产品代码）。
 
-## 1. 验证环境与命令（可复现，main `00bc8b9`）
+## 1. 验证环境与命令（可复现，main `bfe8995`，产品代码同 `00bc8b9`）
 
 ```sh
 pnpm install --frozen-lockfile
@@ -33,10 +35,13 @@ pnpm --filter @bilimind/web build                # dist/main.cjs 4769 KB
 pnpm --filter @bilimind/web test                 # 31 passed / 3 files（基线）
 node apps/web/test/smoke.mjs                     # 13/13 PASS（基线）
 node apps/web/test/e2e-m1.mjs                    # 29/29 PASS（基线）
-node apps/web/test/e2e-m2-chat.mjs               # 本轮新增：95 PASS / 2 FAIL（D-1）
+node apps/web/test/e2e-m2-chat.mjs               # 95 PASS / 2 FAIL（D-1）
+node apps/web/test/e2e-m2-nonchat-ai.mjs         # DEV-49 R-1 补测：21 PASS / 0 FAIL
 ```
 
 `e2e-m2-chat.mjs` 的驱动方式（与 `smoke.mjs` 同法）：启动真实 `apps/web/dist/main.cjs` + 构建 SPA；fake provider 负责按问题/系统提示返回流式回答、`actions` 块、课程草案、课时 JSON、SVG/3D 场景 JSON 与故障状态码；浏览器为真实 Chromium，桌面 1440×900、平板 768×1024、手机 390×844。脚本同时记录 host 进程尝试访问的全部 host 与浏览器的全部非本实例请求。
+
+`e2e-m2-nonchat-ai.mjs`（DEV-49 / R-1）沿用同一驱动与假 provider，另在启动后用 `DELETE /companion/samples` 清空样例数据，再经 API 种子一门课程（`Databases`）、两个主题（`Joins and keys`、`Normalisation`）、一块白板、一节两天前的课（含 slides 与带 `transcript` 的录音，含 `0:47` 时间点）与一页课堂笔记；fake provider 按系统提示分别应答 `ask`、`gaps`、`map`、`check_write`、`check_grade` 五条模型的真实调用点，并用调用计数核对每个入口确实打到模型。
 
 ## 2. 21 条 AC 判定矩阵
 
@@ -56,7 +61,7 @@ node apps/web/test/e2e-m2-chat.mjs               # 本轮新增：95 PASS / 2 FA
 | AC-CHAT-10 | P0 | 通过 | 检查：`a second device opens the same thread with its messages`、`thread has no horizontal overflow on 390px phone`、`the thread continues from the second device`、`deleting a chat offers the official Undo toast`、`after the Undo window the thread is deleted and not recoverable from the UI`（API 404）；截图 14、15 | 删除为官方导出的 5 秒 Undo toast（非确认对话框，见 O-1）；窗口后服务端 404，UI 不可恢复 |
 | AC-CHAT-11 | P0 | 通过 | 检查：`no key`（不调用 provider，说明+设置链接）、`401 wrong key`、`429 rate limit`、`5xx server error`、`400 content refusal`、`timeout / unreachable`、`empty answer`，每条均验证“明确错误 + Try again + 问题保留 + 无假回答落库”；`Try again re-asks the same question and stores the answer`；`a failed turn keeps the earlier answer and the sent question`；截图 12 | 7 类故障（含超时、空回答）均有明确错误类别与重试入口；不返回固定/模拟回复；已有回答不丢 |
 | AC-CHAT-12 | P0 | 通过 | 检查：`clicking a history row opens that chat`、`name sort orders chats A to Z`、`sort choice survives a reload`、`oldest sort puts the oldest thread first`、`newest sort restores Today first` | 历史条目点击打开；最新/最早/名称三种排序与持久化实测（localStorage `bm:chats-sort`） |
-| AC-AI-01 | P0 | **部分** | §3 入口清单（对话相关 25+ 触发点）；检查：`actions JSON never reaches the prose`、`0` provider 静默/假回答（各调用点均命中 fake provider `requests`）；截图 02–11 | 对话/助手/动作/草案/测验/绘图/课时入口均真实调用自配模型或写入真实结果，未发现装饰或固定回复；**非对话入口**（Today Ask/Plan、Notes AI、Board AI、Check、Search palette）未逐项触发 → R-1 |
+| AC-AI-01 | P0 | 通过 | 对话相关入口见 §3.0；DEV-49 R-1 非对话入口见 §3.1（`e2e-m2-nonchat-ai.mjs` 21 项全 PASS；provider 调用 count：`ask=5 map=1 gaps=1 check_write=1 check_grade=2`）；截图 18–27 | 对话/助手/动作/草案/测验/绘图/课时入口由 DEV-46 实测；R-1 非对话入口（Today Ask / Plan my week / Ask for help、⌘K Ask Bili、白板 Map the topics、笔记 What did I miss? / 停靠栏询问、Check 出题与判分、Settings AI key / Spending）逐项真实调用自配模型并产出结果，未发现装饰或固定回复；AI-04/05/06 入口（粘贴/拍照解析、课时生成/改写）属 DEV-45 验收范围（边界见 §3.1） |
 | AC-AI-02 | P0 | 通过 | 检查：`first answer streams and is stored on a new thread`、`provider called with stored key and stream`（`stream:true`，SSE `start/status/delta/done`）、`follow-up keeps the thread context`、`Try again re-asks the same question and stores the answer`；截图 02 | 流式输出、多轮上下文、失败重试实测 |
 | AC-AI-03 | P0 | 通过 | 检查：`scope=current course`、`scope=all material`、`scope=current material (page)`、`answer shows a source chip and quote`、`source chip carries the cited quote`、`clicking a citation jumps to the source page` | 引用带来源、原文与可点击定位；资料未覆盖路径由 prompt 约束（`prompt.ts:31` “If the material does not say…” 与 `prompt.ts:162` “MATERIAL FOR THIS QUESTION: none was found…”），本轮未以真实模型做“无资料”回答走查 |
 | AC-AI-07 | P0 | 通过 | 检查：`create_page`、`create_cards`、`quiz card`、`create plan tasks`、`write_lesson`（含测验块渲染）；截图 06、07、09 | 笔记/页面、闪卡、测验、计划任务、课时（含测验评估块）真实创建、可打开、可保存；评分标准/项目题/学习建议未以独立入口单独生成（属于课时生成 writer / planner 内的输出，随 DEV-45 课时生成 AC-CRT-06/07 验收），见 O-4 |
@@ -66,9 +71,11 @@ node apps/web/test/e2e-m2-chat.mjs               # 本轮新增：95 PASS / 2 FA
 | AC-AI-18 | P0 | **部分** | 通过部分：`saved note opens from the action card`、`generated lesson opens and renders its blocks`、`generated note reopens with its content and editor`、`generated note can be edited and the edit is saved to the server`（doc units 1→2）、`the note edit survives reopening`、`generated flashcards join practice`、`AI-added plan tasks show on Today`、`3D drawing survives a reload`、`saved drawing reopens in the note`、`mind map whiteboard reopens`；失败部分：测验（D-1） | 保存→重开→编辑→参与后续流程（练习/今日计划）实测；**测验结果不落盘**（D-1）；“重新生成”（课时块重写）属于 AC-CRT-07/08（DEV-45），搜索属 M4，本轮未独立复跑 |
 | AC-AI-20 | P0 | **部分** | 通过部分：`no key`、`401/429/5xx/400/timeout/empty`、`Try again`、`no fake assistant answer is stored`、`failed turn keeps the earlier answer`（同 AC-CHAT-11）；缺项：模型不支持该能力 | 6/7 类故障有明确错误类别与可操作重试、不写假结果、已有内容不丢；“模型不支持该能力”无明确错误类别/切换路径（图片附件走 unread，见 D-2/D-3） |
 
-**计数**：通过 16 · 失败 2（AC-CHAT-04 P1、AC-CHAT-08 P0）· 部分 3（AC-AI-01、AC-AI-18、AC-AI-20）· unknown 0。
+**计数**：通过 17 · 失败 2（AC-CHAT-04 P1、AC-CHAT-08 P0）· 部分 2（AC-AI-18、AC-AI-20）· unknown 0。（DEV-49 R-1 补测后 `AC-AI-01` 由部分更新为通过。）
 
-## 3. AC-AI-01 — 对话与 AI 能力入口清单（本包实测）
+## 3. AC-AI-01 — AI 能力入口清单（本包实测）
+
+### 3.0 对话相关入口（DEV-46 实测）
 
 | 入口 | 代码位置 | 触发与结果（`e2e-m2-chat.mjs` 检查 / 截图） |
 |---|---|---|
@@ -85,7 +92,29 @@ node apps/web/test/e2e-m2-chat.mjs               # 本轮新增：95 PASS / 2 FA
 | 失败重试 / Stop | `Message.vue:324-352`、`Composer.vue`、`asker.ts`、`llm.ts:690-710` | AC-CHAT-11、AC-AI-20 全部检查；`Stop answering` 由 `e2e.mjs`（桌面回归）覆盖，本轮未在 web 重跑 |
 | 历史会话（分组/排序/重命名/删除） | `ThreadList.vue`、`SidebarChats.vue` | AC-CHAT-01、AC-CHAT-12 |
 
-**未逐项触发（R-1）**：Today 的 Ask 框与 Plan 建议（`today/{Ask,Plan,Hero}.vue`）、Notes 的 AI 动作（`companion/notes/actions.ts`、`notes/actions.ts`）、白板 AI（`components/board/AiPopover.vue`、`companion/board/ai.ts`）、Check 生成（`companion/checks.ts`，属 M3）、Search palette 的 Ask（`palette.ts`）、Settings 的 AI key/Spending（M1 已验收）。这些入口在代码上均走同一 `useAiThread().send` / `askStream` 管线；建议在 M3/M4 对应 AC 验收时逐项补测，或在下一轮 DEV-46 复验时补全。
+### 3.1 非对话 AI 入口逐项触发（DEV-49 / R-1 补测，main `bfe8995`）
+
+驱动：`node apps/web/test/e2e-m2-nonchat-ai.mjs`（21 项检查全 PASS；fake provider 调用计数 `ask=5 map=1 gaps=1 check_write=1 check_grade=2`；输出 `docs/qa/m2-b-evidence/e2e-m2-nonchat-ai-run.txt`）。
+
+| 入口（UI） | 代码位置 | 触发与结果（`e2e-m2-nonchat-ai.mjs` 检查 / 截图） |
+|---|---|---|
+| Today Ask 框（含 Make tray 行） | `exported/app/components/companion/today/Ask.vue`、`pages/app/index.vue` | 输入问题回车 → 跳 `/app/chat/<id>` 并自动发送；provider 收到原问、线程存 2 条消息并显示回答：`AC-AI-01 R-1 Today Ask box: sends to the model and opens the answer in a chat`（`thread=1c6a441d messages=2`）；截图 `18-today-ask.png` |
+| Today Hero “Plan my week” | `today/Hero.vue`（`primary()` → `ai.ask(today.hero.planPrompt)`） | 空计划 + 一门课程时卡片出现按钮；点击 → 助手抽屉向 provider 发送 `Plan my week, around my classes and deadlines.`，回答显示在抽屉：`AC-AI-01 R-1 Today hero "Plan my week"…`（`kind=ask`）；截图 `19-today-plan-my-week.png` |
+| Today 计划行 “Ask for help” | `today/Plan.vue`（`actions()` → `ai.ask(helpWith)`） | 种子 own 任务 `Review joins` → 行 “More for Review joins” → Ask for help；provider 收到 `Help me with Review joins`，回答显示在抽屉：`AC-AI-01 R-1 Today plan row "Ask for help"…`（`kind=ask`）；截图 `20-today-plan-ask.png` |
+| 搜索面板 ⌘K “Ask Bili: …” | `companion/palette.ts`、`components/companion/palette/Palette.vue` | Ctrl+K 输入问题 → “Ask Bili: …” 行 → 点击 → 新对话自动发送并显示回答：`AC-AI-01 R-1 palette "Ask Bili"…`（`kind=ask`）；截图 `21-palette-ask.png` |
+| 白板 “Map the topics” | `components/board/AiPopover.vue`、`companion/board/ai.ts` → `POST /companion/items/:id/map`（`overlay/shell/src/api/proof/notes-ai.ts` `map`） | 工具栏按钮 → popover → “Map this course's topics” → 模型返回 ideas → 画布写入节点并显示 `Mapped Databases` / `2 ideas from 1 topic…` 与 Undo；白板文档落盘：`AC-AI-01 R-1 board "Map the topics"…`、`AC-AI-01 R-1 board map is saved to the board document`（`doc updates=1`）；截图 `22-board-map-topics.png` |
+| 笔记 “What did I miss?”（笔记对比） | `components/page/Workspace.vue`、`companion/doc/gap.ts` → `POST /companion/items/:id/gaps`（`overlay/shell/src/api/proof/notes-ai.ts` `gaps`） | 课堂笔记页点按钮 → 模型返回 gap → 面板显示 `Foreign keys and joins` 及来源 `Joins slides` + 录音时间点 `0:47`；点 Add 后写入页面 callout：`AC-AI-01 R-1 Notes "What did I miss?"…`、`AC-AI-01 R-1 Notes gap result can be added to the page`；截图 `23-note-what-did-i-miss.png`、`24-note-dock-ask.png` |
+| 笔记停靠栏 Ask Bili（共享线程） | `components/companion/ai/{Panel,Thread,Composer}.vue`（`useAiThread().send`） | 停靠栏输入问题 → provider 收到问题且上下文含当前页 `Lecture 8 notes` → 回答显示在停靠栏：`AC-AI-01 R-1 Notes dock Ask Bili…`（`kind=ask`）；截图 `24-note-dock-ask.png` |
+| Check 出题与判分 `/app/check` | `pages/app/check.vue`、`companion/checks.ts` → `POST /companion/checks`、`POST /companion/checks/:id/answer`（`overlay/shell/src/api/proof/checks.ts`） | 打开页面即调用模型出 2 题（`Normalisation, studied 2 days ago`）；Start → 逐题作答（Sure）→ 每题由模型判分；结果页 `2 of 2 right`，API 2 行 `result=right`：`AC-AI-01 R-1 Check: opening /app/check asks the model to write the sitting`、`AC-AI-01 R-1 Check: each answer is marked by the model and the marked paper shows the score`（`graded=2 rows=2 right=2`）；截图 `25-check-intro.png`、`25b-check-question.png`、`26-check-results.png` |
+| Settings → AI key / Spending | `overlay/app/pages/app/settings.vue`、`components/account/ApiKeys.vue`、`overlay/app/components/companion/settings/Spending.vue` | 非模型调用，M1 已验收；核对 AI key 页显示已存 key（`DeepSeek · ends in wxyz · In use`）、Spending 页显示本地用量与日限额：`AC-AI-01 R-1 Settings → AI key…`、`AC-AI-01 R-1 Settings → Spending…`；截图 `27-settings-spending.png` |
+
+**R-1 边界说明（不在本轮逐项触发清单内的非对话 AI 入口）**：
+
+- 捕获/粘贴与拍照解析（`components/companion/CaptureSheet.vue` 的 “Read it” → `POST /companion/ingest/text`；`PhotoImport.vue` → `POST /companion/ingest/file`，文本模型下返回明确的 `photo_reading_off` 文案）——属 `AC-AI-04`（DEV-45，M2 验收 A）与 `AC-AI-16`（M5）。
+- 课程工作区的课时生成 / 重新生成 / 改写（`pages/app/courses/[id].vue` 的 “Write this lesson”、`overlay/shell/src/api/lessons/routes.ts` → 课时 writer）——属 `AC-AI-06` / `AC-CRT-06..08`（DEV-45，M2 验收 A）。
+- 白板选区 “Ask about this”（`components/board/SelectionBar.vue:87`）与笔记空页 “Ask Bili” / Notes “+” → Draft（`components/page/Workspace.vue:363`、`companion/notes/new.ts:268-272`）——只调用 `useAi().show(...)` 打开同一共享线程，走本轮已实测的停靠栏 `useAiThread().send` 管线。
+- Today / 对话 Make tray 磁贴只把预设词写入输入框（`withWords`），不直接调用模型。
+- 本轮 R-1 清单全部项均真实命中 fake provider：host 日志仅 `api.deepseek.com`（被重定向到本地 fake provider），浏览器外部请求 0，无页面异常；未发现装饰按钮、固定回复或模拟结果。
 
 ## 4. 横切项核对
 
@@ -100,6 +129,7 @@ node apps/web/test/e2e-m2-chat.mjs               # 本轮新增：95 PASS / 2 FA
 | 关闭/换设备后历史与结果完整 | 通过（测验除外） | 第二设备、刷新、重登、host 重启后续聊；`messages=6` |
 | 0 `bilimind.com` 出站 | 通过 | host 重定向日志仅 `api.deepseek.com`；浏览器外部请求 0：`host made zero requests to bilimind.com or any unexpected host`、`browser made zero requests to any host other than the instance` |
 | 无页面异常 | 通过（D-1 的 Vue 渲染错误除外） | `no page errors across the chat flows`；INFO：`TypeError: Cannot read properties of null (reading 'insertBefore')`（D-1，Vue 捕获的 console error） |
+| 非对话 AI 入口逐项触发（DEV-49 R-1） | 通过 | `e2e-m2-nonchat-ai.mjs` 21/21 PASS；provider 调用 `ask=5 map=1 gaps=1 check_write=1 check_grade=2`；`host made zero requests to bilimind.com or any unexpected host`、`browser made zero requests to any host other than the instance`、`no page errors across the non-chat AI entries`；截图 18–27 |
 
 ## 5. 缺陷清单（不修根因；供 @trigger 路由 owner）
 
@@ -143,6 +173,17 @@ node apps/web/test/e2e-m2-chat.mjs               # 本轮新增：95 PASS / 2 FA
 - **证据**：同 D-2；`AC-CHAT-04 image…` / `audio…` 检查；`prompt.ts:161`。
 - **备注**：与 D-2 同源；若 owner 决定以 M4 `AC-SET-11` 的自定义模型选择作为切换路径，需同步在对话附件入口给出能力提示。
 
+### D-4（非门槛 / 严重度 P3，owner 推断：@palette）— Check 题面与置信按钮显示原始 i18n key
+
+- **关联 AC**：无（`AC-AI-01` 的 Check 入口本身通过：出题、作答、判分均正常）；影响 Check 页可读性。
+- **环境**：main `bfe8995` 产品代码构建的 web host + SPA；Chromium 1440×900，locale `en-US`。
+- **步骤**：种一节两天前的课（主题 `Normalisation`）→ 打开 `/app/check` → 点 `Start` → 观察题面与置信按钮。
+- **期望**：题面提示与置信按钮显示英文文案（如提示语与 `Sure` / `Think so` / `Guessing`）。
+- **实际**：题面下方显示 `check.hint.recall`（其他题型为 `check.hint.*`），三枚置信按钮显示 `check.sure.sure` / `check.sure.think` / `check.sure.guess`。`components/companion/check/Question.vue:186,285` 引用 `check.hint.${kind}`、`check.sure.${value}`，而 `i18n/locales/*/check.json` 均无 `hint` 与 `sure` 命名空间。
+- **频率**：确定性（1/1；本轮 e2e 每次运行均出现，日志 `INFO check question renders raw i18n keys: check.hint.* / check.sure.*`）。
+- **证据**：`docs/qa/m2-b-evidence/25b-check-question.png`；`e2e-m2-nonchat-ai-run.txt`。
+- **备注**：不影响作答与判分（按钮按角色/分组可点，模型调用与结果正常）；交 @trigger 路由 owner 决定修法（补 locale key 或改用已有文案）。
+
 ## 6. 观察项（不单独阻塞，交由 @trigger / @wire 判断）
 
 - **O-1** 删除会话的官方导出行为是 **5 秒 Undo toast**（`SidebarChats.vue:14-19`、`thread.ts:580-620`），不是确认对话框；窗口后服务端软删除（`deleted_at`）且 API 404。`AC-CHAT-10` 文案写“删除会话有官方确认且删除后不可恢复”，请 @wire 确认 Undo 机制是否视为“官方确认”；本轮按导出的官方行为判通过并如实记录。
@@ -155,15 +196,16 @@ node apps/web/test/e2e-m2-chat.mjs               # 本轮新增：95 PASS / 2 FA
 
 | # | 项 | 关联 AC | 原因 | 获取方式 |
 |---|---|---|---|---|
-| U-1 | 真实 Operator provider 实网调用与计费对账 | 全部 AI AC 的横切前提 | 环境无 Operator key；本轮用 fake provider 验证管线 | Operator 在 Settings → AI key 录入真实 DeepSeek/OpenRouter key，发一次对话与一次课程草案，比对 Spending 账本与 provider 账单 |
-| U-2 | 真实多模态 provider 图片理解 | AC-CHAT-04（P1）、AC-AI-20 | 无 Operator key；web 端固定 preset，自定义模型属 AC-SET-11（M4）；且 D-2 未发送图片载荷 | 先修 D-2；Operator 配置支持视觉的 provider/模型后，在对话附图片提问并核对回答基于图片内容 |
-| U-3 | 幻灯片/录音时间点引用定位 | AC-CHAT-03 备注 | 未构造幻灯片（PPTX/PDF）与录音（含 transcript）素材 | 上传一份幻灯片 PDF/PPTX 与一段含 transcript 的录音，提问并点击引用芯片，核对定位到 slide/时间点 |
+| U-1 | 真实 Operator provider 实网调用与计费对账 | 全部 AI AC 的横切前提 | 本轮（DEV-49）复核：环境无 Operator DeepSeek/OpenRouter key，线程内无 Operator 实测授权；安全口径禁止调用付费第三方 API；本轮用 fake provider 验证管线（host 日志仅 `api.deepseek.com` 且被重定向到 `127.0.0.1`） | Operator 在 Settings → AI key 录入真实 DeepSeek/OpenRouter key，发一次对话与一次课程草案，比对 Spending 账本与 provider 账单 |
+| U-2 | 真实多模态 provider 图片理解 | AC-CHAT-04（P1）、AC-AI-20 | 无 Operator key；web 端固定 preset，自定义模型属 AC-SET-11（M4）；D-2（DEV-48）尚未修复，图片载荷未发送 | 先修 D-2；Operator 配置支持视觉的 provider/模型后，在对话附图片提问并核对回答基于图片内容 |
+| U-3 | 幻灯片/录音时间点引用定位 | AC-CHAT-03 备注 | 按 DEV-49 triage 口径，待 Operator 提供 key 并确认范围后实测，本轮未做对话内引用定位。R-1 已可本地构造含 transcript 的录音与 slides 素材（`What did I miss?` 面板已验证来源 `Joins slides` 与录音时间点 `0:47`），复测可直接沿用该构造 | 上传/种子一份幻灯片 PDF/PPTX 与一段含 transcript 的录音，在对话中提问并点击引用芯片，核对定位到 slide/时间点；Operator 在本线程确认范围后可用 fake provider 驱动（不花钱）或真实 key 实网复测 |
 | U-4 | 全站控件零假按钮审计 | AC-UI-07（M5） | 超出本包范围 | M5 验收按 AC-UI-07 执行 |
 
 ## 8. 证据索引
 
-- **新增 E2E 脚本（本 PR 落盘）**：`apps/web/test/e2e-m2-chat.mjs`（97 项检查：95 PASS / 2 FAIL，FAIL 均为 D-1；前置同 CI web smoke：`pnpm --filter @bilimind/web spa && pnpm --filter @bilimind/web build`；无浏览器时打印 SKIP 并退出 0）。
-- **运行输出**：`docs/qa/m2-b-evidence/e2e-m2-chat-run.txt`。
+- **新增 E2E 脚本（DEV-46，本 PR 落盘）**：`apps/web/test/e2e-m2-chat.mjs`（97 项检查：95 PASS / 2 FAIL，FAIL 均为 D-1；前置同 CI web smoke：`pnpm --filter @bilimind/web spa && pnpm --filter @bilimind/web build`；无浏览器时打印 SKIP 并退出 0）。
+- **R-1 补测脚本（DEV-49，本 PR 落盘）**：`apps/web/test/e2e-m2-nonchat-ai.mjs`（21 项检查全 PASS；同一前置与 SKIP 行为）。
+- **运行输出**：`docs/qa/m2-b-evidence/e2e-m2-chat-run.txt`（DEV-46：95 PASS / 2 FAIL）；`docs/qa/m2-b-evidence/e2e-m2-nonchat-ai-run.txt`（DEV-49：21 PASS / 0 FAIL；`INFO provider calls by kind: ask=5 map=1 gaps=1 check_write=1 check_grade=2`）。
 - **截图**（`docs/qa/m2-b-evidence/`）：
   - `01-chat-no-key.png` 无 key 提示与设置链接
   - `02-chat-multi-turn.png` 多轮流式对话
@@ -182,10 +224,21 @@ node apps/web/test/e2e-m2-chat.mjs               # 本轮新增：95 PASS / 2 FA
   - `15-chat-delete-undo.png` 删除会话 Undo toast
   - `16-chat-phone-answer.png` 手机端对话回答
   - `17-mindmap-board.png` 思维导图白板重开
+  - `18-today-ask.png` Today Ask 框输入
+  - `19-today-plan-my-week.png` Today Hero “Plan my week” 与助手抽屉回答
+  - `20-today-plan-ask.png` Today 计划行 “Ask for help” 与助手回答
+  - `21-palette-ask.png` ⌘K 搜索面板 “Ask Bili” 行
+  - `22-board-map-topics.png` 白板 “Map the topics” 结果（`Mapped Databases`）与 Undo
+  - `23-note-what-did-i-miss.png` 笔记 “What did I miss?” 结果与来源（`0:47` / `Joins slides`）
+  - `24-note-dock-ask.png` gap 写入页面 callout + 笔记停靠栏询问回答
+  - `25-check-intro.png` `/app/check` 出题后的引导页
+  - `25b-check-question.png` Check 题面（D-4 原始 i18n key 证据）
+  - `26-check-results.png` Check 判分结果 `2 of 2 right`
+  - `27-settings-spending.png` Settings → Spending
 - **测试基线（`00bc8b9` 本分支复跑）**：`pnpm --filter @bilimind/web test` 31/31 · `node apps/web/test/smoke.mjs` 13/13 · `node apps/web/test/e2e-m1.mjs` 29/29。
 
 ## 9. 合并状态与后续
 
-- 本报告与 `apps/web/test/e2e-m2-chat.mjs`、`docs/qa/m2-b-evidence/` 在 PR #15（分支 `agent/filter/dev-46-m2-chat-qa`，基于 `00bc8b9`）提交；未改产品代码、未改 `exported/`、未改 CI。
-- 缺陷 D-1（P0 阻断）、D-2（P1）、D-3（P0 部分）交 @trigger 路由 owner 修复后，由 @filter 在原始用例上复验并让 `e2e-m2-chat.mjs` 全绿；剩余 R-1（非对话 AI 入口全量触发）与 U-2/U-3 在对应 owner/环境就绪后补测。
-- 本包 M2 门槛复评条件：`AC-CHAT-08` 修复并复验通过；`AC-CHAT-04` 或按 @wire 裁定调整为可接受的 unknown/范围；`AC-AI-20` “模型不支持该能力”给出明确错误类别；`AC-AI-01` 清单补齐或由 @trigger 明确非对话入口归属后续切片。
+- 本报告与 `apps/web/test/e2e-m2-chat.mjs`、`docs/qa/m2-b-evidence/` 在 PR #15（分支 `agent/filter/dev-46-m2-chat-qa`，基于 `00bc8b9`）提交；DEV-49 R-1 补测（`apps/web/test/e2e-m2-nonchat-ai.mjs`、截图 18–27、本报告更新）追加在同一 PR #15 分支；未改产品代码、未改 `exported/`、未改 CI（`git diff origin/main -- apps/web/src apps/companion packages server` 为空）。
+- 缺陷 D-1（P0 阻断）、D-2（P1）、D-3（P0 部分）交 @trigger 路由 owner 修复后，由 @filter 在原始用例上复验并让 `e2e-m2-chat.mjs` 全绿；D-4（P3 非门槛，Check 页面原始 i18n key）交 @trigger 路由 owner；R-1 已完成（`AC-AI-01` → 通过）；U-1..U-3 待 Operator 提供 key 并确认范围后实测。
+- 本包 M2 门槛复评条件：`AC-CHAT-08` 修复并复验通过；`AC-CHAT-04` 或按 @wire 裁定调整为可接受的 unknown/范围；`AC-AI-20` “模型不支持该能力”给出明确错误类别；`AC-AI-01` 已通过（边界见 §3.1）。
