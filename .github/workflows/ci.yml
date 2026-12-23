@@ -46,7 +46,7 @@ jobs:
       - name: Web host smoke (401 gate, login, bootstrap, SSE with fake provider)
         run: node apps/web/test/smoke.mjs
 
-      - name: Browser e2e (M1 gate: sign-in, logs, folder state, two devices, zero external requests)
+      - name: 'Browser e2e (M1 gate: sign-in, logs, folder state, two devices, zero external requests)'
         env:
           BILIMIND_E2E_STRICT: '1'
         run: node apps/web/test/e2e-m1.mjs
