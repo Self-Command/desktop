@@ -186,6 +186,6 @@ node apps/web/test/e2e-m2-chat.mjs               # 本轮新增：95 PASS / 2 FA
 
 ## 9. 合并状态与后续
 
-- 本报告与 `apps/web/test/e2e-m2-chat.mjs`、`docs/qa/m2-b-evidence/` 在分支 `agent/filter/dev-46-m2-chat-qa` 提交并开 PR（基于 `00bc8b9`）；未改产品代码、未改 `exported/`、未改 CI。
+- 本报告与 `apps/web/test/e2e-m2-chat.mjs`、`docs/qa/m2-b-evidence/` 在 PR #15（分支 `agent/filter/dev-46-m2-chat-qa`，基于 `00bc8b9`）提交；未改产品代码、未改 `exported/`、未改 CI。
 - 缺陷 D-1（P0 阻断）、D-2（P1）、D-3（P0 部分）交 @trigger 路由 owner 修复后，由 @filter 在原始用例上复验并让 `e2e-m2-chat.mjs` 全绿；剩余 R-1（非对话 AI 入口全量触发）与 U-2/U-3 在对应 owner/环境就绪后补测。
 - 本包 M2 门槛复评条件：`AC-CHAT-08` 修复并复验通过；`AC-CHAT-04` 或按 @wire 裁定调整为可接受的 unknown/范围；`AC-AI-20` “模型不支持该能力”给出明确错误类别；`AC-AI-01` 清单补齐或由 @trigger 明确非对话入口归属后续切片。
