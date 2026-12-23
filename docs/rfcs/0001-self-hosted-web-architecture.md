@@ -6,6 +6,7 @@
 - **Class:** 3（单向门：鉴权与暴露、外部服务边界、验收基线）
 - **Comment window closes:** 2026-12-23（随 DEV-33 决策线程结束）
 - **Recorded:** 2026-12-23 · **Issue:** DEV-36（父 issue DEV-33）
+- **Q6:** 已关闭（2026-12-23，DEV-37；裁定表见 PR #4，对齐表与 Decision log 已同步）
 
 > 依据：[`docs/architecture/self-hosted-web.md`](../architecture/self-hosted-web.md)（DEV-34，PR #2）与 [`docs/product/bilimind-self-hosted-web-prd.md`](../product/bilimind-self-hosted-web-prd.md)、[验收标准](../product/bilimind-self-hosted-web-acceptance-criteria.md)（DEV-35，PR #1）。本文只记录决策级论证；路径证据、差距矩阵与实现细节见架构文档，不复述。可信度标签沿用：**verified**（读仓库文件证实）· **inferred**（由结构推断）· **assumed**（假设）。
 
@@ -78,17 +79,30 @@ Operator 需要一份**单人自托管**的 BiliMind Web 版：界面与功能�
 | 数据与升级 | SQLite WAL + `BEGIN IMMEDIATE` 事务；V1 加 `PRAGMA user_version` 顺序迁移，迁移前备份；升级 = 备份 → 合并/构建 → 重启 |
 | 许可与“非官方”合规 | 保留 `LICENSE`（AGPL-3.0）与上游来源/版权（`package.json:7` `AGPL-3.0-only`）；不部署 `site/`、`server/free-proxy`；界面与站点不宣称官方，设置/关于页提供源码链接与“非官方自托管”说明 |
 
-## Phase 0–3 ↔ PRD M1–M5 对齐
+## Phase 0–3 ↔ PRD M1–M5 对齐（Q6 已关闭，2026-12-23）
 
-架构文档 §8 的 Phase 与 PRD §8 的里程碑**不是 1:1**：Phase 是工程实施顺序，M 是按用户可见行为切片、可独立验收。对应关系与开工前需对齐的差异如下：
+架构文档 §8 的 Phase 与 PRD §8 的里程碑**不是 1:1**：Phase 是工程实施顺序，M 是按用户可见行为切片、可独立验收。Q6 的三处差异已由 DEV-37 裁定（@wire 裁定表，PR #4；本表与架构文档 §8 同步）；口径如下：
 
-| 架构 Phase | 范围（架构 §8） | PRD 里程碑 | 对齐备注 |
+| 架构 Phase | 范围（架构 §8） | PRD 里程碑 | 对齐备注（DEV-37 裁定） |
 |---|---|---|---|
 | — | 规格与架构结论 | **M0** 定义 | 已完成：DEV-34、DEV-35、本 RFC / ADR-001 |
-| **Phase 0** Web 宿主 MVP | `apps/web`、静态 SPA、登录/会话、Vault、FolderDeps、health、Docker/Caddy、备份 runbook、CI 冒烟；现有桌面能力三端可用 | **M1** 自托管单用户基座 | M1 是 Phase 0 的**最薄可测切片**（PRD §9）：登录 + SPA 外壳 + Today + 持久化 + 一次真实 AI 调用 + 跨设备 + 0 官方出站。Phase 0 验收涵盖仓库已有的课程/对话/笔记/白板/练习/计划能力，PRD 把这些按 AC 归入 M2/M3 验证 |
-| **Phase 1** 高频缺口与设置完整化 | `/api/search`（FTS）、服务端备份/恢复、设置页重组（含 custom provider、真实用量）、folder zip 上传、离线 HTML 导出 | **M4** 为主；部分属 **M1 / M2** | 差异 ①：M1 的 AC-SET-03/04 要求自配 provider 与真实用量账本，架构把二者列在 Phase 1。差异 ②：决策 4 与 AC-CRT-04（M2）要求文件夹 zip 上传，架构把 zip 上传列在 Phase 1 |
-| **Phase 2** 语音、图像与外部集成 | `/audio/*`、`/speech/*`、illustration block、链接/YouTube 导入、日历 feed/ICS、Google/Notion/Moodle 集成 | **M5**（语音/图像/视觉）+ **M4**（集成/导入/feed） | 取决于决策 2（Operator 自配服务能力）。差异 ③：AC-CRT-06（M2）要求官方全部块类型含口语/对话/音频/插图/批注媒体/视频/资源/考试，而 `blocks.ts:16` 禁用 5 类、`writer.ts:28` 排除 3 类语音块，架构在 Phase 2 才启用；`useSpeech.ts:224-226` 当前硬禁用口语 |
+| **Phase 0** Web 宿主 MVP | `apps/web`、静态 SPA、登录/会话、Vault、health、Docker/Caddy、备份 runbook、CI 冒烟；现有桌面能力三端可用（不含 Build from a folder）；AI 仅 preset 凭据（`AI key`：OpenRouter / DeepSeek）+ `Spending` 真实账本/上限，不启用 `ApiOptions.baseUrl`（`handler.ts:40-41`，测试专用） | **M1** 自托管单用户基座 | M1 是 Phase 0 的**最薄可测切片**（PRD §9）：登录 + SPA 外壳 + Today + 持久化 + 一次真实 AI 调用 + 跨设备 + 0 官方出站。**①** `AC-SET-03/04` 收窄保留：preset 凭据 + 真实账本/上限；`custom` provider → `AC-SET-11`（M4），`/companion/usage` 真实数据 → `AC-SET-12`（M4）。**②** `FolderDeps` 移 Phase 1；Phase 0 验收不含 Build from a folder，入口保留并显示明确状态（`folder.ts:217`，不得死按钮/静默失败）。Phase 0 其余范围不变，涵盖仓库已有的课程/对话/笔记/白板/练习/计划能力，PRD 把这些按 AC 归入 M2/M3 验证 |
+| **Phase 1** 高频缺口与设置完整化 | `/api/search`（FTS）、服务端备份/恢复、设置页重组（含 `custom` provider `AC-SET-11`、真实用量 `AC-SET-12`）、`FolderDeps`（服务端只读目录 `BILIMIND_IMPORT_ROOT` / 浏览器 zip 上传；Node `child_process.fork` worker 替换桌面 `dialog + utilityProcess`）、离线 HTML 导出 | **M4** 为主；部分属 **M1** | **①** M1 只用现有 `Spending` 真实账本/上限；`custom` provider → `AC-SET-11`（M4）、`/companion/usage` 真实数据 → `AC-SET-12`（M4）。**②** `AC-CRT-04`（folder zip 建课）由 M2 移到 M4，与 `AC-SRC-06` 同片；`FolderDeps` 并入 Phase 1，与 folder zip 上传同批。Phase 1 其余范围不变 |
+| **Phase 2** 语音、图像与外部集成 | `/audio/*`、`/speech/*`、8 类分阶段启用块（见下表）、链接/YouTube 导入、日历 feed/ICS、Google/Notion/Moodle 集成 | **M5**（语音/图像/视觉 + `AC-CRT-13` 8 类块）+ **M4**（集成/导入/feed） | 取决于决策 2 / Q3（Operator 自配服务能力）。**③** `AC-CRT-06` 留 M2，仅覆盖不依赖外部语音/图像/研究服务的 **19 类**（`ENABLED_TYPES` 22 − `NEEDS_VOICE` 3）；其余 **8 类** → `AC-CRT-13`（M5，P1），按 Phase 2 启用，逐类条件见下表 |
 | **Phase 3** 单用户表面与打磨 | 只读分享/公开页、logo 上传、通知已读、MCP/Assistants、classes/billing/plan 单用户状态页、持久 `jobs` 表 | **M5** + **M4**（通知、MCP/集成） | 不做多用户真实协作或真实付款（DEV-33 明确不要求） |
+
+**Phase 2 的 8 类块与启用条件**（5 类禁用块在 `packages/engine/src/prompts/php.ts` 原始 prompt 目录中有条目，但被 `DISABLED_TYPES` 剥离 `expand.ts:36`；core 无 payload schema，normaliser 丢弃 `normalise/lesson.ts:95`、校验拒绝 `rules.ts:66`）：
+
+| 块类型 | 现有状态（verified） | 启用条件（Phase 2） |
+|---|---|---|
+| `audio` | 在 `ENABLED_TYPES`（Tier B），schema 与 prompt 目录已有；被 `writer.ts:28` `NEEDS_VOICE` 排除（`folder.ts:97` 同） | `/audio/tts`、`/audio/voices`（Operator 自配 TTS，或显式同意 Edge TTS）+ 从 `NEEDS_VOICE` 放开 |
+| `speaking` | 在 `ENABLED_TYPES`（Tier A），`NEEDS_VOICE` 排除；`useSpeech.ts:224-226` 硬 abort | TTS（同上）+ STT（`/speech/transcribe`：自配转写或经同意启用浏览器 Whisper）+ 放开 `useSpeech.ts:224-226` + 从 `NEEDS_VOICE` 放开 |
+| `dialogue` | 在 `ENABLED_TYPES`（Tier A），`NEEDS_VOICE` 排除；`DialogueBlock.vue:66` 调 `/speech/dialogue` | TTS + `/speech/dialogue`（文本模型即可）+ 可选 STT；从 `NEEDS_VOICE` 放开 |
+| `illustration` | 在 `DISABLED_TYPES`；前端 `IllustrationBlock.vue` + `useIllustration.ts` → `/blocks/:id/illustration` 已就位 | Web 构建启用该类型（schema / 目录 / 校验按构建或配置开关放开，桌面默认不变）+ 生成队列与 `/blocks/:id/illustration` + Operator 自配图像服务 + 图落 `files/`、成本入账（每张约 $0.0387，`useIllustration.ts:11`）；无图时以 `alt_text` 完整教学 |
+| `annotated_media` | 在 `DISABLED_TYPES`；payload `AnnotatedMediaPayload`（`media: ResearchedResource` + `alt_text` + `hotspots`）；仓库无研究阶段（`expand.ts:78-79`、`archetypes.ts:56-59`） | 启用类型 + 媒体来源：实现研究阶段（外部检索/抓取校验与许可署名；官方来源为 Wikimedia Commons），或由 Operator 图像服务/本人资料生成带 `hotspots` 的图片；无来源时保持降级为 `walkthrough`（`archetypes.ts:58-59`），不出空块 |
+| `video` | 在 `DISABLED_TYPES`；payload `VideoPayload`（`items: ResearchedResource[]`，含 `provider_id` = YouTube videoId、`embeddable`、`start_seconds`）；仓库无研究阶段 | 启用类型 + 研究阶段（YouTube Data API 检索并校验 `status.embeddable`，需外部网络与 Operator 授权/API key）或本人提供可嵌入视频；未授权时入口保留并显示原因（决策 2 / DEV-33 §9） |
+| `resource` | 在 `DISABLED_TYPES`；payload `ResourcePayload`（`items: ResearchedResource[]` + `note`），依赖研究阶段搜索 + 抓取只保留有应答地址 | 启用类型 + 研究阶段（SSRF 防护沿用 `publicFetch`）或本人提供链接；与 `video` 同批 |
+| `exam` | 在 `DISABLED_TYPES`，但 `CARRIES_ASSESSMENTS`、`ExamBlock.vue`、`lessons/grading.ts`、`plannedBlockTypes` 已就位；缺 payload schema / normaliser / 目录条目 | **不依赖外部服务**：补 `exam` payload schema（`intro` / `time_limit_minutes` / `assessment_ids`）、normaliser、prompt 目录条目与 Web 启用开关；验收统一归 `AC-CRT-13`（M5） |
 
 **切片门槛不变**（PRD §8 / §11）：任一里程碑未过门槛不进入下一片；横切门槛（跨设备一致、持久化、无官方依赖）每片都验。
 
@@ -123,10 +137,12 @@ Operator 需要一份**单人自托管**的 BiliMind Web 版：界面与功能�
 | Q3 | Operator 自配模型服务是否具备 TTS、STT、图像生成、视觉能力（决策 2 的执行前提） | 决定 M5 哪些能力算“真实可用”，哪些显示“未配置 + 原因” | Operator | M5 / Phase 2 开始前 |
 | Q4 | 第三方集成验证所需的 Operator 本人账号与范围（Google、Moodle、Notion、Telegram 等） | M4 集成实网验收 | Operator | M4 开始前（PRD Q4） |
 | Q5 | 备份目标位置与保留份数 N（决策 5 的参数） | 备份验收与恢复演练 | Operator | M4 开始前（PRD Q5） |
-| Q6 | **Phase ↔ 里程碑三处差异**（上表差异 ①②③：M1 的 custom provider / 真实用量、M2 的 folder zip 上传、M2 全块类型 vs Phase 2 才启用语音/插图块） | M1 / M2 切片范围与 AC-CRT-06、AC-SET-03/04 的门槛归属 | @trigger → @void / @wire | M1 实现切片开工前 |
 | Q7 | 基线构建与测试未运行（DEV-34 仅静态阅读，**assumed**） | 复用结论的置信度 | @valve / 首个实现切片 | 首日 |
+
+> **已关闭** — **Q6（Phase ↔ 里程碑三处差异）**：2026-12-23 由 DEV-37 裁定（@wire 裁定表，PR #4）。三处口径已并入上文「Phase 0–3 ↔ PRD M1–M5 对齐」与架构文档 §8：① M1 自配 AI 收窄为 preset 凭据 + `Spending` 真实账本/上限，`custom` provider → `AC-SET-11`（M4）、`/companion/usage` 真实数据 → `AC-SET-12`（M4）；② `FolderDeps` 移 Phase 1、`AC-CRT-04` 移 M4；③ `AC-CRT-06` 拆分 M2 19 类 / M5 8 类（`AC-CRT-13`）。
 
 ## Decision log
 
 - **2026-12-23** — Operator（DEV-33 评论 `01a2a1ef-a474-7793-a1c7-775e29e31384`，回复“按照推荐”）决定：选定方案 A 及 7 项决策（完整清单、否决项与后果见 [ADR-001](../adrs/001-self-hosted-web-architecture.md)）。理由：唯一同时满足沿用 `exported/` 官方 UI、不依赖官方服务、单人可维护；代价与风险见上文并已接受。
   - 注：本 RFC 于决策当日与 ADR 同批落盘；评审窗口即 DEV-33 的 Stage 1 决策线程（架构文档与 PRD 先作为提案，@merge 给出合并门 verdict，Operator 决定，再由 @index 归档）。无独立的事前 RFC 窗口——这是流程事实，记录在案。
+- **2026-12-23** — **Q6 关闭（DEV-37）**：@wire 裁定（PR #4）并同步本 RFC 对齐表与架构文档 §8——① M1 的「自配 AI」= 现有 `AI key` preset 凭据（OpenRouter / DeepSeek）+ `Spending` 真实账本/上限；`AC-SET-03/04` 收窄保留，`custom` provider → `AC-SET-11`（M4），`/companion/usage` 真实数据 → `AC-SET-12`（M4）；Phase 0 不启用 `ApiOptions.baseUrl`（`handler.ts:40-41`，保持测试专用）。② `FolderDeps`（服务端目录 / zip 上传）由 Phase 0 移入 Phase 1，与 folder zip 上传同批；`AC-CRT-04` 由 M2 移到 M4；Phase 0 验收不含 Build from a folder（入口保留、显示明确状态 `folder.ts:217`）。③ `AC-CRT-06` 拆分：M2 仅 19 类（`ENABLED_TYPES` 22 − `NEEDS_VOICE` 3）；其余 8 类（audio、speaking、dialogue、illustration、annotated_media、video、resource、exam）→ `AC-CRT-13`（M5，P1），Phase 2 按类启用（条件见上表）。本次为切片口径同步，不改变方案 A 与 7 项决策，不新增范围。
