@@ -4,6 +4,7 @@
 - **Owner:** @wire
 - **Date:** 2026-12-23
 - **Issue:** DEV-35 · 父 issue DEV-33 · 并行架构与差距矩阵 DEV-34
+- **切片对齐:** DEV-37 · RFC-0001 Q6（`docs/rfcs/0001-self-hosted-web-architecture.md`，PR #3；2026-12-23，见 §8.1）
 - **验收标准（配套文档）:** [`bilimind-self-hosted-web-acceptance-criteria.md`](./bilimind-self-hosted-web-acceptance-criteria.md)
 
 > 本文档定义 **what / why / done**。架构、存储、部署形态由 DEV-34（@void）给出选项与推荐，由 Operator 决定；本文只写产品结果与验收口径。
@@ -127,19 +128,31 @@ Operator 是 BiliMind 的单人使用者，需要一个**由自己部署、数�
 | 里程碑 | 用户可见结果 | 覆盖范围 | 验收门槛 | 依赖/下一 owner |
 |---|---|---|---|---|
 | **M0 定义** | 可执行的规格与架构结论 | 本 PRD + AC 文档；DEV-34 差距矩阵与架构选项；RFC/ADR | Operator 确认本 PRD（含 §6 口径与 2 个开放问题）；架构单向门获 Operator 决定 | @void（DEV-34）→ Operator → @index（ADR/RFC） |
-| **M1 自托管单用户基座（首批可交付切片）** | 在浏览器打开自己的 BiliMind 实例：唯一账号登录；官方导出的 Web UI 外壳与 Today 真实渲染；本地持久化；配置自配 AI 并完成一次真实 AI 调用；换设备访问同一数据；重启不丢；0 官方业务出站 | 官方 UI 壳与路由（含登录门）；单用户鉴权；持久化存储；HTTP API 替换 Electron 进程内 API；自配 AI provider 设置；官方设置的基础项 | AC-UI 核心项、AC-SU-01..08/12/14、AC-DATA-01/02（基础对象）、AC-AI-01/02 最小路径 | @void 架构决定 + @index 记录；@valve 契约先行；@doop 设计基线（以官方 UI 为准）；@palette 实现；@filter 验收 |
-| **M2 核心学习闭环** | 从对话/目标/资料/文件夹建课→生成与编辑课时（官方全部内容块/27 格式）→局部改写/重生成/历史恢复→AI 对话（作用域、引用、附件、动作、测验、可视化、思维导图）→结果全部落库 | 域 2 课程、域 3 课程创建与课时生成、域 4 AI 对话、§6 对应 AI 能力 | 域 2/3/4 全部 P0 AC；AI 独立性 S3；耗时进度/失败重试 | 承接 M1；@valve 任务与流式接口契约；@filter 对生成-保存-重开全链路验证 |
+| **M1 自托管单用户基座（首批可交付切片）** | 在浏览器打开自己的 BiliMind 实例：唯一账号登录；官方导出的 Web UI 外壳与 Today 真实渲染；本地持久化；配置自配 AI 并完成一次真实 AI 调用；换设备访问同一数据；重启不丢；0 官方业务出站 | 官方 UI 壳与路由（含登录门）；单用户鉴权；持久化存储；HTTP API 替换 Electron 进程内 API；自配 AI provider 凭据（现有设置 `AI key` 节：OpenRouter / DeepSeek preset）；真实费用账本与上限（现有 `Spending` 节）；官方设置的基础项（沿用现有三节） | AC-UI 核心项、AC-SU-01..08/12/14、AC-DATA-01/02（基础对象）、AC-AI-01/02 最小路径、AC-SET-03/04（M1 收窄口径）、AC-AI-17/19 | @void 架构决定 + @index 记录；@valve 契约先行；@doop 设计基线（以官方 UI 为准）；@palette 实现；@filter 验收 |
+| **M2 核心学习闭环** | 从对话/目标/资料建课→生成与编辑课时（官方 27 格式中不依赖外部语音/图像/研究服务的 19 类内容块）→局部改写/重生成/历史恢复→AI 对话（作用域、引用、附件、动作、测验、可视化、思维导图）→结果全部落库 | 域 2 课程、域 3 课程创建与课时生成、域 4 AI 对话、§6 对应 AI 能力 | 域 2/3/4 全部 P0 AC；AC-CRT-06（19 类）；AI 独立性 S3；耗时进度/失败重试 | 承接 M1；@valve 任务与流式接口契约；@filter 对生成-保存-重开全链路验证 |
 | **M3 知识与练习** | 笔记/文档（富文本、自动保存、AI 补全与遗漏分析、导入导出）；白板完整单人工具与持久化/导出；练习、检查、考试、判分、闪卡与间隔复习、准备程度、代码题；计划、任务看板、日历、截止与考试 | 域 5 笔记与文档、域 6 白板、域 7 练习考试复习、域 8 计划任务日历 | 域 5/6/7/8 全部 P0 AC；白板重启恢复；检查时关闭笔记/助手的规则 | @doop/@palette 官方组件还原；@valve 持久化；@filter 针对检查/判分/持久化回归 |
-| **M4 搜索、导入、集成、导出备份与设置** | 全站搜索与定位；文件/网页/文件夹导入；Moodle、Google 系、Notion、Quizlet、Telegram 等全部集成（本人账号）与失败重试；全部导出格式与离线课程；完整备份/恢复；官方全部设置项（含 7 语言、主题、用量/费用/上限、数据删除） | 域 9 搜索导入第三方、域 10 导出备份恢复、域 11 设置与个人资料、§7 对应项 | 域 9/10/11 全部 P0 AC；备份恢复往返；第三方失败态；0 遥测 | 外部账号由 Operator 提供；@valve 集成契约与安全（SSRF、密钥、令牌）；@filter 网络审计 |
-| **M5 托管独有补齐与 parity 收口** | 朗读/口语/角色扮演；录音与转写/语音输入；图片生成/插图、SVG/3D 示意、图片理解；classes/教师端/套餐/Team 的单用户真实状态；本人内容的公开/只读/分享页；手机浏览器完整流程；全量对照审计与连续使用验证 | §7 全部托管独有能力、§6 AI 全矩阵、单用户边界全部面、交付要求 | 全 AC 通过或有据可查的 unknown；S2 soak（7 天首批 / 30 天完整）；交付文档与部署步骤 | @doop 补缺页设计；@palette/@valve 补齐；@filter 对照验收；@merge 发布与回滚路径；Operator 验收 |
+| **M4 搜索、导入、集成、导出备份与设置** | 全站搜索与定位；文件/网页/文件夹 zip 建课与导入；AI 自定义 OpenAI 兼容 provider 与真实用量页（Usage）；Moodle、Google 系、Notion、Quizlet、Telegram 等全部集成（本人账号）与失败重试；全部导出格式与离线课程；完整备份/恢复；官方全部设置项（含 7 语言、主题、用量/费用/上限、数据删除） | 域 9 搜索导入第三方、域 10 导出备份恢复、域 11 设置与个人资料、§7 对应项、AC-CRT-04（文件夹 zip 建课） | 域 9/10/11 全部 P0 AC；AC-CRT-04；AC-SET-11/12；备份恢复往返；第三方失败态；0 遥测 | 外部账号由 Operator 提供；@valve 集成契约与安全（SSRF、密钥、令牌）；@filter 网络审计 |
+| **M5 托管独有补齐与 parity 收口** | 其余 8 类官方内容块（audio/speaking/dialogue/illustration/annotated_media/video/resource/exam，见 AC-CRT-13）；朗读/口语/角色扮演；录音与转写/语音输入；图片生成/插图、SVG/3D 示意、图片理解；classes/教师端/套餐/Team 的单用户真实状态；本人内容的公开/只读/分享页；手机浏览器完整流程；全量对照审计与连续使用验证 | §7 全部托管独有能力、§6 AI 全矩阵、单用户边界全部面、交付要求 | 全 AC 通过或有据可查的 unknown（含 AC-CRT-13）；S2 soak（7 天首批 / 30 天完整）；交付文档与部署步骤 | @doop 补缺页设计；@palette/@valve 补齐；@filter 对照验收；@merge 发布与回滚路径；Operator 验收 |
 
 **切片顺序理由：** M1 先验证最大风险假设——"官方导出的托管 SPA 能否在自托管 HTTP 后端上不改 UI 地真实运行并持久化"；M2 验证产品核心价值闭环；M3 补齐无 AI 也能用的学习主体；M4/M5 补齐外围与托管独有能力。任何一片未过门槛不进入下一片。
+
+### 8.1 Q6 切片对齐裁定（DEV-37，2026-12-23）
+
+RFC-0001 的「Phase 0–3 ↔ PRD M1–M5 对齐」与 Q6 发现三处差异。裁定原则：M1 保持 §9 最薄可测切片；不新增范围、不删减 DEV-33 范围，只调整 AC 的切片归属；架构 Phase 0/1 范围不变的项无需改架构文档。
+
+| # | 差异 | 裁定 | 理由 |
+|---|---|---|---|
+| ① | `AC-SET-03` / `AC-SET-04`（M1）要求自配 provider 与真实用量/费用；架构把 custom provider 与真实 `/companion/usage` 列在 Phase 1（M1 门槛高于 Phase 0 交付） | **M1 收窄保留**：用现有设置三节验证——`AI key`（OpenRouter / DeepSeek preset 凭据）+ `Spending`（真实账本费用与可设上限，超限阻断调用）。自定义 OpenAI 兼容 provider/模型选择 → **AC-SET-11（M4）**；托管式 Usage 页（`/companion/usage` 真实数据）→ **AC-SET-12（M4）**。AC-AI-17/19 同步收窄到 M1 口径 | 未收窄前 M1 不可测：仓库 `credentials.ts:15` 仅 openrouter/deepseek、`handler.ts:40` 的 `baseUrl` 为测试专用、`handler.ts:340-343` 的 `/companion/usage` 恒返回 0。§9 只要求「配置自配模型 + 1 次真实 AI 调用」，preset 凭据 + 真实账本已满足；设置页重组、任意端点与托管 Usage 不检验 M1 风险假设，属 Phase 1 / M4 |
+| ② | `AC-CRT-04`（M2）与决策 4 要求文件夹建课（浏览器 zip 上传）；架构把 folder zip 上传列在 Phase 1 | **AC-CRT-04 移到 M4**（与 AC-SRC-06 同片）；多份单文件资料建课仍属 M2（AC-CRT-03） | 文件夹建课走独立旧流水线（ingest→outline→write→build，桌面 `dialog + utilityProcess`），不检验 M2「生成→改写→保存」核心假设；避免把 Phase 1 拆散到 M2/M4 两片 |
+| ③ | `AC-CRT-06`（M2）要求官方全部 27 类内容块；但 `blocks.ts:16` 禁用 5 类、`writer.ts:28` 排除 3 类语音块、`useSpeech.ts:224-226` 硬禁用口语，架构 Phase 2 才启用（依赖决策 2 / Q3） | **拆分**：`AC-CRT-06` 留 M2，仅覆盖不依赖外部语音/图像/研究服务的 **19 类**；其余 **8 类**（audio/speaking/dialogue/illustration/annotated_media/video/resource/exam）→ **AC-CRT-13（M5）**，按 Phase 2 启用；未配置服务时明确说明原因，不出空块/死块 | M2 必须验证课时生成，但 Operator 自配服务是否具备 TTS/STT/图像/视觉未确认（Q3 unknown）；把不可验证项移出 M2 门槛，M2 仍覆盖全部无外部依赖块 |
+
+> 逐条 AC 改动见 [验收标准](./bilimind-self-hosted-web-acceptance-criteria.md) 的「切片口径裁定」；需架构/RFC 同步的 Phase 0/1 条目由 DEV-37 评论列出（本 PRD 不改架构文档与 RFC）。
 
 ---
 
 ## 9. Thinnest testable slice
 
-**M1 是最薄可交付切片：** 一个可部署实例 + 唯一账号登录 + 官方导出的 UI 壳与 Today + 本地持久化（至少 1 类真实对象写入并跨刷新/重启保留）+ 在设置中配置自配模型并完成 1 次真实 AI 调用且结果保存 + 第二台设备看到同一数据 + 抓包证明 0 官方业务请求。
+**M1 是最薄可交付切片：** 一个可部署实例 + 唯一账号登录 + 官方导出的 UI 壳与 Today + 本地持久化（至少 1 类真实对象写入并跨刷新/重启保留）+ 在设置中配置自配模型并完成 1 次真实 AI 调用且结果保存 + 第二台设备看到同一数据 + 抓包证明 0 官方业务请求。其中「配置自配模型」的 M1 口径为现有设置三节中的 `AI key` preset 凭据（OpenRouter / DeepSeek）与 `Spending` 真实费用账本/上限；自定义 provider 与托管式 Usage 页属 M4，见 §8.1。
 
 **它切掉了什么、为什么安全：**
 - 切掉课程生成、笔记、白板、练习、计划、集成、备份、托管独有 9 项——这些都不检验"官方 UI 能否在自托管后端无损运行 + 数据归自己 + AI 归自己"这三个前提；前提不成立，后面全白做。
