@@ -267,7 +267,7 @@ BILIMIND_MAIN="$PWD/apps/web/dist/main.cjs" sh deploy/scripts/backup.sh --data-d
 
 ### 恢复备份（同一环境）
 
-恢复会丢失备份之后写入的数据，因此先停服。恢复脚本会把现存数据移到 `backups/pre-restore-<UTC>/`，必要时可以再移回去。
+恢复会把课程、笔记等业务数据带回备份时的状态，因此先停服。恢复脚本会把现存业务数据快照到 `backups/pre-restore-<UTC>/`，必要时可以再移回去；本地验收日志不回滚（见下）。
 
 ```sh
 docker compose stop bilimind
@@ -277,7 +277,7 @@ docker compose start bilimind
 BILIMIND_VERIFY_PASSWORD='<你的密码>' deploy/scripts/verify.sh https://<你的域名>
 ```
 
-恢复脚本依次校验 `.sha256`、解包并执行 `PRAGMA integrity_check`、移开现存数据、安装、再次校验，最后写入 `restore full ok` 事件。输出示例：
+恢复脚本依次校验 `.sha256`、解包并执行 `PRAGMA integrity_check`、把现存业务数据快照到 `backups/pre-restore-<UTC>/`、安装、再次校验，然后写入 `restore full ok` 事件。输出示例：
 
 ```text
 checksum ok: bilimind-backup-20261223T115754Z.tar.gz
@@ -286,6 +286,7 @@ restore ok; previous data kept in /data/backups/pre-restore-20261223T115801Z
 {"ok":true,"integrity":"ok","user_version":0,"stats":{"rows":22,"records":28,"sessions":2}}
 ```
 
+- **验收日志**：`logs/acceptance.jsonl` 是实例的实时追加记录，恢复不会回滚它。备份之后写入的事件（含 `backup full ok`）保留，`restore full ok` 追加在其后。只有数据根还没有日志（新环境）时才装入归档内的 `logs/`；恢复前的日志副本在 `pre-restore-<UTC>/logs/`。
 - **同环境恢复**：备份里没有的 `auth.json` 和 `keys.json` 保持不动，登录密码和 AI key 无需重配。
 - **恢复到新环境**：使用 `--include-secrets` 的备份带回 `auth.json` 与 `keys.json`，并沿用同一个 `BILIMIND_MASTER_KEY`；`master.key` 需要单独拷贝。新数据卷、`docker cp` 与启动检查的完整步骤见 [runbook](runbooks/self-hosted-web.md) 第 4 节。
 
