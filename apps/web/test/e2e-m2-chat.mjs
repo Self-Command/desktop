@@ -135,6 +135,7 @@ function replyFor(body) {
     return n === 1 ? { status: 401 } : { pieces: inPieces('Recovered after retry.') }
   }
   if (q.includes('FAIL-401')) return { status: 401 }
+  if (q.includes('FAIL-402')) return { status: 402 }
   if (q.includes('FAIL-429')) return { status: 429 }
   if (q.includes('FAIL-500')) return { status: 500 }
   if (q.includes('REFUSE-400')) return { status: 400 }
@@ -609,6 +610,8 @@ try {
       const imageUrl = imageMedia.find((p) => p?.type === 'image_url')?.image_url?.url ?? ''
       check('AC-CHAT-04 image is accepted as an attachment and sent as MEDIA ATTACHED (not COULD NOT BE READ)', imagePrompt.includes('MEDIA ATTACHED TO THIS MESSAGE') && imagePrompt.includes('diagram.png (image)') && !imagePrompt.includes('COULD NOT BE READ'), imagePrompt.includes('diagram.png (image)') ? 'named as media' : 'not named as media')
       check('AC-CHAT-04 image is sent to the model as an image_url base64 content part', Array.isArray(imageContent) && imageContent[0]?.type === 'text' && JSON.stringify(imageMedia) === JSON.stringify([{ type: 'image_url', image_url: { url: `data:image/png;base64,${png.toString('base64')}` } }]), `${imageMedia[0]?.type ?? 'missing'} ${String(imageUrl).slice(0, 34)}`)
+      const imageBody = await pageA.locator('main').innerText()
+      check('AC-CHAT-04 image flow shows no COULD NOT BE READ in the provider prompt or the chat UI', !imagePrompt.includes('COULD NOT BE READ') && !imageBody.includes('COULD NOT BE READ'), imageBody.includes('COULD NOT BE READ') ? 'unread shown in UI' : 'no unread wording')
 
       // audio attachment: read from the stored file and sent as input_audio base64
       const wav = Buffer.alloc(44)
@@ -850,24 +853,35 @@ try {
 
     // -------- AC-CHAT-11 / AC-AI-20: provider failures, categories and retry --------
     await runSection('errors', async () => {
+      // Non-retryable categories still offer Try again; the SSE payload says retryable:false.
+      for (const [question, category, retryable] of [['FAIL-401: api check', 'auth', false], ['FAIL-402: api check', 'balance', false]]) {
+        const res = await askViaApi({ message: question, scope: 'everything', context: { kind: 'everything' } })
+        const error = res.events.find((e) => e.event === 'error')?.data
+        check(`AC-AI-20 ${category} (retryable:false): SSE error carries the category and retryable flag`,
+          res.status === 200 && error?.category === category && error?.retryable === retryable && res.events.some((e) => e.event === 'done') === false,
+          `category=${error?.category} retryable=${error?.retryable}`)
+      }
+
       const cases = [
-        ['FAIL-401: hello', /did not accept your key/i, '401 wrong key'],
-        ['FAIL-429: hello', /busy right now/i, '429 rate limit'],
-        ['FAIL-500: hello', /had a problem answering/i, '5xx server error'],
-        ['REFUSE-400: hello', /refused the question/i, '400 content refusal'],
-        ['SLOW-TIMEOUT: hello', /Could not reach/i, 'timeout / unreachable'],
-        ['EMPTY-ANSWER: hello', /empty answer/i, 'empty answer'],
+        ['FAIL-401: hello', /did not accept your key/i, '401 wrong key (retryable:false)', 'Authentication'],
+        ['FAIL-402: hello', /balance is empty/i, '402 balance (retryable:false)', 'Balance'],
+        ['FAIL-429: hello', /busy right now/i, '429 rate limit', 'Rate limit'],
+        ['FAIL-500: hello', /had a problem answering/i, '5xx server error', 'Provider error'],
+        ['REFUSE-400: hello', /refused the question/i, '400 content refusal', 'Content refused'],
+        ['SLOW-TIMEOUT: hello', /Could not reach/i, 'timeout / unreachable', 'Timeout'],
+        ['EMPTY-ANSWER: hello', /empty answer/i, 'empty answer', 'Empty answer'],
       ]
-      for (const [question, pattern, label] of cases) {
+      for (const [question, pattern, label, categoryLabel] of cases) {
         await pageA.goto(`${base}/app/chat`)
         await pageA.getByRole('heading', { name: 'What should we learn?' }).waitFor({ timeout: 15_000 })
         await ask(pageA, question)
         const alert = pageA.getByRole('alert').first()
         await alert.waitFor({ timeout: 25_000 })
         const alertText = await alert.innerText()
+        const categoryShown = await alert.getByText(categoryLabel, { exact: true }).first().isVisible()
         const retry = alert.getByRole('button', { name: 'Try again' })
         const questionStill = await pageA.locator('main').innerText()
-        check(`AC-CHAT-11/AC-AI-20 ${label}: clear error and a retry action, question kept`, pattern.test(alertText) && (await retry.isVisible()) && questionStill.includes(question.split(':')[0]), alertText.replace(/\s+/g, ' ').slice(0, 110))
+        check(`AC-CHAT-11/AC-AI-20 ${label}: category label, clear error, Try again and kept question`, categoryShown && pattern.test(alertText) && (await retry.isVisible()) && questionStill.includes(question.split(':')[0]), alertText.replace(/\s+/g, ' ').slice(0, 120))
         const threadUrl = pageA.url()
         const tid = threadUrl.match(/chat\/([0-9a-f-]{36})$/)?.[1]
         if (tid) {
@@ -942,7 +956,7 @@ try {
         retried.status === 200 && retryDone?.text === 'Now I can see the diagram.' && JSON.stringify(lastUserMedia()) === JSON.stringify(expectedImage) && retryRoles === 'user,assistant' && afterRetry.messages[0].text === question,
         `roles=${retryRoles}`)
 
-      // the same path through the UI: the failed turn keeps the question and Try again re-asks it with the same image
+      // the same path through the UI: category label, switch link, Try again, no unread wording, then retry with the same image
       await pageA.goto(`${base}/app/chat`)
       await pageA.getByRole('heading', { name: 'What should we learn?' }).waitFor({ timeout: 15_000 })
       await pageA.locator('input[type="file"]').first().setInputFiles({ name: 'diagram.png', mimeType: 'image/png', buffer: png })
@@ -952,11 +966,17 @@ try {
       const alert = pageA.getByRole('alert').first()
       await alert.waitFor({ timeout: 25_000 })
       const alertText = await alert.innerText()
+      const categoryLabel = await alert.getByText('Unsupported capability', { exact: true }).first().isVisible()
+      const switchLink = alert.getByRole('link', { name: 'Switch AI model' })
       const retryButton = alert.getByRole('button', { name: 'Try again' })
       const keptBody = await pageA.locator('main').innerText()
-      check('AC-AI-20 unsupported capability (UI): says the model can\'t read images, keeps the question and offers Try again',
-        /can't read images/i.test(alertText) && (await retryButton.isVisible()) && keptBody.includes('UNSUPPORTED-CAPABILITY UI'),
+      check('AC-AI-20 unsupported capability (UI): shows the Unsupported capability label and the model message, keeps the question',
+        categoryLabel && /can't read images/i.test(alertText) && keptBody.includes('UNSUPPORTED-CAPABILITY UI'),
         alertText.replace(/\s+/g, ' ').slice(0, 120))
+      check('AC-AI-20 unsupported capability (UI): Switch AI model links to the AI key settings and Try again stays available',
+        (await switchLink.isVisible()) && (await switchLink.getAttribute('href')) === '/app/settings?section=keys' && (await retryButton.isVisible()),
+        `href=${await switchLink.getAttribute('href')} retry=${await retryButton.isVisible()}`)
+      check('AC-CHAT-04 unsupported capability (UI): the chat shows no COULD NOT BE READ wording', !keptBody.includes('COULD NOT BE READ') && !alertText.includes('COULD NOT BE READ'), alertText.replace(/\s+/g, ' ').slice(0, 80))
       await retryButton.click()
       await waitText(pageA, 'Now I can see the diagram.', 20_000)
       const uiThreadId = pageA.url().match(/chat\/([0-9a-f-]{36})$/)?.[1] ?? ''
@@ -967,6 +987,27 @@ try {
         uiAlerts === 0 && uiRoles === 'user,assistant' && uiThread.messages[0].text === uiQuestion && JSON.stringify(lastUserMedia()) === JSON.stringify(expectedImage),
         `alerts=${uiAlerts} roles=${uiRoles} media=${lastUserMedia()[0]?.type ?? 'missing'}`)
       await shot(pageA, '12b-chat-unsupported-capability')
+
+      // following the switch link opens Settings on the AI key section; the failed question stays stored
+      await pageA.goto(`${base}/app/chat`)
+      await pageA.getByRole('heading', { name: 'What should we learn?' }).waitFor({ timeout: 15_000 })
+      await pageA.locator('input[type="file"]').first().setInputFiles({ name: 'diagram.png', mimeType: 'image/png', buffer: png })
+      await pageA.getByText('diagram.png').first().waitFor({ timeout: 15_000 })
+      const switchQuestion = 'UNSUPPORTED-CAPABILITY SWITCH: what does the picture show?'
+      await ask(pageA, switchQuestion)
+      const switchAlert = pageA.getByRole('alert').first()
+      await switchAlert.waitFor({ timeout: 25_000 })
+      const switchThreadId = pageA.url().match(/chat\/([0-9a-f-]{36})$/)?.[1] ?? ''
+      await switchAlert.getByRole('link', { name: 'Switch AI model' }).click()
+      await pageA.waitForURL((url) => url.pathname === '/app/settings' && url.searchParams.get('section') === 'keys', { timeout: 15_000 })
+      const aiKeyTab = pageA.getByRole('button', { name: 'AI key', exact: true })
+      check('AC-AI-20 unsupported capability (UI): clicking Switch AI model opens Settings at the AI key section',
+        (await aiKeyTab.getAttribute('aria-current')) === 'page',
+        pageA.url().replace(base, ''))
+      const switchThread = switchThreadId ? data(await api('GET', `/companion/ask/threads/${switchThreadId}`)) : null
+      check('AC-AI-20 unsupported capability (UI): the failed question stays stored after following the switch link',
+        (switchThread?.messages ?? []).length === 1 && switchThread.messages[0].text === switchQuestion,
+        `messages=${switchThread?.messages?.length ?? 0}`)
     })
 
     // -------- AC-AI-18: generated results reopen, edit, regenerate, join the flow --------
