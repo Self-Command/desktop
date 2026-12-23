@@ -5,6 +5,29 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+**Self-hosted BiliMind Web (M1).** BiliMind now runs as a single-user web app you host yourself — in a browser on your computer, tablet or phone, with your data and your own AI key on your own machine.
+
+- **Sign-in.** `/login` asks for one password, set by whoever deploys the instance (at least 12 characters). Sessions last 30 days and end when you sign out; the sign-up and password-reset endpoints reply that this instance has one account. After 5 wrong passwords sign-in waits 30 seconds, doubling up to 15 minutes. `node apps/web/dist/main.cjs --revoke-sessions` signs out every device.
+- **Your own AI key.** Settings → AI key takes a DeepSeek or OpenRouter key and shows only its last four characters. The key is sealed on the server with AES-256-GCM from `BILIMIND_MASTER_KEY`; without a master key the file stays readable only by its owner and Settings says so. The host never calls `bilimind.com` or its subdomains, and the keyless BiliMind free option is off.
+- **Local logs.** Settings → Local logs lists AI requests, spending, backups, sign-ins and blocked outbound calls, kept on the server, and exports them as JSONL. Keys, passwords, tokens and message contents are never written to the log.
+- **Self-hosted identity.** The sign-in page footer and Settings → Preferences → "About this instance" say this is a self-hosted, unofficial build, link the upstream `bilimind/desktop` repository, and show the AGPL-3.0 licence and the version.
+- **A single data directory.** Everything lives under `BILIMIND_DATA_DIR` (`/data` in Docker): `companion.db`, `files/`, `config/`, `logs/` and `backups/`. A restart or an upgrade keeps your account, settings and data.
+- **Docker Compose deployment.** `docker-compose.yml` runs the app on an internal network with Caddy as the HTTPS front door; `deploy/.env.example` lists every setting. `Dockerfile`, `deploy/Caddyfile` and `deploy/Dockerfile.caddy` build both images.
+- **Backup, restore and rollback scripts** in `deploy/scripts/` (also at `/app/ops/` in the image): `backup.sh` makes an online SQLite snapshot plus files, config and logs, excludes `auth.json` and `keys.json` by default (`--include-secrets` adds them; `master.key` is never included), and keeps the newest 7 archives; `restore.sh` checks the checksum and database, snapshots the previous data aside, keeps the live local log and existing secrets when the archive has none; `rollback.sh` returns to the previous image tag and, optionally, the pre-upgrade backup; `verify.sh` runs the post-deploy checks; `hash-password.mjs` makes a password hash.
+- **Docs:** the self-hosting guide in [`docs/self-hosting.md`](docs/self-hosting.md), the operational runbook in [`docs/runbooks/self-hosted-web.md`](docs/runbooks/self-hosted-web.md), and the M1 deployment drill record in [`docs/runbooks/drills/2026-12-23-m1-deploy-drill.md`](docs/runbooks/drills/2026-12-23-m1-deploy-drill.md).
+
+### Changed
+
+- **Build from a folder is not available in the self-hosted build.** Its menu row says so and opens an explanation; Upload files still works.
+- **The exported web UI can be built with a relative API base.** `BILIMIND_API_BASE` sets it: the self-hosted build uses `/api` on the same origin, and the desktop app keeps `app://bilimind/api`.
+- **One schema addition.** The web host creates a `sessions` table in `companion.db` with `CREATE TABLE IF NOT EXISTS`; no existing table or row is changed.
+
+### Known issues
+
+- **M1 scope.** This is the self-hosted base slice. Building a course from a folder is not in it yet, and the later milestones — course and lesson loop (M2); notes, whiteboards, practice, plans and calendar (M3); search, imports, integrations, full backup and export UI (M4); narration, speaking practice, transcription, image generation and vision, timetable links, and single-user class and billing states (M5) — are tracked in [the PRD](docs/product/bilimind-self-hosted-web-prd.md).
+
 ## [1.1.0] - 2026-11-09
 
 The redesign from bilimind.com, on your computer: warm paper, Bili, and a calmer layout.
