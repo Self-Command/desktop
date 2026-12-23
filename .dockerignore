@@ -1,0 +1,23 @@
+# Keep the build context small and free of local state and secrets.
+.git
+.github
+.nightshift
+**/node_modules
+**/.turbo
+**/coverage
+**/*.log
+apps/companion/merged
+apps/companion/spa
+apps/companion/dist
+apps/web/dist
+docs
+site
+showcase
+skills
+server
+data
+backups
+.env
+.env.*
+*.tar.gz
+*.sha256

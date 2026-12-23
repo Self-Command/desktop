@@ -55,7 +55,8 @@ pnpm build
 node --test "skills/bilimind/test/*.test.mjs"
 ```
 
-CI runs the same on Linux, Windows and macOS, plus the app end to end on Linux
+CI runs the same on Linux and Windows for every pull request and push to main, and on macOS for pushes to main,
+a weekly run and manual runs (`.github/workflows/ci-macos.yml`). On Linux it also runs the app end to end
 (`apps/companion/test/e2e.mjs`, with nothing on screen and a fake AI provider).
 
 If you change the engine or the CLI, rebuild the bundled CLI, and commit them with your

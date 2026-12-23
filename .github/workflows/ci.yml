@@ -1,4 +1,6 @@
-# CI: install, typecheck, test and build on every push to main and every pull request, on Linux, Windows and macOS.
+# CI: install, typecheck, test and build on every push to main and every pull request, on Linux and Windows.
+# macOS is in ci-macos.yml (main pushes, weekly, manual): hosted macOS arm64 runners are capacity-constrained, and a
+# job that waits 15 minutes without a runner is cancelled, which fails the run. It is not a required check.
 # On Linux it also runs the app end to end against a fake AI provider (apps/companion/test/e2e.mjs). That never
 # runs a generation: the one test run uses a fake key and must fail cleanly at the first AI call.
 name: ci
@@ -17,12 +19,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  web-smoke:
+    name: web smoke (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SPA for the web host (apiBase=/api)
+        run: pnpm --filter @bilimind/web spa
+
+      - name: Build web host
+        run: pnpm --filter @bilimind/web build
+
+      - name: Web host smoke (401 gate, login, bootstrap, SSE with fake provider)
+        run: node apps/web/test/smoke.mjs
+
   test:
     name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

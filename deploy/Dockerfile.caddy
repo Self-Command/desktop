@@ -1,0 +1,5 @@
+# The HTTPS front door: the previous official Caddy image plus this repo's Caddyfile copied in at build time.
+# Keeping the config inside the image avoids host bind mounts (no Docker Desktop file-sharing prompt, same
+# behaviour on Linux). Rebuild after editing deploy/Caddyfile: docker compose build caddy && docker compose up -d caddy
+FROM caddy:2-alpine
+COPY deploy/Caddyfile /etc/caddy/Caddyfile
