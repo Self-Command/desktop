@@ -4,4 +4,4 @@ Append-only history of consequential decisions. Filing rules live in the `adr` s
 
 | # | Title | Date | Status | Tags |
 |---|---|---|---|---|
-| — | *(first ADR lands here)* | | | |
+| [ADR-001](001-self-hosted-web-architecture.md) | 自托管 BiliMind Web 采用同源 Node 宿主（方案 A） | 2026-12-23 | Accepted | architecture, self-hosted, auth, external-services |
