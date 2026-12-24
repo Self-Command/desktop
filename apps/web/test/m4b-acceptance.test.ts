@@ -552,11 +552,11 @@ describe('AC-SET-01 profile and preferences', () => {
     }
   })
 
-  it.fails('accepts an avatar URL on the profile', async () => {
+  it('ignores avatar_url and keeps the initials-only profile (DEV-107 R6b)', async () => {
     const { h, token } = await withProvider(() => ({ pieces: ['ok'] }))
     const patched = await api(h, token, 'PATCH', '/api/auth/profile', { avatar_url: 'https://example.invalid/ada.png' })
     expect(patched.status).toBe(200)
-    expect(patched.json.user.avatar_url).toBe('https://example.invalid/ada.png')
+    expect(patched.json.user.avatar_url).toBeNull()
   })
 })
 
