@@ -85,6 +85,7 @@ export const RULES: Record<Exclude<Collection, 'checks'>, Record<string, Field>>
     archived_at: instant(NUL),
     group_name: text(60, NUL),
     try_first: bool({ def: false }),
+    grade_target: num(0, 100, NUL),
   },
   slots: {
     subject_id: ref('subjects', { req: true }),
