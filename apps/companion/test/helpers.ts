@@ -19,8 +19,8 @@ export function testApi(options: { baseUrl?: string; vault?: Vault } = {}) {
   const open = (vault = options.vault ?? fakeVault()) => createApi({ seedStarter: false, dataDir: join(dir, 'data'), configDir: join(dir, 'config'), userName: 'Ada', vault, baseUrl: options.baseUrl })
   let api = open()
 
-  async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-    const res = await api.handle(new Request(`app://bilimind/api${path}`, {
+  async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, origin = 'app://bilimind') {
+    const res = await api.handle(new Request(`${origin}/api${path}`, {
       method,
       headers: body instanceof FormData ? headers : { 'content-type': 'application/json', ...headers },
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),

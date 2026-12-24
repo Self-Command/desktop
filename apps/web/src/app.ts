@@ -60,6 +60,45 @@ const SINGLE_USER_REFUSALS: Record<string, string> = {
   '/auth/reset-password': 'This is a single-user instance. Reset the password on the server instead.',
 }
 
+/** The SPA's session cookie (see `AUTH_COOKIE` in the companion SPA). */
+const AUTH_COOKIE = 'bilimind_token'
+/** File routes a browser loads directly (img, video, iframe, a[download]): a cookie session may read these only. */
+const MEDIA_PATH = /^\/(?:companion-files\/[^/]+|attachments\/[^/]+\/file)$/
+const HOST_HEADER = /^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/
+
+function forwardedFirst(value: string | string[] | undefined): string | null {
+  const raw = Array.isArray(value) ? value[0] : value
+  const first = raw?.split(',')[0]?.trim()
+  return first && first.length <= 255 ? first : null
+}
+
+/**
+ * The origin the browser used for this request, so links the API hands back (file_url, attachment urls) resolve on
+ * this host. Falls back to the address the listener reported when the Host header is absent or unusable.
+ */
+function publicBase(req: IncomingMessage, trustProxy: boolean, fallback: string): string {
+  if (trustProxy) {
+    const proto = forwardedFirst(req.headers['x-forwarded-proto'])?.toLowerCase()
+    const host = forwardedFirst(req.headers['x-forwarded-host']) ?? req.headers.host
+    if (host && HOST_HEADER.test(host)) return `${proto === 'https' ? 'https' : 'http'}://${host}`
+  }
+  const host = req.headers.host
+  if (host && HOST_HEADER.test(host)) return `http://${host}`
+  return fallback
+}
+
+function sessionCookie(header: string | undefined): string | null {
+  if (!header) return null
+  for (const part of header.split(';')) {
+    const at = part.indexOf('=')
+    if (at < 0 || part.slice(0, at).trim() !== AUTH_COOKIE) continue
+    const raw = part.slice(at + 1).trim()
+    if (!raw) return null
+    try { return decodeURIComponent(raw) } catch { return null }
+  }
+  return null
+}
+
 function clientKey(req: IncomingMessage, trustProxy: boolean): string {
   if (trustProxy) {
     const header = req.headers['x-forwarded-for']
@@ -189,7 +228,8 @@ export function createWebHost(options: WebHostOptions): WebHost {
 
       const controller = new AbortController()
       res.on('close', () => { if (!res.writableEnded) controller.abort() })
-      const request = toRequest(req, controller.signal)
+      const base = publicBase(req, trustProxy, `http://${hostForUrl}:${actualPort}`)
+      const request = toRequest(req, controller.signal, base)
 
       if (apiPath === '/auth/login') {
         if (method !== 'POST') {
@@ -216,7 +256,11 @@ export function createWebHost(options: WebHostOptions): WebHost {
         return
       }
 
-      const token = bearerToken(request.headers.get('authorization'))
+      const bearer = bearerToken(request.headers.get('authorization'))
+      // Media tags and download links cannot carry an Authorization header, so the session cookie is accepted for the
+      // two read-only file routes — never for another route and never for a write.
+      const cookie = !bearer && (method === 'GET' || method === 'HEAD') && MEDIA_PATH.test(apiPath) ? sessionCookie(req.headers.cookie) : null
+      const token = bearer ?? cookie
       if (!token || !auth.verify(token)) {
         status = 401
         await sendJson(res, method, 401, { message: 'Sign in to continue.' }, { 'www-authenticate': 'Bearer' })

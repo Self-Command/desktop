@@ -1,8 +1,9 @@
 // Port of BlockPayloadNormaliser.php for the enabled block types (engine-port.md §4 table). Aliases are folded
 // into the canonical keys of core PAYLOAD_SCHEMAS; a payload that cannot be repaired returns null (the block is
 // dropped, never the lesson). Optional keys are OMITTED rather than null, because the core schemas are
-// `.optional()`. HACKATHON: code exercises are JavaScript `function`/`debug` only (the page and the Coder's
-// node:vm run JavaScript; Python/SQL/HTML exercises are P2), and playground keys are lower-cased.
+// `.optional()`. The page's WebAssembly sandbox runs javascript (bundled QuickJS), python (Pyodide), sql (sql.js)
+// and html (no runtime: the markup is parsed, never executed), so code blocks are normalised per language and
+// mode; a mode that does not fit its language is dropped with a reason. Playground keys are lower-cased.
 import type { EnabledBlockType } from '@bilimind/core';
 import { cap, compact, isObj, letter, number, stringList, text, textOf, words } from './util.ts';
 import type { Raw } from './util.ts';
@@ -52,6 +53,19 @@ const LANGUAGE_ALIASES: Record<string, string> = {
 };
 const RUNNABLE = ['javascript', 'python', 'sql', 'html'];
 
+/** The modes the page's sandbox actually runs for each language (useCodeExercise inferMode mirrors this). */
+const CODE_MODES: Record<string, readonly string[]> = {
+  javascript: ['function', 'script', 'debug'],
+  python: ['function', 'script', 'debug'],
+  sql: ['query'],
+  html: ['build'],
+};
+const ALL_CODE_MODES = ['function', 'script', 'debug', 'query', 'build'];
+const MODE_LANGUAGE: Record<string, string> = {
+  function: 'python or javascript', script: 'python or javascript', debug: 'python or javascript',
+  query: 'sql', build: 'html',
+};
+
 export function codeLanguageOf(payload: Raw): string | null {
   const lower = (text(payload, 'language') ?? 'javascript').toLowerCase();
   // "Python 3", "JavaScript (ES6)": the whole token stripped, then its first word, then the aliases
@@ -72,29 +86,149 @@ function uniqueNames<T extends { name: string }>(tests: T[]): T[] {
   });
 }
 
-/** codeTests(): function/debug tests {name, call, expect}; `expect` must be present (null is a value). */
-function codeTests(v: unknown): { name: string; call: string; expect: unknown }[] {
+const MAX_CODE_TESTS = 12;   // useCodeExercise MAX_CHECKS: a test beyond this would be declared but never run
+const MAX_SCRIPT_TESTS = 8;  // useCodeExercise MAX_SCRIPT_CASES
+
+const testName = (row: Raw, i: number): string => cap(text(row, 'name') ?? `test ${i + 1}`, 190, '');
+
+/** function/debug: {name, call, expect}; `expect` must be present (null is a value). */
+function callTests(v: unknown): { name: string; call: string; expect: unknown }[] {
   if (!Array.isArray(v)) return [];
   const out: { name: string; call: string; expect: unknown }[] = [];
   v.forEach((row, i) => {
-    if (!isObj(row) || out.length >= 12) return;
+    if (!isObj(row) || out.length >= MAX_CODE_TESTS) return;
     const call = text(row, 'call');
     if (call === null || !('expect' in row) || row.expect === undefined) return;
-    out.push({ name: cap(text(row, 'name') ?? `test ${i + 1}`, 190, ''), call, expect: row.expect });
+    out.push({ name: testName(row, i), call, expect: row.expect });
   });
   return uniqueNames(out);
+}
+
+/** script: one run per test; the program prints, and `expect` is its trimmed stdout. `stdin` is fed to it (python). */
+function scriptTests(v: unknown): { name: string; expect: string | number | boolean; stdin?: string }[] {
+  if (!Array.isArray(v)) return [];
+  const out: { name: string; expect: string | number | boolean; stdin?: string }[] = [];
+  v.forEach((row, i) => {
+    if (!isObj(row) || out.length >= MAX_SCRIPT_TESTS) return;
+    const expect = row.expect;
+    if (typeof expect !== 'string' && typeof expect !== 'number' && typeof expect !== 'boolean') return;
+    const stdin = typeof row.stdin === 'string' ? row.stdin : undefined;
+    out.push({ name: testName(row, i), expect, ...(stdin !== undefined ? { stdin } : {}) });
+  });
+  return uniqueNames(out);
+}
+
+/** query: the rows the final statement must return; `columns` and `ordered` only when they are the answer. */
+function queryTests(v: unknown): { name: string; expect_table: { columns?: string[]; rows: unknown[][]; ordered?: boolean } }[] {
+  if (!Array.isArray(v)) return [];
+  const out: { name: string; expect_table: { columns?: string[]; rows: unknown[][]; ordered?: boolean } }[] = [];
+  v.forEach((row, i) => {
+    if (!isObj(row) || out.length >= MAX_CODE_TESTS) return;
+    const table = row.expect_table;
+    if (!isObj(table) || !Array.isArray(table.rows)) return;
+    const rows = table.rows.filter((r): r is unknown[] => Array.isArray(r));
+    const columns = stringList(table.columns, 32);
+    out.push({
+      name: testName(row, i),
+      expect_table: { rows, ...(columns.length ? { columns } : {}), ...(table.ordered === true ? { ordered: true } : {}) },
+    });
+  });
+  return uniqueNames(out);
+}
+
+/** build: structural checks on the learner's markup — a selector, optionally narrowed by text or attribute. */
+function buildTests(v: unknown): { name: string; selector: string; min_count?: number; text_contains?: string; attribute?: { name: string; value?: string } }[] {
+  if (!Array.isArray(v)) return [];
+  const out: { name: string; selector: string; min_count?: number; text_contains?: string; attribute?: { name: string; value?: string } }[] = [];
+  v.forEach((row, i) => {
+    if (!isObj(row) || out.length >= MAX_CODE_TESTS) return;
+    const selector = text(row, 'selector');
+    if (selector === null) return;
+    const minCount = number(row.min_count);
+    const textContains = text(row, 'text_contains');
+    const attrName = isObj(row.attribute) ? text(row.attribute, 'name') : null;
+    const attrValue = isObj(row.attribute) ? text(row.attribute, 'value') : null;
+    out.push({
+      name: testName(row, i),
+      selector,
+      ...(minCount !== null && Number.isInteger(minCount) && minCount > 0 ? { min_count: minCount } : {}),
+      ...(textContains !== null ? { text_contains: textContains } : {}),
+      ...(attrName !== null ? { attribute: { name: attrName, ...(attrValue !== null ? { value: attrValue } : {}) } } : {}),
+    });
+  });
+  return uniqueNames(out);
+}
+
+/** Table-level clauses inside a CREATE TABLE body are not columns. */
+const TABLE_CONSTRAINT = /^(?:primary|foreign|unique|check|constraint)\b/i;
+const COLUMN_NAME = /^(?:["`\[]?)([A-Za-z_][\w$]*)/;
+
+/** Split a CREATE TABLE body on the commas that separate definitions (not those inside types, parens or quotes). */
+function splitColumns(body: string): string[] {
+  const parts: string[] = [];
+  let depth = 0, quote = '', cur = '';
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i]!;
+    if (quote) {
+      cur += ch;
+      if (ch === quote) { if (body[i + 1] === quote) cur += body[++i]; else quote = ''; }
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; cur += ch; continue; }
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; continue; }
+    cur += ch;
+  }
+  if (cur.trim()) parts.push(cur);
+  return parts;
+}
+
+/**
+ * The tables a SQL exercise's `setup_sql` creates, for the "Tables you can query" panel. Read from the fixture
+ * actually run so the schema on screen cannot drift from it; a form this does not understand is left out of the
+ * panel rather than guessed at (the query still runs against it).
+ */
+export function sqlTables(setup: string, max = 6): { name: string; columns: string[] }[] {
+  const tables: { name: string; columns: string[] }[] = [];
+  const head = /create\s+table\s+(?:if\s+not\s+exists\s+)?["`\[]?([A-Za-z_][\w$]*)["`\]]?\s*\(/gi;
+  let m: RegExpExecArray | null;
+  while ((m = head.exec(setup)) && tables.length < max) {
+    const start = head.lastIndex;
+    let depth = 1, quote = '', i = start;
+    for (; i < setup.length && depth > 0; i++) {
+      const ch = setup[i]!;
+      if (quote) { if (ch === quote) { if (setup[i + 1] === quote) i++; else quote = ''; } continue; }
+      if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue; }
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+    }
+    if (depth !== 0) break;
+    const columns: string[] = [];
+    for (const def of splitColumns(setup.slice(start, i - 1))) {
+      const t = def.trim();
+      if (!t || TABLE_CONSTRAINT.test(t)) continue;
+      const name = COLUMN_NAME.exec(t)?.[1];
+      if (name && !columns.includes(name)) columns.push(name);
+      if (columns.length >= 12) break;
+    }
+    head.lastIndex = i;
+    if (columns.length) tables.push({ name: m[1]!, columns });
+  }
+  return tables;
 }
 
 /**
  * G2 review: a "Done looks like ..." line the model writes in prose contradicted its own tests (insert 49 "returns 2
  * at index 0" while the test expects 4 probes at index 2). The line is rebuilt from the first test, so it cannot.
+ * Modes whose tests carry no `call` cannot back such a statement, so the line is removed rather than kept unverified.
  */
 const DONE_LINE = /^[ \t>*_-]*(?:\*\*|__)?\s*done looks like\b.*$/gim;
-export function doneFromTests(instructions: string, tests: { call: string; expect: unknown }[]): string {
+export function doneFromTests(instructions: string, tests: { call?: string; expect?: unknown }[]): string {
   if (!DONE_LINE.test(instructions)) return instructions;
   DONE_LINE.lastIndex = 0;
   const t = tests[0];
-  if (!t) return instructions.replace(DONE_LINE, '').replace(/\n{3,}/g, '\n\n').trim();
+  if (!t?.call) return instructions.replace(DONE_LINE, '').replace(/\n{3,}/g, '\n\n').trim();
   let shown: string;
   try { shown = JSON.stringify(t.expect) ?? String(t.expect); } catch { shown = String(t.expect); }
   return instructions.replace(DONE_LINE, `**Done looks like:** \`${t.call}\` returns \`${cap(shown, 160)}\`.`);
@@ -102,28 +236,42 @@ export function doneFromTests(instructions: string, tests: { call: string; expec
 
 function code(p: Raw): PayloadResult {
   const instructions0 = text(p, 'instructions_markdown');
-  const instructions = instructions0 === null ? null : doneFromTests(instructions0, codeTests(p.tests));
+  if (instructions0 === null) return { payload: null, why: 'a code block had no instructions' };
   const language = codeLanguageOf(p);
-  if (instructions === null) return { payload: null, why: 'a code block had no instructions' };
-  if (language === null) return { payload: null, why: `a code block in ${text(p, 'language') ?? 'an unknown language'} was dropped (the sandbox runs javascript only)` };
-  if (language !== 'javascript') return { payload: null, why: `a ${language} code block was dropped (HACKATHON: the page runs JavaScript only)` };
-  let mode = (text(p, 'mode') ?? 'function').toLowerCase();
-  if (mode !== 'function' && mode !== 'debug') {
-    if (mode === 'script' || mode === 'query' || mode === 'build') return { payload: null, why: `a javascript ${mode} exercise was dropped (only function mode runs in the page)` };
-    mode = 'function';
-  }
+  if (language === null) return { payload: null, why: `a code block in ${text(p, 'language') ?? 'an unknown language'} was dropped (the sandbox runs javascript, python, sql and html)` };
+
+  const rawTests = Array.isArray(p.tests) ? p.tests : [];
+  const declared = (text(p, 'mode') ?? '').toLowerCase();
+  const allowed = CODE_MODES[language]!;
+  let mode: string;
+  if (allowed.includes(declared)) mode = declared;
+  else if (ALL_CODE_MODES.includes(declared))
+    return { payload: null, why: `a ${language} ${declared} exercise was dropped (${declared} exercises run in ${MODE_LANGUAGE[declared]})` };
+  else if (declared === '')
+    mode = allowed.length === 1 ? allowed[0]! : rawTests.some(t => isObj(t) && typeof t.stdin === 'string') ? 'script' : 'function';
+  else mode = allowed[0]!;   // an unrecognised mode label falls back to the language's default, as before
+
+  const calls = callTests(rawTests);
+  const instructions = doneFromTests(instructions0, mode === 'function' || mode === 'debug' ? calls : []);
   const starter = text(p, 'starter_code') ?? '';
-  const symptom = textOf(p, 'symptom_markdown', 'symptom');
-  if (mode === 'debug' && (symptom === null || starter.trim() === '')) mode = 'function';
   const hints = stringList(p.hints, 3).map(h => cap(h, 200));
-  return {
-    payload: compact({
-      mode, language, starter_code: starter, instructions_markdown: instructions,
-      tests: codeTests(p.tests),
-      hints: hints.length ? hints : null,
-      symptom_markdown: mode === 'debug' ? symptom : null,
-    }),
-  };
+  const base = compact({ mode, language, starter_code: starter, instructions_markdown: instructions, hints: hints.length ? hints : null });
+
+  if (mode === 'script') return { payload: compact({ ...base, tests: scriptTests(rawTests) }) };
+  if (mode === 'query') {
+    const setup = text(p, 'setup_sql');
+    if (setup === null) return { payload: null, why: 'a sql query exercise had no setup_sql' };
+    const setupSql = cap(setup, 8000, '');
+    const tables = sqlTables(setupSql);
+    return { payload: compact({ ...base, tests: queryTests(rawTests), setup_sql: setupSql, tables: tables.length ? tables : null }) };
+  }
+  if (mode === 'build') {
+    const requirements = stringList(p.requirements, 6);
+    return { payload: compact({ ...base, tests: buildTests(rawTests), requirements: requirements.length ? requirements : null }) };
+  }
+  const symptom = textOf(p, 'symptom_markdown', 'symptom');
+  const runMode = mode === 'debug' && (symptom === null || starter.trim() === '') ? 'function' : mode;
+  return { payload: compact({ ...base, mode: runMode, tests: calls, symptom_markdown: runMode === 'debug' ? symptom : null }) };
 }
 
 /** G2 review: "Four items. Two of them ..." goes stale when an item is excluded: count sentences are dropped. */

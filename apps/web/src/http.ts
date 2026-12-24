@@ -9,9 +9,9 @@ const HOP_BY_HOP = new Set([
   'upgrade', 'expect', 'host', 'content-length',
 ])
 
-export function toRequest(req: IncomingMessage, signal: AbortSignal): Request {
+export function toRequest(req: IncomingMessage, signal: AbortSignal, base = 'http://localhost'): Request {
   const method = (req.method ?? 'GET').toUpperCase()
-  const url = new URL(req.url ?? '/', 'http://localhost')
+  const url = new URL(req.url ?? '/', base)
   const headers = new Headers()
   for (let i = 0; i + 1 < req.rawHeaders.length; i += 2) {
     const name = req.rawHeaders[i]!
