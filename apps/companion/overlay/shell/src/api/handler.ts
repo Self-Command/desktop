@@ -17,6 +17,7 @@ import { lessonApi } from './lessons/routes.ts'
 import { createWriter } from './lessons/writer.ts'
 import { NOTION_PICKER_UNAVAILABLE, importNotionZip, notionStatus } from './imports/notion.ts'
 import { listNotifications, markRead } from './notifications.ts'
+import { offlineExport, type OfflineExportOptions } from './offline.ts'
 import { empty, json, message, notFound, ok, UpstreamError } from './respond.ts'
 import { removeStarterKit, seedStarterKit } from './starter.ts'
 import { setCaps, spendView } from './spend.ts'
@@ -53,6 +54,8 @@ export interface ApiOptions {
   seedStarter?: boolean
   /** The folder dialog and the pipeline that runs in a process of its own. Absent, building from a folder says so. */
   folders?: FolderDeps
+  /** Offline course page export: where the built player template and its object images live. */
+  offline?: OfflineExportOptions
   /** Local acceptance log: key operations only, never keys, passwords or request bodies. */
   observe?: (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => void
   /** Tests only: stand in for the SSRF-guarded fetcher used by link previews and calendar imports. */
@@ -268,6 +271,8 @@ export function createApi(options: ApiOptions) {
     if (method === 'POST' && path === '/companion/links/unfurl') return unfurl(req)
     if (method === 'POST' && path === '/companion/ingest/ics') return calendar.ingest(req)
     if (method === 'POST' && path === '/companion/folders/pick') return ok(await folders.pick())
+    const offline = offlineExport(store, method, path, params, options.offline ?? {}, note)
+    if (offline) return offline
     const proved = await proof.early(req, method, path)
     if (proved) return proved
     const early = await lessons.early(req, method, path, origin)

@@ -258,6 +258,9 @@ importers:
       '@bilimind/companion':
         specifier: workspace:*
         version: link:../companion
+      '@bilimind/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@bilimind/engine':
         specifier: workspace:*
         version: link:../../packages/engine
