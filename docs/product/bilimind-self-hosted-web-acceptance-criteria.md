@@ -2,8 +2,8 @@
 
 - **Status:** Draft（与 PRD 同步评审）
 - **Owner:** @wire
-- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76，见下）
-- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76
+- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76；2026-12-25：M4-A D-6 HTML 上传口径，R5，DEV-96，见下）
+- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76 · M4-A D-6 口径裁定 DEV-96
 - **配套 PRD:** [`bilimind-self-hosted-web-prd.md`](./bilimind-self-hosted-web-prd.md)
 
 ## 使用方式
@@ -35,7 +35,7 @@ M3-A 验收（PR #30 `docs/qa/m3a-acceptance-report.md` §2、§3 D-3、§4 O-1 
 | R1 | D-3 | AC-BRD-01 | **补齐**（增量工具，P1） | 新增 `[data-tool=highlighter]`（半透明宽笔迹）与 `[data-tool=line]`（无箭头 connector）；官方既有 11 个 `[data-tool]` 不变；可撤销/擦除/持久化/导出。规格与 12 条验收判据见 `m3a-ac-rulings.md` §7 | 待 @palette 实现后复验 |
 | R2 | O-1 | AC-NOTE-06 | **收窄 AC 措辞** | 经官方入口真实调模型，结果可保存为独立对象、可编辑、可再次生成；不要求原地改写或编辑器内 Undo | 现有证据满足，可即时转通过 |
 | R3a | O-3 归档 | AC-NOTE-01 | **收窄 AC 措辞**（Operator 待确认） | 不要求独立「归档」状态；移动/归入课程/My notes/置顶/嵌套/删除+Undo 即满足 | 现有证据满足，可即时转通过（备注待确认） |
-| R3b | O-3 导入 | AC-NOTE-09 / AC-NOTE-11 | **收窄 AC 措辞**（Operator 待确认） | 导入 = 附件项上传 + 「From Notion」入口；不要求文档→可编辑页面转换；HTML/SVG 422 拒绝属合规 | D-1 / D-2 修复后复验 |
+| R3b | O-3 导入 | AC-NOTE-09 / AC-NOTE-11 | **收窄 AC 措辞**（Operator 待确认；HTML 句由 R5 修订） | 导入 = 附件项上传 + 「From Notion」入口；不要求文档→可编辑页面转换；SVG 与仅含脚本/无可读正文的内容 422 拒绝属合规；HTML 经 items 上传以纯文本提取保存（见 R5），内联附件节点 HTML 仍 422 | D-1 / D-2 修复后复验 |
 | R3c | O-3 课程页 | AC-CRS-03 | **确认口径** | 固定 home tab + 文档 tab；home 视图 Path / Grades / Notes / Materials / Practice；不要求独立水平标签条 | 现有证据满足，可即时转通过 |
 
 ## AC-DATA-03 并发口径裁定（M3-A · DEV-76 · 2026-12-24）
@@ -45,6 +45,45 @@ DEV-67（PR #38）修复 D-5 后，AC-DATA-03 仅余「同一行同一字段并�
 | 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
 |---|---|---|---|---|---|
 | R4 | D-5 残余 / §8.4 | AC-DATA-03 | **确认口径**（定义策略；Operator 待确认） | 文档正文/白板经 Yjs CRDT 合并（双方编辑都保留）；行字段按字段级合并（不同字段互不覆盖）；同一行同一字段并发按到达顺序后写胜——两设备在下次同步或刷新后显示同一最终值，被替代字段经重新操作恢复（期限保留变更记录；卡片只接受较新复习；删除拒绝旧副本重建）。不要求版本校验/409/冲突提示/行历史 UI。判据见 `m3a-ac-rulings.md` §9.7 | PR #38 修复并复验；按 R4 口径可转「通过」（备注 Operator 待确认） |
+
+## M4-A D-6 HTML 上传口径裁定（DEV-96 · R5 · 2026-12-25）
+
+M4-A 首轮验收（DEV-86，PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-6）发现冲突：DEV-33 §9 与 `AC-SRC-04` 把 HTML 列为必需资料类型，而官方 `exported/` 上传守卫 `sniff()`（`overlay/shell/src/api/files.ts:18-41`）按字节嗅探拒绝可携带脚本的 SVG/HTML，返回 422；M3-A R3b 已把 §5.9 HTML 清单的裁定留到 `AC-SRC-04`（「HTML 上传放开需安全评估另立 RFC，默认不放开」，`m3a-ac-rulings.md` §4.2）。裁定 R5：**HTML 以服务端纯文本提取方式接受，原始 HTML 字节永不落盘、永不通过应用源提供、永不渲染；SVG 维持 422。**
+
+裁定原则同 M3-A：① 以 `exported/` 官方能力为判定基准（PRD §7）；② DEV-33 原文明确要求且仓库缺失的能力按 §2 补齐为安全增量。R5 同时满足两条：补齐 DEV-33 §9 明确列出的 HTML 资料类型，并保持官方 `sniff()` 的安全不变量（同源不承载脚本型文件）。
+
+| 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
+|---|---|---|---|---|---|
+| R5 | D-6 | AC-SRC-04（并同步 AC-NOTE-09 / AC-NOTE-11 的 HTML 句） | **补齐**（安全增量：HTML → 纯文本资料；Operator 待确认） | 见 R5.1–R5.5 | 待 @valve 实现、@filter 复验 |
+
+### R5.1 用户结果
+
+- 上传 `.html` / `.htm`，或字节为 HTML 文档的文本文件（不论扩展名，如 `.txt` 内含 `<!doctype html>`），到 `POST /api/companion/items/upload`（资料、Notes 文件项、对话附件共用）→ **201**，生成普通文件项：`title` 保留原文件名（来源可追溯），`meta.mime = 'text/plain'`，落盘 `.txt`，内容为提取的可见正文（`meta` 可记 `source_mime` / `extracted` 便于追溯）。该资料与 `.txt` 资料同权：可在资料/笔记中下载，被课程提案（`POST /api/companion/courses/propose`）与对话读材料读取。
+- 失败路径：SVG、`<script>` 开头的内容、仅含脚本/无可读正文的页面、无法解码的字节 → **422** + 明确原因，不产生条目（托盘/列表显示原因，与现行为一致）。
+
+### R5.2 安全不变量与提取范围
+
+- 应用源**不存储、不提供、不渲染**原始 HTML 字节；不提供 HTML 同源预览 / 内嵌 iframe / 脚本执行；`/api/companion-files/:id` 对该资料只回 `text/plain` 提取正文。
+- 提取取 `<body>` 可见正文；`<title>` 有内容时作为首行。丢弃 `<script>`、`<style>`、`<noscript>`、`<template>`、`<svg>`、`<iframe>`、`<object>`、`<embed>` 及注释；去掉全部标签、解码常见实体、块级元素保留换行。输出不含任何 HTML 标签、脚本/样式内容或事件属性。不提取 CSS、图片、媒体。
+- 编码：UTF-8（含 BOM）与 `<meta charset>` 声明的编码（如 GBK）须正确解码；无法解码或提取结果为空 → 422 + 明确原因，不写入乱码、不产生空条目、不静默截断（超出可接受上限须明确报错）。
+- 上限：复用现有 50 MB 上传上限（`MAX_UPLOAD_BYTES`，`files.ts:7`）。
+- `/api/nodes/:id/attachments`（笔记内联附件节点）**不变**：HTML/SVG 维持 422（R3b 的内联附件口径；`apps/companion/test/lessons.test.ts:417` 的 SVG 守卫不变）。
+
+### R5.3 非目标
+
+- 不渲染 HTML、不执行脚本、不开放 SVG；不把 HTML 转为可编辑页面/富文本节点（R3b 的转换口径不变）；不提取 HTML 内嵌媒体；不新增 `.mhtml`/`.webarchive` 等格式。
+
+### R5.4 成功指标与守卫
+
+- **成功指标**：`AC-SRC-04` 类型矩阵（10 类官方类型，含 HTML 提取路径）上传/下载/可读通过，解析在消费点取证（见 R5.5）。
+- **守卫**（自动化断言）：① HTML 上传返回 201 且 `meta.mime = 'text/plain'`；② 落盘字节与响应正文不含原始 HTML 标签/`<script>`/`<style>`；③ SVG、仅脚本、无可读正文仍 422；④ 下载得到 `text/plain`。任一守卫不能满足时，**回退选项 2**（保持 422 + 在 AC 中把 HTML 收窄为不支持），不得以开放 HTML 存储/预览替代。
+
+### R5.5 AC-SRC-04 通过标准（@filter 复核）
+
+- **上传**：逐类上传 PDF / Word(.docx) / PowerPoint(.pptx) / Excel(.xlsx) / 纯文本(.txt) / Markdown(.md) / HTML(.html，经 R5 提取) / 图片 / 音频 / 视频 → 均 201 并产生条目；不支持格式（`.exe`、SVG、仅脚本/无可读正文 HTML 等）→ 422 + 明确拒绝原因，不产生条目。
+- **解析**：不要求上传响应返回解析结果；在材料消费点取证——文本类（txt/md/csv 与 R5 提取后的 HTML 正文）内容可被课程提案/对话读材料读取；PDF/Word/PowerPoint/Excel 经引擎 ingest / 读材料路径读取（`apps/web/test/m2a-acceptance.test.ts` 的 propose 读文本路径为证）；图片/音频/视频按官方能力仅作为媒体资料保存，由对应能力读取（纯文本模型须给出明确拒绝原因与替代建议，见 AC-CRT-03）。
+- **预览/下载**：图片/音频/视频/PDF 以原字节 inline 取回；文档与文本类以 `attachment` 下载且字节一致；HTML 提取件为 `text/plain` 下载且正文可读。
+- **往返**：刷新/重启后条目与文件仍在（DEV-33 §8）。
 
 ## 追踪矩阵（DEV-33 → AC）
 
@@ -195,9 +234,9 @@ DEV-67（PR #38）修复 D-5 后，AC-DATA-03 仅余「同一行同一字段并�
 | M3 | AC-NOTE-06 | P0 | 通过官方入口对笔记执行 AI 生成、补全、改写、局部操作（助手快捷动作 Summarise / Continue writing 等、选区 Ask、BubbleBar「Make a card」、缺口分析「Add callout」、对话动作卡）：真实调用自配模型；结果可保存为独立对象（新页面/卡片/批注/白板）、可编辑、可再次生成（Ask again / Compare again / 重新运行）；不要求在原笔记正文内原地应用或编辑器内 Undo（口径见 R2） | E2E | `notes/actions.ts`、`proof/notes-ai.ts`、`doc/gap.ts`、`components/page/BubbleBar.vue` |
 | M3 | AC-NOTE-07 | P0 | 对笔记执行"对照课程资料分析遗漏/理解程度"：输出带引用依据且引用可定位到真实资料；资料不足时明确说明，不编造引用 | E2E + 走查 | `doc/gap.ts`、`ai/grounding.ts`；DEV-33 §5.5、§6 |
 | M3 | AC-NOTE-08 | P0 | 从笔记生成思维导图、闪卡、测验和复习内容：生成结果真实创建到对应模块并可打开使用 | E2E | `notes/actions.ts`、`ai/make.ts`、`companion/fsrs.ts` |
-| M3 | AC-NOTE-09 | P0 | 导入官方支持的文档：上传 md/docx/图片等作为附件项保存且可在笔记中打开/下载；官方文档导入入口「From Notion」可达并产生可打开的导入结果（不落 404/空白页）；HTML/SVG 按安全策略 422 拒绝并给出明确原因属合规，不要求 Word/Markdown/HTML → 可编辑页面的转换（口径见 R3b）。导出 Word（.docx）/Markdown/纯文本与打印/输出 PDF：导出文件可打开，内容与当前页面一致 | E2E + 走查 | `companion/export/{docx,formats,use-export}.ts`、`companion/imports/*`；DEV-33 §5.5 |
+| M3 | AC-NOTE-09 | P0 | 导入官方支持的文档：上传 md/docx/图片等作为附件项保存且可在笔记中打开/下载；官方文档导入入口「From Notion」可达并产生可打开的导入结果（不落 404/空白页）；SVG 与仅含脚本/无可读正文的内容按安全策略 422 拒绝并给出明确原因属合规，HTML 经 items 上传以纯文本提取后作为附件项保存、不提供 HTML 渲染（口径见 R3b / R5），不要求 Word/Markdown/HTML → 可编辑页面的转换。导出 Word（.docx）/Markdown/纯文本与打印/输出 PDF：导出文件可打开，内容与当前页面一致 | E2E + 走查 | `companion/export/{docx,formats,use-export}.ts`、`companion/imports/*`；DEV-33 §5.5 |
 | M3 | AC-NOTE-10 | P1 | 在手机浏览器执行文档导出/打印：按官方能力可用，或给出明确限制说明；不出现点击无反应 | 走查 | DEV-33 §3、§4 |
-| M3 | AC-NOTE-11 | P0 | 在笔记中粘贴/拖拽图片、文件、链接：按官方行为处理——图片/文件作为附件项上传并插入对应 image/file 节点（呈现与下载见 AC-NOTE-02/09），链接经 BubbleBar/斜杠菜单施加；HTML/SVG 按安全策略拒绝并给原因，不转为可编辑页面内容（口径见 R3b）；长文档（≥数万字/多节点）编辑、滚动与重开不丢内容、不卡死 | E2E | `doc/editor/*`、`components/editor/*` |
+| M3 | AC-NOTE-11 | P0 | 在笔记中粘贴/拖拽图片、文件、链接：按官方行为处理——图片/文件作为附件项上传并插入对应 image/file 节点（呈现与下载见 AC-NOTE-02/09），链接经 BubbleBar/斜杠菜单施加；内联附件节点（`/api/nodes/:id/attachments`）的 HTML/SVG 按安全策略 422 拒绝并给原因，HTML 经 items 上传则提取为纯文本保存，均不转为可编辑页面内容（口径见 R3b / R5）；长文档（≥数万字/多节点）编辑、滚动与重开不丢内容、不卡死 | E2E | `doc/editor/*`、`components/editor/*` |
 
 ---
 
@@ -260,7 +299,7 @@ DEV-67（PR #38）修复 D-5 后，AC-DATA-03 仅余「同一行同一字段并�
 | M4 | AC-SRC-01 | P0 | 用快捷键或入口打开全局搜索，输入关键词：搜索课程、课时、内容块、笔记、文档、资料等官方覆盖内容；结果分组显示；idle/short/loading/slow/ready/empty/failed 状态与官方行为一致；最近搜索可复用；失败可重试 | E2E | `components/shell/SearchPalette.vue`、`composables/useSearch.ts`；`/features` |
 | M4 | AC-SRC-02 | P0 | 点击搜索结果：跳转到原始内容并定位到相关位置（课程/页面/内容块/幻灯片/录音时间点等）；目标内容可读 | E2E | `components/shell/SearchResultRow.vue`、`useSearch.ts` |
 | M4 | AC-SRC-03 | P0 | 切换搜索范围/过滤条件：结果随范围变化与官方一致；无结果时显示官方空状态 | E2E | `useSearch.ts`、`SearchPalette.vue` |
-| M4 | AC-SRC-04 | P0 | 逐一上传官方支持的资料类型（PDF、Word、PowerPoint、Excel、纯文本、Markdown、HTML、图片、音频、视频）：可上传、解析、预览/下载；不支持的格式给出明确拒绝原因 | E2E | `components/materials/*`、`components/companion/create/PhotoImport.vue`、`companion/imports/*` |
+| M4 | AC-SRC-04 | P0 | 逐一上传官方支持的资料类型（PDF、Word、PowerPoint、Excel、纯文本、Markdown、HTML、图片、音频、视频）：可上传、解析、预览/下载；HTML 经服务端纯文本提取后作为 `text/plain` 资料保存（不提供同源 HTML 预览/脚本执行，口径见 R5）；SVG、仅脚本/无可读正文的文件与不支持的格式给出明确拒绝原因且不产生条目。解析在消费点取证（课程提案/对话读材料/引擎 ingest），不要求上传响应返回解析结果 | E2E | `components/materials/*`、`components/companion/create/PhotoImport.vue`、`companion/imports/*` |
 | M4 | AC-SRC-05 | P0 | 导入网页链接与链接内容：保存标题、图片、正文/摘要并可在界面打开；无效链接与私有/本地地址按官方安全规则拒绝并提示 | E2E + 抓包 | `companion/imports/links.ts`、`components/companion/links/*`；README L45 |
 | M4 | AC-SRC-06 | P0 | 从文件夹/多份资料导入：一次导入多份资料并正确归入课程或笔记，来源可追溯 | E2E | `components/materials/DropBar.vue`、`companion/create/AttachmentChip.vue` |
 | M4 | AC-SRC-07 | P0 | 打开 Integrations 设置页：按官方分组与清单显示全部集成的入口、名称与说明（Moodle、Google Classroom、Timetable link、Google Calendar/Drive/Docs、Notion、Obsidian、Dropbox、YouTube、Khan Academy、Coursera、Quizlet、ChatGPT/Claude、OpenRouter/自有 key、Telegram、WhatsApp、Gmail 等，以 `integrations.json` 为准）；无缺失条目 | 代码对照 + 走查 | `exported/i18n/locales/en/integrations.json`、`components/companion/settings/*` |
