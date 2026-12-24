@@ -719,13 +719,15 @@ describe('AC-PLN-01 defect guard: removing the starter samples must not freeze t
 
 /* ---------- DEV-64: course icons written by the app must survive the subjects row rule ---------- */
 
-describe('DEV-64 defect guard: course icons written by the app persist on the web host', () => {
-  it.fails('DEFECT DEV-64 guard (LookDialog): a picked course icon is saved, survives a reload, and can be cleared', async () => {
+describe('AC-CRS-04 course icons written by the app persist on the web host', () => {
+  it('a picked course icon is saved, survives a reload, and can be cleared', async () => {
     const { h, token } = await start()
     const { subjectId } = await seedCourse(h, token, ['Passato prossimo'])
     // What LookDialog.vue saves: the stored row plus the picked glyph, sent as a whole-row PATCH.
     const course = (await api(h, token, 'GET', `/api/companion/subjects/${subjectId}`)).json.data
     expect(course.created_at).toBeTruthy()
+    // A new course has no icon of its own: the cover falls back to the title's glyph or initials.
+    expect(course.icon ?? null).toBeNull()
     const picked = await api(h, token, 'PATCH', `/api/companion/subjects/${subjectId}`, { ...course, icon: 'brain' })
     expect(picked.status).toBe(200)
     expect(picked.json.data.icon).toBe('brain')
@@ -735,17 +737,28 @@ describe('DEV-64 defect guard: course icons written by the app persist on the we
     const boot = (await api(h, token, 'GET', '/api/companion/bootstrap')).json.data
     expect(boot.subjects.find((s: any) => s.id === subjectId).icon).toBe('brain')
 
-    // A typed emoji is kept the same way, and clearing the pick stores null.
+    // A typed emoji is kept the same way, and an uploaded picture's name the server wrote survives the round trip.
     const row = (await api(h, token, 'GET', `/api/companion/subjects/${subjectId}`)).json.data
     const emoji = await api(h, token, 'PATCH', `/api/companion/subjects/${subjectId}`, { ...row, icon: '🐝' })
     expect(emoji.status).toBe(200)
     expect(emoji.json.data.icon).toBe('🐝')
+    const image = `img:${'a'.repeat(28)}`
+    const uploaded = await api(h, token, 'PATCH', `/api/companion/subjects/${subjectId}`, { ...row, icon: image })
+    expect(uploaded.status).toBe(200)
+    expect(uploaded.json.data.icon).toBe(image)
+
+    // An icon that is not a string, or is longer than any picker or upload name, is refused.
+    for (const bad of [123, 'x'.repeat(65)]) {
+      expect((await api(h, token, 'PATCH', `/api/companion/subjects/${subjectId}`, { icon: bad })).status).toBe(422)
+    }
+    expect((await api(h, token, 'GET', `/api/companion/subjects/${subjectId}`)).json.data.icon).toBe(image)
+
     const cleared = await api(h, token, 'PATCH', `/api/companion/subjects/${subjectId}`, { ...row, icon: null })
     expect(cleared.status).toBe(200)
     expect(cleared.json.data.icon).toBeNull()
   })
 
-  it.fails('DEFECT DEV-64 guard (create.ts): a course made from scratch with a picked icon keeps it', async () => {
+  it('a course made from scratch with a picked icon keeps it', async () => {
     const { h, token } = await start()
     const id = uuid()
     // Exactly what createLocally() posts to /companion/subjects for a scratch course with icon 'bulb'.
