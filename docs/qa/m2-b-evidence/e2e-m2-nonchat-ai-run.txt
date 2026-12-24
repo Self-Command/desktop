@@ -1,8 +1,8 @@
-PASS signed in on the web host  token 64
+﻿PASS signed in on the web host  token 64
 PASS fake provider credential stored
 PASS starter samples removed for a deterministic Today  status=204
 PASS seeded course, topic and board
-PASS AC-AI-01 R-1 Today Ask box: sends to the model and opens the answer in a chat  thread=1c6a441d messages=2
+PASS AC-AI-01 R-1 Today Ask box: sends to the model and opens the answer in a chat  thread=3b83933c messages=2
 PASS AC-AI-01 R-1 Today hero "Plan my week": calls the model from the assistant drawer and shows its answer  kind=ask
 PASS AC-AI-01 R-1 Today plan row "Ask for help": calls the model and shows its answer in the assistant  kind=ask
 PASS AC-AI-01 R-1 palette "Ask Bili": calls the model and opens the answer in a chat  kind=ask
@@ -13,7 +13,8 @@ PASS AC-AI-01 R-1 Notes "What did I miss?": calls the model (gaps endpoint) and 
 PASS AC-AI-01 R-1 Notes gap result can be added to the page  My notes from the joins lecture. Foreign keys and joins. A foreign key points at
 PASS AC-AI-01 R-1 Notes dock Ask Bili: calls the model with the page on screen and shows its answer  kind=ask
 PASS AC-AI-01 R-1 Check: opening /app/check asks the model to write the sitting  kind=check_write
-INFO check question renders raw i18n keys: check.hint.* / check.sure.*
+PASS AC-AI-01 R-1 Check: question hint and confidence labels are translated, not raw i18n keys  hint="In your own words" sure=["Sure","Think so","Guessing"] raw=none
+PASS AC-AI-01 R-1 Check: question hint and confidence labels are translated, not raw i18n keys  hint="Work it out" sure=["Sure","Think so","Guessing"] raw=none
 PASS AC-AI-01 R-1 Check: each answer is marked by the model and the marked paper shows the score  graded=2 rows=2 right=2
 PASS AC-AI-01 R-1 Settings → AI key shows the stored provider key (masked)  Settings · BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar C
 PASS AC-AI-01 R-1 Settings → Spending shows the local spending view  Settings · BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar C

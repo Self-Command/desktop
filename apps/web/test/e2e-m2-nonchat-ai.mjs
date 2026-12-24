@@ -44,7 +44,7 @@ function check(name, ok, extra = '') {
 function shot(page, name) {
   if (!screenshots) return Promise.resolve()
   try { mkdirSync(evidenceDir, { recursive: true }) } catch { /* evidence is best effort */ }
-  return page.screenshot({ path: join(evidenceDir, `${name}.png`) }).catch(() => undefined)
+  return page.screenshot({ path: join(evidenceDir, `${name}.png`), animations: 'disabled' }).catch(() => undefined)
 }
 
 const requireFromCompanion = createRequire(join(webDir, '..', 'companion', 'package.json'))
