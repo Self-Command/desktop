@@ -418,6 +418,11 @@ function makeTopic(store: Store, subject: Row, parentId: string | null, title: s
   return createRow(store, 'topics', { subject_id: subject.id, parent_id: parentId, title: title.slice(0, 300), summary, source: self ? 'generated' : 'extracted', position, weight: null, node_id: null })
 }
 
+/** The goal row's finish_kind: the column is nullable, so a course with no finish line gets null. */
+function goalFinishKind(kind: unknown): string | null {
+  return kind === 'none' ? null : ['exam', 'project', 'date'].includes(kind as string) ? (kind as string) : 'date'
+}
+
 function selfGoal(store: Store, p: Raw, units: Raw[], zone: string, today: string): Row {
   const finish = p.finish ?? {}
   const given = realDay(finish.date)
@@ -434,7 +439,7 @@ function selfGoal(store: Store, p: Raw, units: Raw[], zone: string, today: strin
     kind: 'self',
     starts_on: today,
     ends_on: ends,
-    finish_kind: ['exam', 'project', 'date', 'none'].includes(finish.kind) ? finish.kind : 'date',
+    finish_kind: goalFinishKind(finish.kind),
     finish_label: clean(finish.label, 200),
     sessions_per_week: sessions,
     minutes_per_session: DEFAULT_SESSION_MINUTES,
@@ -457,7 +462,7 @@ function termGoal(store: Store, p: Raw, zone: string, today: string): Row {
     kind: 'term',
     starts_on: today,
     ends_on: ends && ends > today ? ends : null,
-    finish_kind: ['exam', 'project', 'date', 'none'].includes(finish.kind) ? finish.kind : 'date',
+    finish_kind: goalFinishKind(finish.kind),
     finish_label: clean(finish.label, 200),
     timezone: zone,
     status: 'active',
