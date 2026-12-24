@@ -46,6 +46,77 @@ DEV-67（PR #38）修复 D-5 后，AC-DATA-03 仅余「同一行同一字段并�
 |---|---|---|---|---|---|
 | R4 | D-5 残余 / §8.4 | AC-DATA-03 | **确认口径**（定义策略；Operator 待确认） | 文档正文/白板经 Yjs CRDT 合并（双方编辑都保留）；行字段按字段级合并（不同字段互不覆盖）；同一行同一字段并发按到达顺序后写胜——两设备在下次同步或刷新后显示同一最终值，被替代字段经重新操作恢复（期限保留变更记录；卡片只接受较新复习；删除拒绝旧副本重建）。不要求版本校验/409/冲突提示/行历史 UI。判据见 `m3a-ac-rulings.md` §9.7 | PR #38 修复并复验；按 R4 口径可转「通过」（备注 Operator 待确认） |
 
+## 验收口径裁定（M4-A · DEV-97 · 2026-12-25）
+
+M4-A 首轮验收（PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-1、§4 O-1）暴露 `/app` 全局搜索的入口与验收对象冲突：`exported/` 里官方 `ShellSearchPalette`（`components/shell/SearchPalette.vue`）+ `useSearch.ts` + `GET /api/search` 已完整实现全站搜索，但 `app.vue` 未挂载它（上游桌面裁剪 `71321df`「Cut … search … from the app」把 search 列为托管版独有，并把 `useSearchHotkey()` / `<ShellSearchPalette />` 从 `app.vue` 移除），`/app` 下 Ctrl+K 由 `layouts/companion.vue:149-152` 打开本地 `CompanionPalette`（`companion/palette.ts`，只按标题/名称匹配，不搜内容块/正文，无网络态与范围过滤）。
+
+裁定 R5：**以官方 `ShellSearchPalette` + `useSearch.ts` + `GET /api/search` 为 `/app` 官方全局搜索**（不扩展 `CompanionPalette` 替代）。依据：DEV-33 §5.9/§7 明确要求搜索课程、课时、内容块、笔记、文档、资料并跳转定位；官方托管 Web 版具备搜索（上游 README「Not here」列 search across everything 为托管独有）；AC-DEL-01/AC-DEL-09 要求沿用 `exported/` 官方实现、不得以自行替代品顶替；DEV-88 设计基线 §8 已按官方 SearchPalette 约束 `/api/search`。
+
+| 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
+|---|---|---|---|---|---|
+| R5 | D-1 / O-1 | AC-SRC-01 / AC-SRC-02 / AC-SRC-03 / AC-HOST-02 | **确认口径**（恢复官方全站搜索为 `/app` 官方入口） | 见下 R5.1–R5.5 | 待 @palette（DEV-99）实现后复验 |
+
+### R5.1 官方入口与快捷键
+
+- **搜索面板**：`exported/app/components/shell/SearchPalette.vue` + `exported/app/composables/useSearch.ts`，数据源 `GET /api/search`（DEV-89 契约，PR #67 `74de8e9`）。M4 不改 `SearchPalette.vue`；在 `overlay/` 挂载并接线（`overlay/app/app.vue` 渲染 `<ShellSearchPalette />` 并启用热键，等价于上游裁剪前的 `app.vue`）。
+- **入口（全部打开全局搜索并聚焦输入框）**：`⌘K` / `Ctrl+K`（`/app` 任意路由，含课程工作区）；侧栏 `Search` 行（`SidebarBody.vue:126-129`，键位标注 `Ctrl K`）；手机顶栏搜索按钮（`layouts/companion.vue:288-299`）；`ShellPageHead` 应用内搜索按钮（`PageHead.vue:113-118` 的 `inApp` 分支）。
+- **Ctrl+K 行为**：关闭时打开全局搜索并聚焦输入框；打开时关闭（与 `useSearchHotkey` 的 toggle 一致）；不再打开 `CompanionPalette`。`useSearchHotkey` 在 `/app` 不再整体退让（但 `/` 仍留给 `layouts/companion.vue` 的 CompanionPalette 绑定，不重复注册）；`layouts/companion.vue` 的 `Ctrl+K` 分支移除或改为调用全局搜索，避免双面板同时打开。
+- **`CompanionPalette` 保留**（`companion/palette.ts`、`components/companion/palette/Palette.vue`）：不删除其官方能力（Ask Bili、建议、新建页/板/文件/链接、最近会话、命令、`⌥Space` 与 `⌘J` 不变）。角色收窄为「快捷启动/命令面板」；入口保留其官方 `/` 绑定（`layouts/companion.vue:162-166`，未在输入时；全局搜索打开时不得触发）。`CompanionPalette` 不再承担全局搜索。
+- **基线说明**：`exported/app/layouts/companion.vue` 的 `Ctrl+K` → `CompanionPalette` 是桌面裁剪后的现状，不是本项验收基准；自托管 Web 还原官方托管 Web UI（PRD §7 ①）与 DEV-33 §5.9/§7。
+
+### R5.2 状态口径（AC-SRC-01）
+
+按 `useSearch.ts:59,162-174` 与 `SearchPalette.vue:370-482` 原样判定，七态 + `stale` + `degraded`，不新增 UI 态：
+
+| 状态 | 前端判定 | 面板呈现（官方 key） | 对 `/api/search` 的要求 |
+|---|---|---|---|
+| `idle` | 查询为空 | 最近搜索（最多 6 条，会话内）或 `shell.spHint` | 不请求 |
+| `short` | 无 ≥2 字符 token 且无引号短语；**或**服务端返回 `groups: []` | `shell.spShort` | 无可用 token 返回 `groups: []`（不是空组） |
+| `loading` | 请求在途（防抖 200ms） | 上次结果保留并 dim（`stale`）；无结果时 skeleton + 顶部脉冲线 | 正常返回 |
+| `slow` | 在途 ≥900ms | skeleton + `shell.spSlow` | 正常返回 |
+| `ready` | 有命中 | 分组（`group.label`，英文可接受）+ `SearchResultRow`；`has_more` → `shell.spMore`；`sr-only` 播报 `shell.spResults` | `groups[].results.length > 0` |
+| `empty` | 已应答且所有组无命中 | `shell.spNothing` + 查询词 + `spLimited`（有范围，含 `Search everywhere` 按钮）/`spUnwritten` | **不得**用 `groups: []` 表示无结果：返回分组（含空 `results`） |
+| `failed` | 请求抛错（非 abort） | `alert` + `failure`/`shell.spCouldNot` + `common.retry` 重试 | 非 2xx；401 由 `useApi` 跳登录 |
+| `degraded` | `degraded === true` | 底部 `shell.spRebuild` | 仅 FTS 降级扫描时 `true`（`retrieval: 'like'` 本身不提示） |
+
+- 渲染安全：`snippet` 为纯文本，`HL_OPEN`/`HL_CLOSE` 私用码位经 `splitHighlights()` 渲染 `<mark>`（`SearchResultRow.vue:26,99-109`），不得 `v-html`。
+- 键盘：↑/↓ 选择、Enter 打开、Ctrl/⌘+Enter 新标签打开、Esc 关闭、Tab 关闭、空查询且范围内 Backspace 放宽 —— 官方行为。
+- 最近搜索：会话内最多 6 条、可复用、点击重跑；跨刷新持久化不要求（v2 候选）。
+- 检索语料（DEV-89 契约 / PR #67）：课程（标题/代码/讲师）、主题/课时（标题/摘要）、内容块正文、资料/笔记（标题 + `preview`）。页面正文（ProseMirror 文档）全文检索不在 M4 范围（v2 候选）。
+
+### R5.3 范围与过滤口径（AC-SRC-03）
+
+- 官方 UI 的范围控件只有课程 chip（`within`）：在 `/app/courses/:id` 打开搜索默认收窄到当前课程并显示 `In <course>` chip（×、空查询 Backspace、空态 `Search everywhere` 放宽；放宽后 `Only <course>` 恢复）；请求带 `course_id`，响应 `scope` 回显；范围变化即重查。
+- 接线要求：导出的 `resolveRouteScope()` 只识别旧路由名 `user-course`（`useSearch.ts:342-358`），当前无 `setScope` 调用点；`overlay/app/pages/app/courses/[id].vue` 需在课程就绪时 `setScope({ id, title })`（或以 overlay 等价方式解析 companion 课程路由），离开课程清 `setScope(null)`。
+- 结果为空时显示官方空态（范围内为 `shell.spNothing` + `shell.spLimited` + `Search everywhere`）。
+- 类型/组过滤（`in=courses|lessons|content|materials`）：后端已具备，官方 UI 无控件；M4 不要求，v2 候选。
+
+### R5.4 跳转与定位口径（AC-SRC-02）
+
+- 跳转目标以 `/api/search` 返回的 `hit.url` 为准（`url` 为 null 才回退本地 `hitUrl()`）。原因（verified）：导出 `useSearch.ts:439-452` 的 `hitUrl()` 把 material 指向 `/materials?material=<id>`，被 `middleware/companion-home.global.ts:24` 重定向到 `/app/notes` 并丢掉目标；node/block 指向 `?node=<key>`（`utils/courseUrl.ts:31-39`），而 companion 课程页只识别 `?open=`（`overlay/app/pages/app/courses/[id].vue:539-550,615-641`）。在 `overlay/app/composables/useSearch.ts`（或等价接线）优先 `hit.url`，`SearchPalette.vue` 保持不改。
+- 逐类定位判据：
+  - **course** → `/app/courses/<subjectId>`：课程页打开、标题可见。
+  - **node（课时）** → `/app/courses/<subjectId>?open=lesson:<nodeId>`：课时标签打开且内容可读；未桥接主题 → `?open=topic:<topicId>` 打开该主题/简介。
+  - **block** → `/app/courses/<subjectId>?open=lesson:<nodeId>#block-<blockId>`：课时打开并滚动到该块，块可见高亮（官方 `anchorBlock`：滚动 + 闪烁，`useBlockAnchor.ts:82-109`；锚点 `BlockRenderer.vue:178` `id="block-{id}"`）；冷打开/刷新该 URL 与同路由重复选择均需定位。
+  - **material** → 课程内 page/board：`/app/courses/<subjectId>?open=note|board:<itemId>`；其余（file/link/recording/photo 及未归课程的 page/board）：`/app/notes/<itemId>`。
+- 不要求录音时间点/幻灯片页码定位：官方 `SearchHit`（`types/api.ts:1808-1827`）无该字段、`useSearch.ts` 无该逻辑；AC-SRC-02 括号内「幻灯片/录音时间点等」列 v2 候选，M4 判定以上述四类为限。
+
+### R5.5 AC-SRC-01..03 / AC-HOST-02 验收对象与判定标准
+
+| AC | 验收对象 | 通过标准 |
+|---|---|---|
+| AC-SRC-01 | 官方 `ShellSearchPalette` + `useSearch.ts` + `GET /api/search` | R5.1 入口清单均打开面板并聚焦；关键词命中课程/课时/内容块/资料笔记（含只出现在 `preview` 的词）；分组 + 高亮渲染；R5.2 七态 + stale + degraded 均按口径；最近搜索可复用；failed 可重试；键盘行为符合官方 |
+| AC-SRC-02 | 同上 + `hit.url` + 课程页 `?open=` / `#block-` | 四类命中按 R5.4 逐类定位通过；material 不得落到 `/materials` 重定向丢目标；block 冷/热打开均定位并高亮 |
+| AC-SRC-03 | 同上 + 课程页 `setScope` | 课程页打开默认收窄并显示 `In <course>`；×/Backspace/`Search everywhere` 放宽；`Only <course>` 恢复；结果随范围变化；范围内无结果显示官方空态与放宽按钮 |
+| AC-HOST-02 | 同 AC-SRC-01..03 | 同一构建上 AC-SRC-01、02、03 全部通过；面板在 `/app` 任意路由（Today/课程/笔记/任务/日历/设置）均可由入口与快捷键打开；桌面 1440×900 与手机 390×844 主路径（打开→搜索→选择→定位）各复现一次 |
+
+### R5.6 代价、非目标与留档
+
+- **需 ADR（由 @index 编号留档）**：① 以官方 `ShellSearchPalette` 为 `/app` 全局搜索、不以扩展 `CompanionPalette` 替代；② `⌘/Ctrl+K` 归全局搜索、`CompanionPalette` 保留 `/` 快捷启动入口；③ AC-SRC-02 定位粒度不含录音时间点/幻灯片页码（v2）。
+- **对既有守卫的影响**：`apps/web/test/e2e-m2-nonchat-ai.mjs:476-493` 以 `Control+K` 打开 `CompanionPalette` 的 Ask Bili 行；按本裁定改由 `/` 打开（或由 @filter 复验时更新该守卫）。PR #66 `m4a-acceptance.test.ts` 的 AC-SRC-03 `it.fails` 断言 `empty.json.groups` 为 `[]`，与 DEV-89 契约（无命中 = 空组、不可检索 = `[]`）不符，转正时按 R5.2 更新。
+- **非目标（v2 候选）**：页面正文全文检索；跨刷新最近搜索；组/类型过滤控件；录音时间点/幻灯片页码定位；服务端本地化分组名。
+- **可逆性**：入口与热键归属为双向门，按本裁定实现后如需改判（例如回到 `CompanionPalette` 为 ⌘K），改动面为 `overlay/app/app.vue`、`overlay/app/composables/useSearch.ts`、`overlay/app/layouts/companion.vue` 与课程页 `setScope` 接线。
+
 ## 追踪矩阵（DEV-33 → AC）
 
 | DEV-33 章节 | 覆盖 AC 系列 |
