@@ -1,0 +1,63 @@
+XFAIL AC-SET-08 all seven official settings tabs exist  present=AI key|Spending|Preferences|Local logs missing=Usage|Integrations|Account|Plan & billing|API keys|Team
+PASS settings offers at least Preferences and the self-hosted key/log tabs  AI key|Spending|Preferences|Local logs
+XFAIL AC-SET-12 settings → Usage is a real self-hosted usage page  Settings AI key Spending Preferences Local logs This computer has no system keyc
+XFAIL AC-SET-12 /companion/usage reports real ledger usage (not the zero placeholder)  {"session":{"percent":0,"resets_at":null},"week":{"percent":0,"resets_at":null},"credits":0,"credits_expire_at":null,"on":[],"own_key":true,"plan":"local","packs":[]}
+XFAIL AC-EXP-04 settings offers "Back up everything / Download everything"  Settings AI key Spending Preferences Local logs This compute
+XFAIL AC-EXP-07 / AC-SET-06 settings offers export-all and delete-all data with confirmation
+XFAIL AC-SET-05 settings → Integrations manages connected apps and calendar subscriptions
+XFAIL AC-SET-11 settings → API keys can configure a custom OpenAI-compatible provider (base URL, fast/smart models)  Settings AI key Spending Preferences Local logs This computer has no system keyc
+PASS AC-SET-11 provider choices are the presets only (DeepSeek / OpenRouter), no bilimind or custom provider  openrouter:OpenRouter,deepseek:DeepSeek
+PASS page menu offers the official exports  Rename | Unpin | Move to… | Copy link | Add a link | Download as Word | Download as Markdown | Download as plain text | Print or save as PDF | Delete
+PASS AC-EXP-01/02 page Markdown downloads and matches the page  Welcome to BiliMind.md
+PASS AC-EXP-01/02 page Word (.docx) downloads and contains the page content  Welcome to BiliMind.docx
+PASS AC-EXP-01/02 page plain text downloads and matches the page  Welcome to BiliMind.txt
+PASS AC-EXP-01 page PDF path opens the browser print dialog (web build makes no PDF file itself)
+PASS board menu offers PNG and PDF  Rename | Pin to the top | Move to… | Copy link | Download as PNG | Download as PDF | Delete
+PASS AC-EXP-01/02 board PNG downloads as a real image  How learning sticks.png 140104B
+PASS AC-EXP-01/02 board PDF downloads as a real PDF  How learning sticks.pdf 106850B
+PASS course menu offers "Download this course"  Quiz me on this unit | Practice | Revision whiteboard | A page from a template | Icon and colour… | Download this course | Archive
+PASS AC-EXP-01/04 course zip carries pages (docx+md), spreadsheet, flashcards CSV and Anki text  Learning how to learn/Pages/M4 Lecture notes.docx | Learning how to learn/Pages/M4 Lecture notes.md | Learning how to learn/Deadlines, tasks and grades.xlsx | Learning how to learn/Cards for flashcard apps.txt | Learning
+PASS AC-EXP-02 course zip page Markdown matches the page data
+PASS AC-EXP-02 course zip Cards.csv holds the card front and back
+PASS AC-EXP-01 course zip flashcard text is Anki import format
+PASS AC-EXP-02 course zip spreadsheet holds the deadline title  Learning how to learn.zip Learning how to learn/Deadlines, tasks and grades.xlsx
+PASS AC-EXP-01/02 deadline CSV downloads with the deadline row  Learning how to learn – deadlines.csv
+PASS AC-EXP-01/02 deadline spreadsheet downloads with the deadline row  Learning how to learn – deadlines and grades.xlsx
+PASS Tasks board lists the seeded task and offers the official exports  1 thing to do today Tasks Your own to-dos and your courses’ deadlines. Drag a card when you start it
+PASS AC-EXP-01/02 task CSV downloads with the task row  Tasks.csv
+PASS AC-EXP-01/02 tasks spreadsheet downloads  Deadlines, tasks and grades.xlsx
+XFAIL AC-EXP-01 export formats include a calendar file (.ics)
+XFAIL AC-EXP-03 offline single-file course page export entry exists
+PASS AC-EXP-08 a long export shows a progress toast while it works
+PASS AC-EXP-08 a failed export shows a clear error instead of a half file
+PASS AC-EXP-08 the export can be retried and then succeeds
+PASS AC-SET-01 language switch applies at once and persists across reload  Settings AI key Spending Preferences Local logs IA discreta 
+PASS AC-SET-02 theme switch applies and persists across reload
+PASS AC-SET-01 time zone can be changed and persists across reload  Europe/Rome
+PASS AC-SET-01 date format can be changed and persists in the profile  mdy {"date_format":"mdy"}
+PASS AC-SET-07 reminder settings and channel explanations exist
+PASS AC-SET-07 reminder switch saves and persists across reload  true -> false
+PASS AC-SET-07 browser notification channel shows a real state (enabled on this secure origin)  false
+PASS AC-SET-10 "Make me try first" saves and persists  true
+PASS AC-SET-10 "Share my results with my class" saves; single-user class state is honest (no class, nothing sent)  true -> false
+PASS AC-SET-10 Quiet AI hides the AI entry points on notes and stays on across reload  askBefore=2 quiet=0 reload=0
+PASS AC-SET-10 turning Quiet AI off brings the AI entry points back
+PASS AC-SET-02 reading settings expose text size, typeface, width and background
+PASS AC-SET-02 reading settings save to the account and persist across reload  scale=1.05 dialog=Text size 105% A A Typeface Sans Serif Width Norma
+PASS AC-SET-02 sidebar collapse is remembered across reload  null -> closed -> closed
+XFAIL AC-SET-01 settings lets me set an avatar and display name  controls=0
+PASS AC-DATA-04 an upload from the course lands on disk and is listed in the course materials  id=fd1860d8-3b8a-40b2-8dde-fef6616695a5 subject=94f7c08d-13b2-4117-8f61-5d8862804daa
+PASS AC-DATA-04 the uploaded file is previewable/downloadable at its file URL from the browser  {"status":200,"bytes":70}
+PASS AC-DATA-04 upload is still listed after a reload
+XFAIL AC-SET-09 account menu / settings offers "Delete account" (delete all data)
+PASS AC-SET-09 sign out clears the session and revokes the old token
+PASS AC-DATA-04 upload is still listed after sign-out and sign-in
+PASS AC-DATA-08 a failed upload shows a visible error, creates no item row and never reports success
+PASS AC-DATA-08 retrying the upload after the storage recovers succeeds
+PASS browser made zero requests to any host other than the instance
+PASS no uncaught page errors during the run
+PASS host acceptance log shows no egress to bilimind.com
+PASS AC-EXP-09 phone browser can export/download a page (Markdown) with no dead button  Welcome to BiliMind.md
+PASS AC-EXP-09 phone settings page has no horizontal overflow
+PASS tablet settings page has no horizontal overflow
+e2e-m4b: all checks passed (11 XFAIL guards)
