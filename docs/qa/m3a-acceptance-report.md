@@ -1,9 +1,10 @@
 # M3 验收 A 报告 — 笔记与白板（DEV-53）
 
-- **日期**：2026-12-24
+- **日期**：2026-12-24（首轮验收）；**2026-12-24 复验**（D-5 修复，DEV-67 / PR #38）
 - **验收人**：@filter（独立验收，未参与 M3 实现）
 - **验收范围**：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 中 M3 切片的 24 条 AC：`AC-NOTE-01`..`AC-NOTE-11`、`AC-BRD-01`..`AC-BRD-10`、`AC-CRS-03`、`AC-AI-09`、`AC-DATA-03`。不含 DEV-54（M3 验收 B：PRC / PLN / HOME-03/04 / AI-08）。
-- **主验对象**：main `2dc00cd`（分支基点）+ 分支 `agent/filter/dev-53-m3a-acceptance`（`8e37bfb`）。验收时远端 main 为 `2da04be`，其相对 `2dc00cd` 的两个提交（`f800106` DEV-54 测试/报告、`2da04be` 提醒规格文档）**不触碰** `apps/companion` / `apps/web/src` / `packages` / `.github` / `deploy` / `server`（`git diff --stat` 为空），产品行为与验收基线一致。
+- **主验对象（首轮）**：main `2dc00cd`（分支基点）+ 分支 `agent/filter/dev-53-m3a-acceptance`（`8e37bfb`）。验收时远端 main 为 `2da04be`，其相对 `2dc00cd` 的两个提交（`f800106` DEV-54 测试/报告、`2da04be` 提醒规格文档）**不触碰** `apps/companion` / `apps/web/src` / `packages` / `.github` / `deploy` / `server`（`git diff --stat` 为空），产品行为与验收基线一致。
+- **复验对象（D-5）**：main `0ed4e8d` + **PR #38** 分支 `agent/palette/dev-67-stale-row-clobber`（`6dd30cc`，DEV-67 修复）+ 本 PR（`agent/filter/dev-53-m3a-acceptance`）的合并态（本地验证分支 `verify/d-5`）。**PR #38 与本 PR 均未合入 main；本轮结论基于本地构建与本地运行，无新 CI 证据。** 合并顺序：PR #38 先入 main，PR #30 再 update-branch——守卫用例从 SPA 的 `row-patch.ts` 取 payload、`e2e-m3a` 含双设备行冲突检查，缺 PR #38 时这两处为红（符合预期，见 §8）。
 - **交付 PR**：https://github.com/Self-Command/desktop/pull/30（draft，仅测试、证据与本报告；无产品代码、无 `exported/`、无 CI 改动）。
 - **复验更新（D-4 / DEV-69，2026-12-24）**：在 `agent/filter/dev-53-m3a-acceptance` 合入 `origin/agent/palette/dev-69-gap-entry-topic-notes`（`4c8cca6`，PR #39）的本地验证树上复验：`defects` D-4 转 **FIXED**（`buttons=2 apiStatus=200 reason=null compared="Your notes, compared with Reading: memory."`）；`e2e-m3a` strict **111/111 PASS**；`m3a-acceptance.test.ts` **71 passed · 6 expected fail**；`@bilimind/companion test` **219 passed**（含 `gap-entry.test.ts` 5 例）。**AC-NOTE-07 / AC-AI-09 去掉 D-4 入口限制，判定为「通过」**；PR #39 由 Operator 决定合并，合并前 main 仍含 D-4。
 - **环境**：Windows 11 Pro for Workstations 10.0.26200 · Node v24.22.2 · pnpm 10.18.1 · Chrome（playwright-core 1.64.1，headless）· 本地 OpenAI 兼容 fake provider（`apps/companion/test/fake-provider.ts`，零花费、零外网）· 无 Operator 真实 provider key。
@@ -11,42 +12,46 @@
 
 ## 结论
 
-**M3-A 门槛：未达成** —— 24 条 AC：**通过 16 · 部分通过 8 · 失败 0 · unknown 0**。8 条部分通过全部可归因到本报告 §3 中的可复现缺陷，其中 **D-1（上传文件/图片在 Web UI 不可访问）** 与 **D-5（两设备并发时旧整行 PATCH 静默覆盖）** 直接阻断 P0 验收项：
+**M3-A 门槛：未达成** —— 24 条 AC：**通过 16 · 部分通过 8 · 失败 0 · unknown 0**。**D-4 已由 PR #39（`4c8cca6`）修复并复验**（AC-NOTE-07 / AC-AI-09 入口限制解除，二者原已计通过，计数不变）；**D-5 已由 PR #38（`6dd30cc`）修复并复验**：不同字段的旧整行覆盖不再复现，但 AC-DATA-03 仍记 **部分通过**——同一字段并发仍为后写覆盖、无版本校验/冲突 UI，需 @wire 口径裁定（§2 AC-DATA-03、§8）。其余 7 条部分通过中，6 条（AC-NOTE-02/09/11、AC-BRD-01/06/07）可归因到本报告 §3 中尚未修复的可复现缺陷，AC-NOTE-06 为 O-1 口径待 @wire；其中 **D-1（上传文件/图片在 Web UI 不可访问）** 直接阻断 P0 验收项：
 
 | 阻断项 | 影响 AC | 说明 |
 |---|---|---|
 | **D-1（P0）** 笔记/文件/图片在 Web 端不可显示、不可下载 | AC-NOTE-02 / 09 / 11，AC-BRD-06（图片项下载） | `file_url` 写死 `app://bilimind`（`rows.ts:23` / `lessons/wire.ts:124`），且文件路由仅接受 Bearer（`apps/web/src/app.ts:219`）；浏览器图片被 CSP 拦截、下载链接指向无法解析的 `app://` scheme |
 | **D-3（P1）** 白板无荧光笔与直线工具 | AC-BRD-01 | 工具集为 select/sticky/shape/connector/pen/text/frame/page/mind/image/ai；官方白板（`MarkupToolbar.vue:49` 注释）明确无荧光笔，形状仅 rect/ellipse/diamond，连接线仅箭头 —— 属 AC 措辞与官方实现的缺口，需 @wire/@trigger 定性 |
-| **D-5（P1）** 两设备并发：旧整行 PATCH 静默覆盖另一设备字段 | AC-DATA-03 | 文档（笔记/白板）Yjs 合并正常；但 `store.upsert` 对已存在行发送整行，旧副本会覆盖另一设备刚改的 `pinned` 等字段（API 复现 + 浏览器复现） |
+| **D-5（P1，已修复）** 两设备并发：旧整行 PATCH 静默覆盖另一设备字段 | AC-DATA-03 | **已复验修复（PR #38 `6dd30cc`）**：`store.upsert` 对已存在行改为字段级 PATCH（`row-patch.ts` `editFields`）；`defects` D-5 转 FIXED、API 守卫转绿、`e2e-m3a` 新增双设备行冲突检查 PASS。**残余**：同字段并发后写覆盖、无冲突提示 → AC-DATA-03 保持部分通过，待 @wire 口径（§8） |
 | **D-4（P2）** 「What did I miss?」入口仅对关联课节（`session_id`）的笔记显示 | AC-NOTE-07 / AI-09 入口面 | 服务端支持按 `topic_id` 取资料（API 复现返回 `compared`），但 `Workspace.vue:593` 的 `v-if="!quiet && page.session_id"` 隐藏了按钮 —— **已修复（PR #39 `4c8cca6`，复验 D-4 转 FIXED，待 Operator 合并）** |
 | **D-2（P2）** Notes「+ → From Notion」进入 404 兜底页 | AC-NOTE-09 入口 | `NewList` 跳到 `/app/notion`，无对应页面，显示 "Nothing here."；`imports/notion.ts` 存在但路由缺失 |
 
 其余通过项的核心证据：笔记 CRUD/搜索/模板/删除撤销与嵌套（NOTE-01/03）、自动保存与失败重试/重登/重启（NOTE-04）、16 类富文本节点持久化（NOTE-02 节点面）与 600 段长文档（NOTE-11）、缺口分析引用校验与无资料不调用模型（NOTE-07/AI-09）、由笔记生成闪卡/思维导图/测验并落库（NOTE-08）、Word/Markdown/纯文本/打印导出（NOTE-09 导出面、NOTE-10）、课程工作区全部官方视图（CRS-03）、白板工具/对象/相机/撤销重做/模板/AI 映射/PNG+PDF 导出/单用户状态（BRD-01 工具面、BRD-02..05、07 主路径、08、09、10）、两设备笔记与白板并发合并（DATA-03 文档面）。
 
-> **D-4 复验（2026-12-24）**：PR #39 已修复 D-4 并经 @filter 复验通过（探针转 FIXED），AC-NOTE-07 / AC-AI-09 的入口限制解除、判定「通过」；见 §2 与 §3 D-4。D-4 原已计入「通过」，故 16 / 8 / 0 / 0 的计数不变，门槛结论仍由 D-1、D-3、D-5 等开放缺陷决定。
+> **D-4 复验（2026-12-24）**：PR #39 已修复 D-4 并经 @filter 复验通过（探针转 FIXED），AC-NOTE-07 / AC-AI-09 的入口限制解除、判定「通过」；见 §2 与 §3 D-4。D-4 原已计入「通过」，故 16 / 8 / 0 / 0 的计数不变，门槛结论仍由 D-1、D-3 等开放缺陷决定（D-5 亦已修复并复验，见 §8；AC-DATA-03 因同字段并发残余待口径仍记部分通过）。
 
 ## 1. 验证环境与命令
 
 ```sh
+# 复验合并态（main 0ed4e8d + PR #38 6dd30cc + 本 PR），2026-12-24
 pnpm install --frozen-lockfile
+pnpm typecheck                                  # 6 包全部 Done
+pnpm --filter @bilimind/companion test          # 8 files · 220 passed（含 row-patch 6 个单测）
 pnpm --filter @bilimind/web spa
 pnpm --filter @bilimind/web build               # dist/main.cjs 4786 KB
-pnpm typecheck                                  # 6 包全部 Done
-pnpm --filter @bilimind/web test                # 5 files · 58 passed | 1 expected fail (59) · 54.76s
-BILIMIND_E2E_STRICT=1 node apps/web/test/e2e-m3a.mjs    # 111 PASS · 0 FAIL · exit 0
-node apps/web/test/e2e-m3a-defects.mjs          # 9 defect probes 复现（exit 1，设计如此）· 1 sanity probe
+pnpm --filter @bilimind/web test                # 6 files · 73 passed | 4 expected fail (77) · 64.07s
+BILIMIND_E2E_STRICT=1 node apps/web/test/e2e-m3a.mjs    # 112 PASS · 0 FAIL · exit 0
+node apps/web/test/e2e-m3a-defects.mjs          # 8 DEFECT（D-1a/b/c/d、D-2、D-3、D-4、D-7）· 2 FIXED（D-1e sanity、D-5）· exit 1（设计如此）
 ```
 
-- **浏览器 E2E** `apps/web/test/e2e-m3a.mjs`：启动真实 `apps/web/dist/main.cjs`（`--require` 重定向 shim 将 `api.deepseek.com` / `openrouter.ai` 指向本地 fake provider），Chromium 驱动桌面 1440×900、第二设备独立 context、手机 390×844、平板 768×1024；截图 41 张写入 `docs/qa/m3a-evidence/`。**strict 模式下 SKIP 即失败（exit 1）**，本次 strict 实跑 exit 0（111/111）。
-- **API 级回归** `apps/web/test/m3a-acceptance.test.ts`：通过 `createWebHost`（真实 web host + SQLite + 鉴权 + 路由）与 fake provider，7 通过 + 1 个 `it.fails`（D-5 回归守卫，缺陷修复后会自动转红提醒摘除标记）。
-- **缺陷复现** `apps/web/test/e2e-m3a-defects.mjs`：11 个探针（10 个缺陷断言 + 1 个「文件字节仍在服务端」sanity），当前 **9 个 DEFECT**（D-1a/b/c/d、D-2、D-3、D-4、D-5、D-7）。探针缺陷修复即转 PASS；**未接入 CI**，仅作复现与回归证据。
+首轮基线（main `2dc00cd`，2026-12-24）：`pnpm --filter @bilimind/web test` 5 files · 58 passed | 1 expected fail（59）；`e2e-m3a` 111/111 PASS；`e2e-m3a-defects.mjs` 9 DEFECT + 1 FIXED（D-1e sanity）。复验合并态证据日志：`docs/qa/m3a-evidence/e2e-m3a-run.txt`、`docs/qa/m3a-evidence/defects/d5-recheck-defects-run.txt`。
+
+- **浏览器 E2E** `apps/web/test/e2e-m3a.mjs`：启动真实 `apps/web/dist/main.cjs`（`--require` 重定向 shim 将 `api.deepseek.com` / `openrouter.ai` 指向本地 fake provider），Chromium 驱动桌面 1440×900、第二设备独立 context、手机 390×844、平板 768×1024；截图 42 张写入 `docs/qa/m3a-evidence/`。**strict 模式下 SKIP 即失败（exit 1）**，本次 strict 实跑 exit 0（112/112）。
+- **API 级回归** `apps/web/test/m3a-acceptance.test.ts`：通过 `createWebHost`（真实 web host + SQLite + 鉴权 + 路由）与 fake provider，**8 通过**。首轮为 7 通过 + 1 个 `it.fails`（D-5 回归守卫）；复验已改为普通用例并覆盖 SPA 实际发送的字段级 payload（payload 取自 SPA 的 `editFields`，见 §8）。
+- **缺陷复现** `apps/web/test/e2e-m3a-defects.mjs`：10 个探针（9 个缺陷断言 + 1 个「文件字节仍在服务端」sanity），D-5 复验合并态 **8 个 DEFECT**（D-1a/b/c/d、D-2、D-3、D-4、D-7）+ 2 个 FIXED（D-1e sanity、D-5）；D-4 复验树 **8 个 DEFECT** + 2 个 FIXED（D-1e、D-4）（见下条）。探针缺陷修复即转 PASS；**未接入 CI**，仅作复现与回归证据。
 - **文件选择器说明**：E2E 在 document 上给 `<input type=file>` 加 shim（免原生对话框，改用 `setInputFiles` 驱动同一 `change` 处理器），不改变被测上传/插入代码路径。
 - **未执行**：真实 Operator provider key 的实网调用（无 key，按 issue 口径用 fake provider 验证链路）；真机 iOS/Android 浏览器；Docker/HTTPS（M1 起即 unknown）；`ci.yml` 未改动，`e2e-m3a` 尚未接入 `web smoke`（见 §7）。
 - **D-4 复验（本地合并树 = 本分支 + `origin/agent/palette/dev-69-gap-entry-topic-notes` `4c8cca6`，与 main `2da04be` 同基）**：`node apps/web/test/e2e-m3a-defects.mjs` → `FIXED D-4 … buttons=2 apiStatus=200 reason=null compared="Your notes, compared with Reading: memory."`（其余不变：8 DEFECT + FIXED D-1e）；`BILIMIND_E2E_STRICT=1 node apps/web/test/e2e-m3a.mjs` → 111 PASS / 0 FAIL / exit 0；`pnpm --filter @bilimind/web test` → 6 files · 71 passed | 6 expected fail；`pnpm --filter @bilimind/companion test` → 8 files · 219 passed（含 `gap-entry.test.ts` 5 例）。`exported/` 与探针文件均未改动。
 
 ## 2. 24 条 AC 判定矩阵
 
-证据约定：`e2e-m3a` = `apps/web/test/e2e-m3a.mjs`（括号内为 PASS 检查名缩写，全量 111 项见证据索引）；`api-m3a` = `apps/web/test/m3a-acceptance.test.ts`（用例名）；`defects` = `apps/web/test/e2e-m3a-defects.mjs`（探针编号）；截图位于 `docs/qa/m3a-evidence/`。
+证据约定：`e2e-m3a` = `apps/web/test/e2e-m3a.mjs`（括号内为 PASS 检查名缩写，全量 112 项见证据索引）；`api-m3a` = `apps/web/test/m3a-acceptance.test.ts`（用例名）；`defects` = `apps/web/test/e2e-m3a-defects.mjs`（探针编号）；截图位于 `docs/qa/m3a-evidence/`。
 
 | AC | 优先级 | 判定 | 证据 | 备注 |
 |---|---|---|---|---|
@@ -73,13 +78,13 @@ node apps/web/test/e2e-m3a-defects.mjs          # 9 defect probes 复现（exit 
 | AC-BRD-10 | P0 | 通过 | `e2e-m3a`（avatars=O；no invite/members UI：top bar 仅 `O · Present · Share`）；API 层 `presence.ts` 本地单人实现；截图 80–87 | 单人状态：头像栈仅 1 个真实本人（Operator，`O`），无伪造成员/光标（`.board-cursor` 0）；无邀请/成员管理 UI；Share 仅复制链接；工具、模板、入口完整（缺荧光笔/直线记在 D-3/BRD-01） |
 | AC-CRS-03 | P0 | 通过 | `e2e-m3a`（官方视图 Path/Grades/Notes/Materials/Practice；Path 打开课时 tab 并 Mark complete → 1 of 6 lessons done；Grades 读 85/30%；Notes 新建页面并写入保存、新建白板并在工作区打开；刷新后 Notes 列表含页面与白板；Materials 通过课程 + New 上传并刷新保留；Practice 反映真实 due=9；文档 tabs 打开/切回 home）；截图 70–75 | 官方课程页实际结构：固定 home tab + 打开的文档 tab（lesson/note/board），home 内视图 Path/Grades/Notes/Materials/Practice（Grades 仅在课程有成绩/权重时出现，已验证）。每个视图切换正常、读真实数据、写路径落库并在刷新后保留；白板在 Notes 视图下作为 Board 文档 tab 打开。**口径**：无独立的“内容/成绩/日历”水平标签条，按「以官方课程页实际标签为准」判定通过 |
 | AC-AI-09 | P0 | 通过 | `e2e-m3a` AC-NOTE-07 组（引用带真实资料、编造引用丢弃、无资料明说且不调用模型）；`api-m3a` gaps 用例（prompt 含 `THE STUDENT'S NOTES`、`[E1 · photosynthesis.md]` 与原文）；`defects` D-4（FIXED，PR #39 复验）；截图 40–42 | 与 NOTE-07 同源：输出带可定位引用（file 项 `item_id` + 标签 `photosynthesis.md`），无足够资料时 `no-material` 且不调用模型、不编造；UI 入口同 AC-NOTE-07（D-4 已修复并复验）：带资料主题笔记可见页面按钮与 AI 面板「What did I miss?」快捷建议（prompt 形如 `What did I miss from <topic>? Compare my notes with the class materials.`），无资料主题笔记两者均不出现 |
-| AC-DATA-03 | P0 | **部分通过**（D-5） | `e2e-m3a`（两设备并发编辑同一笔记：Alpha/Beta 均保留、两设备刷新一致、无重复笔记；同一白板并发：两 sticky 均存活、两设备刷新恢复）；`api-m3a`「page documents merge two devices' Yjs updates without loss…」；`api-m3a` `it.fails` D-5 guard；`defects` D-5；截图 90–92 | **笔记与白板文档面通过**：Yjs CRDT 合并，两个独立浏览器 context 并发写入零丢失、无分裂副本，刷新后两设备一致；服务端 update 日志幂等、压缩不丢后续 update、重启保留。**行级失败**：两设备先后改同一行的不同字段（A 置顶、B 移动）时，B 发送的旧整行 PATCH 把 `pinned` 静默改回 false（`subject_id=true pinned=false`），未做到“不静默覆盖、结果可见可恢复”（D-5） |
+| AC-DATA-03 | P0 | **部分通过**（D-5 已修复；残余同字段并发待口径，§8） | `e2e-m3a`（两设备并发编辑同一笔记：Alpha/Beta 均保留、两设备刷新一致、无重复笔记；同一白板并发：两 sticky 均存活、两设备刷新恢复；**复验新增**：stale device's row-menu move keeps the pin the other device just set）；`api-m3a`「page documents merge two devices' Yjs updates without loss…」；`api-m3a`「DATA-03 guard: a concurrent pin on device A is kept when device B moves the same note with the field-level payload the SPA sends」（原 `it.fails`，已转绿）；`defects` D-5（FIXED）；截图 90–93、defects/D-5-fixed-row-merge | **笔记与白板文档面通过**：Yjs CRDT 合并，两个独立浏览器 context 并发写入零丢失、无分裂副本，刷新后两设备一致；服务端 update 日志幂等、压缩不丢后续 update、重启保留。**行级（D-5 已修复）**：`store.upsert` 对已存在行只发变更字段（`editFields`），服务端字段级合并；A 置顶 + B 旧行移动 → 最终 `{subject_id=课程, pinned=true}`（浏览器探针、API 守卫、e2e 检查均通过）。**残余**：同一字段并发仍后写覆盖（服务端 `updateRow` `{...row, ...fields}`，无版本校验/冲突提示；原始整行 PATCH 仍可覆写，见 `api-m3a` 同文件上一用例）——严格按 AC「冲突可见、可恢复，不静默覆盖」仍差一格，待 @wire 口径裁定或另立 @valve/@palette 子项 |
 
 **计数**：通过 16 · 部分通过 8 · 失败 0 · unknown 0（24 条）。`部分通过` = 主路径或全部子项有缺陷阻断，不能计为通过。
 
 ## 3. 缺陷清单（不修根因；复现与证据）
 
-> 复现脚本：`node apps/web/test/e2e-m3a-defects.mjs`（当前 exit 1 = 9 个 DEFECT 探针）。API 级回归守卫：`apps/web/test/m3a-acceptance.test.ts`。
+> 复现脚本：`node apps/web/test/e2e-m3a-defects.mjs`（首轮 9 DEFECT + 1 FIXED；D-4 复验树 8 DEFECT + 2 FIXED（D-1e、D-4）；D-5 复验树 8 DEFECT + 2 FIXED（D-1e、D-5）；均 exit 1）。API 级回归守卫：`apps/web/test/m3a-acceptance.test.ts`。
 
 ### D-1（P0，owner 建议 @valve；涉及 Web host 文件路由与 `wire()` 的 `file_url`）— 上传的图片/文件/附件在 Web UI 不可显示、不可下载
 
@@ -112,12 +117,15 @@ node apps/web/test/e2e-m3a-defects.mjs          # 9 defect probes 复现（exit 
 - **实际**：`components/page/Workspace.vue:593` 用 `v-if="!quiet && page.session_id"` 隐藏按钮；AI 面板给出的 `What did I miss?` 快捷建议也只在 `item.session_id` 时出现（`companion/ai/suggest.ts:117`）。
 - **修复与复验（2026-12-24，@filter）**：PR #39（分支 `agent/palette/dev-69-gap-entry-topic-notes`，`4c8cca6`，基 `2da04be`；`exported/` 0 改动、探针未改）：新增 overlay `apps/companion/overlay/app/companion/doc/gap-entry.ts` 的 `canCompareGaps`（session 笔记恒可；否则需 `subject_id` + `topic_id`，且同课程同 topic 存在 `file`/`recording`/`link` 或非 `made` 的 `page` 资料，排除该笔记自身——与 `notes-ai.ts` 的 `MATERIAL_KINDS` 及过滤一致）；`overlay/app/components/page/Workspace.vue` 按钮门控由 `page.session_id` 改为 `canCompare`；`overlay/app/companion/ai/suggest.ts` 快捷建议共用同一门控，主题笔记的提问语改用 topic 标题；新增 `apps/companion/test/gap-entry.test.ts` 5 例。复验在本地合并树（本分支 + `4c8cca6`）实跑：`defects` D-4 → `FIXED … buttons=2 apiStatus=200 reason=null compared="Your notes, compared with Reading: memory."`；`e2e-m3a` strict 111/111 PASS（session 笔记缺口分析引用/编造丢弃/Add callout/无资料不调用模型全数 PASS）；`m3a-acceptance.test.ts` 71 passed · 6 expected fail；`@bilimind/companion test` 219 passed。补充浏览器核对：带资料主题笔记的 AI 面板「Suggested questions」含 `What did I miss?`（prompt `What did I miss from How memory works? Compare my notes with the class materials.`），点击即作为提问发送到助手会话；无资料主题笔记 `buttons=0`、建议列表无该项、`POST /gaps` 返回 200 `reason=no-material`、fake provider 调用增量 0。**状态：已修复，待 PR #39 由 Operator 合并。**
 
-### D-5（P1，owner 建议 @palette（`store.upsert` 整行发送）/ @valve（API 字段级合并策略））— 两设备并发：旧整行 PATCH 静默覆盖另一设备刚改的字段
+### D-5（P1，**已修复并复验**；PR #38 `6dd30cc` / DEV-67；首轮 owner 建议 @palette（`store.upsert` 整行发送）/ @valve（API 字段级合并策略））— 两设备并发：旧整行 PATCH 静默覆盖另一设备刚改的字段
 
-- **复现（浏览器）**（`defects` D-5，截图 `docs/qa/m3a-evidence/defects/D-5-stale-row-clobber.png`）：两独立浏览器 context 同时打开 `/app/notes`（均加载到同一笔记行 `pinned=false`）；设备 A 对该笔记 `Pin to the top`（服务端 `pinned=true` 已确认）；设备 B（未刷新、仍持旧行）把它 `Move to… → 课程`；最终行 `{subject_id: 课程, pinned: false}` —— A 的置顶被静默改回。
-- **复现（API，可作回归守卫）**：`api-m3a` 用例「two devices: field-level PATCHes merge; a stale whole-row PATCH …」复现 `pinned: true` → 旧整行 `{...row, subject_id, title}` PATCH → `pinned: false`；同文件 `it.fails('DATA-03 guard: a concurrent pin on device A is kept when device B moves the same note')` 记录期望并会在修复后转红。
+- **首轮复现（浏览器）**（`defects` D-5，截图 `docs/qa/m3a-evidence/defects/D-5-stale-row-clobber.png`）：两独立浏览器 context 同时打开 `/app/notes`（均加载到同一笔记行 `pinned=false`）；设备 A 对该笔记 `Pin to the top`（服务端 `pinned=true` 已确认）；设备 B（未刷新、仍持旧行）把它 `Move to… → 课程`；最终行 `{subject_id: 课程, pinned: false}` —— A 的置顶被静默改回。
+- **首轮复现（API）**：`api-m3a` 用例「two devices: field-level PATCHes merge; a raw whole-row PATCH (which the SPA no longer sends) …」复现 `pinned: true` → 旧整行 `{...row, subject_id, title}` PATCH → `pinned: false`（该用例保留，记录服务端无版本校验的语义）；首轮同文件 `it.fails('DATA-03 guard: …')` 记录期望。
 - **期望（AC-DATA-03）**：不静默覆盖；冲突按明确定义策略处理且结果可见、可恢复。
-- **实际**：服务端 `PATCH` 按字段覆盖（字段级 PATCH 合并不丢字段），但 SPA `store.upsert`（`companion/store.ts:469-478`）对已存在行发送**整行**（`{...next, ...patch}`，含设备加载时的旧 `pinned` 等），导致后写设备覆盖另一设备刚改的字段；无版本校验/冲突提示。文档（笔记正文/白板）因 Yjs CRDT 合并不受影响。
+- **首轮实际**：服务端 `PATCH` 按字段覆盖（字段级 PATCH 合并不丢字段），但 SPA `store.upsert`（`companion/store.ts:469-478`）对已存在行发送**整行**（`{...next, ...patch}`，含设备加载时的旧 `pinned` 等），导致后写设备覆盖另一设备刚改的字段；无版本校验/冲突提示。文档（笔记正文/白板）因 Yjs CRDT 合并不受影响。
+- **修复（PR #38，`agent/palette/dev-67-stale-row-clobber` @ `6dd30cc`）**：overlay 覆盖 `apps/companion/overlay/app/companion/store.ts` 的 `upsert`——对已存在行调用 `editFields(before, patch)`（`apps/companion/overlay/app/companion/row-patch.ts`），只发送与本地副本不同的字段，并附带 `id` + 本地 `created_at` 让 http repo 走 PATCH；新行仍整行 POST；离线 outbox 回放同一字段级 payload。单测 `apps/companion/test/row-patch.test.ts`（6 个，含 A 置顶/B 移动序列）。`exported/` 未改。
+- **复验结果（2026-12-24，main `0ed4e8d` + PR #38 + 本 PR 合并态）**：`defects` D-5 → **FIXED**（`subject_id=true pinned=true`，截图 `defects/D-5-fixed-row-merge.png`）；`api-m3a` DATA-03 守卫改为覆盖 SPA 实际发送的字段级 payload（经 `editFields` 计算）并转绿（8/8）；`e2e-m3a` 新增双设备行冲突浏览器检查 PASS（截图 93）；详见 §8。
+- **残余（未修，不属 D-5 修复范围）**：同一字段并发仍为后写覆盖（`updateRow` `{...row, ...fields}`，无版本校验/ETag、无冲突提示/恢复 UI）；「行级后写胜」的架构描述（`docs/architecture/self-hosted-web.md:137`）已落后于现状（现为字段级合并不丢异字段 + 同字段后写胜）。是否影响 AC-DATA-03 判定见 §8.4。
 
 ### D-7（P3，owner 建议 @palette）— 白板 AI 失败态有原因文案，但同 popover 内没有重试控件
 
@@ -147,15 +155,47 @@ node apps/web/test/e2e-m3a-defects.mjs          # 9 defect probes 复现（exit 
 
 ## 6. 证据索引
 
-- **浏览器 E2E（本 PR 落盘）**：`apps/web/test/e2e-m3a.mjs` — **111 项检查全部 PASS**（`node apps/web/test/e2e-m3a.mjs`；`BILIMIND_E2E_STRICT=1` 实跑 exit 0）。覆盖：笔记首页/搜索/模板/新建/改名/移动/置顶/嵌套/删除+Undo（NOTE-01/03）；16 类富文本节点插入/保存/重开（NOTE-02）；自动保存/保存失败提示与重试/刷新/重登/服务重启（NOTE-04）；@mention/PageLink/删除目标缺失态（NOTE-05）；缺口分析+引用+编造丢弃+添加 callout+无资料（NOTE-07/AI-09）；由笔记生成闪卡/思维导图/测验与保存 AI 笔记（NOTE-06/08）；Word/Markdown/纯文本/打印导出 + 手机导出/打印（NOTE-09/10）；600 段长文档（NOTE-11）；课程视图 Path/Grades/Notes/Materials/Practice 写读与文档 tabs（CRS-03）；白板 10 工具/对象操作/相机/撤销重做/模板/图片/页面卡/PG+PDF 导出/单用户状态/由页面创建白板（BRD-01..10）；白板 AI 映射/失败/重试（BRD-07）；两设备并发笔记与白板合并（DATA-03）；手机 390 与平板 768 视口；0 外部 HTTP(S) 请求。
-- **API 级回归（本 PR 落盘）**：`apps/web/test/m3a-acceptance.test.ts` — **7 通过 + 1 expected fail**。用例：notes CRUD/过滤/墓碑/重启；page 文档 Yjs 双设备合并/幂等/压缩/重启/非法输入；字段级 PATCH 合并 vs 旧整行覆盖（+ DATA-03 `it.fails` 守卫）；gaps 引用过滤/no-material/非 page 拒绝/503；board map 引用过滤/无课程拒绝/503；chat create_page/create_cards/create_board/quiz 动作与线程持久化；上传嗅探/拒绝 HTML+SVG/字节回取。
-- **缺陷复现（本 PR 落盘）**：`apps/web/test/e2e-m3a-defects.mjs` — main 基线（本分支原样）：DEFECT D-1a/D-1b/D-1c/D-1d/D-2/D-3/D-4/D-5/D-7（9 个），FIXED D-1e（sanity）；D-4 复验合并树（+PR #39 `4c8cca6`）：DEFECT D-1a/D-1b/D-1c/D-1d/D-2/D-3/D-5/D-7（8 个），FIXED D-1e、D-4（2 个）。
-- **截图**：`docs/qa/m3a-evidence/`（41 张，`e2e-m3a` 运行时重新生成；编号：01–06 笔记首页/搜索/模板/手动/归档置顶/删除后、10–11 节点全类型与重开、12 长文档、20–21 保存失败与重试、30 缺失链接页、40–42 缺口面板/添加后/无资料、50–53 闪卡/思维导图白板/测验/保存 AI 笔记、60–61 桌面与手机导出、70–75 课程首页/成绩/笔记/资料/练习/标签、80–87 白板工具/对象/相机/重载/模板/AI 映射/AI 错误/由页面创建、90–92 两设备笔记 A/B 与白板、95–97 手机与平板）；`docs/qa/m3a-evidence/defects/`（7 张：D-1×2、D-2、D-3、D-4、D-5、D-7）。
-- **既有测试基线**：`pnpm typecheck` 6 包 Done；`pnpm --filter @bilimind/web test` 5 files · 58 passed + 1 expected fail；`node apps/web/test/e2e-m1.mjs`（M1 基线）在改动前本地实跑 29/29 PASS。
+- **浏览器 E2E（本 PR 落盘）**：`apps/web/test/e2e-m3a.mjs` — **112 项检查全部 PASS**（D-5 复验合并态 main `0ed4e8d` + PR #38 + 本 PR；`BILIMIND_E2E_STRICT=1` 实跑 exit 0；日志 `docs/qa/m3a-evidence/e2e-m3a-run.txt`）。覆盖：笔记首页/搜索/模板/新建/改名/移动/置顶/嵌套/删除+Undo（NOTE-01/03）；16 类富文本节点插入/保存/重开（NOTE-02）；自动保存/保存失败提示与重试/刷新/重登/服务重启（NOTE-04）；@mention/PageLink/删除目标缺失态（NOTE-05）；缺口分析+引用+编造丢弃+添加 callout+无资料（NOTE-07/AI-09）；由笔记生成闪卡/思维导图/测验与保存 AI 笔记（NOTE-06/08）；Word/Markdown/纯文本/打印导出 + 手机导出/打印（NOTE-09/10）；600 段长文档（NOTE-11）；课程视图 Path/Grades/Notes/Materials/Practice 写读与文档 tabs（CRS-03）；白板 10 工具/对象操作/相机/撤销重做/模板/图片/页面卡/PG+PDF 导出/单用户状态/由页面创建白板（BRD-01..10）；白板 AI 映射/失败/重试（BRD-07）；两设备并发笔记与白板合并，**以及双设备行级冲突（A 置顶 + B 旧行移动 → 两改均保留，D-5 新增）**（DATA-03）；手机 390 与平板 768 视口；0 外部 HTTP(S) 请求。**D-4 复验树**（本分支 + PR #39 `4c8cca6`，在新增 D-5 检查之前）实跑 **111/111 PASS**。
+- **API 级回归（本 PR 落盘）**：`apps/web/test/m3a-acceptance.test.ts` — **8 通过**（D-5 复验合并态：原 `it.fails` 已改为普通 DATA-03 守卫；首轮为 7 通过 + 1 expected fail）。用例：notes CRUD/过滤/墓碑/重启；page 文档 Yjs 双设备合并/幂等/压缩/重启/非法输入；字段级 PATCH 合并 vs 原始整行覆盖（记录服务端语义）；**DATA-03 守卫**（`editFields` 产出 SPA 字段级 payload → PATCH → `{pinned: true, subject_id}`）；gaps 引用过滤/no-material/非 page 拒绝/503；board map 引用过滤/无课程拒绝/503；chat create_page/create_cards/create_board/quiz 动作与线程持久化；上传嗅探/拒绝 HTML+SVG/字节回取。**D-4 复验树**（未改本文件）实跑 `71 passed | 6 expected fail`。
+- **缺陷复现（本 PR 落盘）**：`apps/web/test/e2e-m3a-defects.mjs` — 首轮 / main 基线：DEFECT D-1a/D-1b/D-1c/D-1d/D-2/D-3/D-4/D-5/D-7（9 个），FIXED D-1e（sanity）；**D-4 复验树**（+PR #39 `4c8cca6`）：DEFECT D-1a/D-1b/D-1c/D-1d/D-2/D-3/D-5/D-7（8 个），FIXED D-1e、D-4（2 个）；**D-5 复验树**（+PR #38 `6dd30cc`，不含 PR #39）：DEFECT D-1a/D-1b/D-1c/D-1d/D-2/D-3/D-4/D-7（8 个），FIXED D-1e、**D-5**（`subject_id=true pinned=true`，2 个；日志 `docs/qa/m3a-evidence/defects/d5-recheck-defects-run.txt`）。D-4 与 D-5 为独立路径、互不涉及；两修复同在 main 时的合计态本轮未重跑。
+- **截图**：`docs/qa/m3a-evidence/`（42 张，`e2e-m3a` 运行时重新生成；编号：01–06 笔记首页/搜索/模板/手动/归档置顶/删除后、10–11 节点全类型与重开、12 长文档、20–21 保存失败与重试、30 缺失链接页、40–42 缺口面板/添加后/无资料、50–53 闪卡/思维导图白板/测验/保存 AI 笔记、60–61 桌面与手机导出、70–75 课程首页/成绩/笔记/资料/练习/标签、80–87 白板工具/对象/相机/重载/模板/AI 映射/AI 错误/由页面创建、90–93 两设备笔记 A/B、白板与行级冲突（93）、95–97 手机与平板）；`docs/qa/m3a-evidence/defects/`（8 张：D-1×2、D-2、D-3、D-4、D-5、D-5-fixed、D-7 + 复验探针日志）。
+- **既有测试基线**：首轮（main `2dc00cd`）`pnpm typecheck` 6 包 Done；`pnpm --filter @bilimind/web test` 5 files · 58 passed + 1 expected fail；`node apps/web/test/e2e-m1.mjs`（M1 基线）在改动前本地实跑 29/29 PASS。D-5 复验合并态（main `0ed4e8d` + PR #38 + 本 PR）：`pnpm typecheck` 6 包 Done；companion 8 files · **220 passed**（含 `row-patch.test.ts` 6 例）；web 6 files · **73 passed | 4 expected fail**（77；4 个 expected fail 属 DEV-54 的 m3b 缺陷守卫）。D-4 复验树（本分支 + PR #39）：companion 8 files · **219 passed**（含 `gap-entry.test.ts` 5 例）；web 6 files · **71 passed | 6 expected fail**。
 
 ## 7. 合并状态与后续
 
-1. **PR #30（draft）**：https://github.com/Self-Command/desktop/pull/30，分支 `agent/filter/dev-53-m3a-acceptance`；仅新增 `docs/qa/m3a-acceptance-report.md`、`docs/qa/m3a-evidence/**`、`apps/web/test/{m3a-acceptance.test.ts,e2e-m3a.mjs,e2e-m3a-defects.mjs}`。分支基于 `2dc00cd`；远端 main 现为 `2da04be`（差额为 DEV-54 测试/报告与提醒规格文档，无产品代码），合并前需由 @merge update-branch 并跑 required checks。合并归 Operator。
-2. **缺陷路由（@trigger）**：建议顺序 **D-1**（P0，@valve：web host 文件 URL/鉴权 + `wire` origin）→ **D-5**（P1，@palette/@valve：整行 PATCH / 字段级合并策略）→ **D-3**（P1，@wire 口径或 @palette 补齐荧光笔/直线）→ **D-2 / D-4**（P2，@palette，视 @wire 口径）→ **D-7**（P3，@palette）。修复后由 @filter 按 `e2e-m3a-defects.mjs` 探针 + `m3a-acceptance.test.ts` 守卫复验，并更新本报告矩阵；目标把 8 条「部分通过」收敛为通过。**进展**：D-4 已有修复 PR #39（`4c8cca6`），@filter 复验通过（D-4 探针转 FIXED，`e2e-m3a` strict 111/111，`m3a-acceptance.test.ts` 71 passed · 6 expected fail），待 Operator 合并；其余缺陷仍开放。
+1. **PR #30（draft）**：https://github.com/Self-Command/desktop/pull/30，分支 `agent/filter/dev-53-m3a-acceptance`；仅新增 `docs/qa/m3a-acceptance-report.md`、`docs/qa/m3a-evidence/**`、`apps/web/test/{m3a-acceptance.test.ts,e2e-m3a.mjs,e2e-m3a-defects.mjs}`。分支基于 `2dc00cd`；远端 main 现为 `0ed4e8d`（含 DEV-54 测试/报告与规格/宿主修复），合并前需由 @merge update-branch 并跑 required checks。**依赖顺序**：PR #38（D-5）与 PR #39（D-4）先入 main，PR #30 再 update-branch——本 PR 的 DATA-03 守卫（import `companion/merged/app/companion/row-patch.ts`）与 `e2e-m3a` 双设备行冲突检查在缺 PR #38 时为红。合并归 Operator。
+2. **缺陷路由（@trigger）**：**已修复待 Operator 合并**：D-4（PR #39 `4c8cca6`，复验通过：`e2e-m3a` strict 111/111、D-4 探针转 FIXED、`m3a-acceptance.test.ts` 71 passed · 6 expected fail）与 D-5（PR #38 `6dd30cc`，复验通过：`e2e-m3a` 112/112、D-5 探针转 FIXED、DATA-03 守卫转绿，见 §8）。剩余路由：**D-1**（P0，@valve：web host 文件 URL/鉴权 + `wire` origin）→ **D-3**（P1，@wire 口径或 @palette 补齐荧光笔/直线）→ **D-2**（P2，@palette）→ **D-7**（P3，@palette）。**AC-DATA-03 残余**（同字段并发后写覆盖、无冲突可见/恢复）：建议先由 @wire 做口径裁定（把「行字段字段级合并 + 同字段后写胜」定为策略，并更新 `docs/architecture/self-hosted-web.md:137` 的「行级后写胜」表述）；若裁定要求严格冲突可见/可恢复，再路由 @valve（版本校验/409）与 @palette（冲突提示 UI）。修复后由 @filter 按 `e2e-m3a-defects.mjs` 探针 + `m3a-acceptance.test.ts` 守卫复验，并更新本报告矩阵。
 3. **CI 门禁**：`e2e-m3a.mjs` 已实现 strict（`CI=true` 或 `BILIMIND_E2E_STRICT=1` 下 SKIP 即 exit 1）并本地 strict 全绿；`ci.yml` 未改（@merge lane）。建议 @merge 在 `web smoke` job 的 `Browser e2e (M1 gate)` 之后新增一步 `BILIMIND_E2E_STRICT=1 node apps/web/test/e2e-m3a.mjs`（复用同一构建，无新依赖；注意其运行时长约 2–3 分钟）。
 4. **仍开放**：U-1..U-4；O-2 建议 @palette 评估；O-5 交 @valve 评估。
+
+## 8. D-5 复验记录（DEV-67 / PR #38，2026-12-24）
+
+### 8.1 复验合并态
+
+- 基线：main `0ed4e8d`（`git merge-base` 校验）；合并 `origin/agent/palette/dev-67-stale-row-clobber`（`6dd30cc`）与本 PR（`agent/filter/dev-53-m3a-acceptance`，基于 `36d8b42`）；本地验证分支 `verify/d-5`。合并无冲突；`apps/companion/exported/` 无改动；PR #38 的 overlay `store.ts` 与 `exported/app/companion/store.ts` 的差异仅 3 处（`row-patch` import、`upsert` 的 outgoing 计算、注释），无越界改动。
+- 构建：`pnpm install --frozen-lockfile` → `pnpm --filter @bilimind/web spa` → `pnpm --filter @bilimind/web build`（`dist/main.cjs` 4786 KB）；`pnpm typecheck` 6 包 Done。
+
+### 8.2 复验结果（verified）
+
+| 检查 | 命令 / 位置 | 结果 |
+|---|---|---|
+| 浏览器缺陷探针 | `node apps/web/test/e2e-m3a-defects.mjs`（日志 `docs/qa/m3a-evidence/defects/d5-recheck-defects-run.txt`） | **FIXED D-5** `… subject_id=true pinned=true`；其余 8 个缺陷探针仍 DEFECT（未受影响）；D-1e 仍 FIXED |
+| API 守卫 | `apps/web/test/m3a-acceptance.test.ts`（`vitest run`） | **8/8 通过**（原 `it.fails` 已改为普通用例）；守卫用 `editFields(staleOnDeviceB, moveToCourse)`（SPA 的 `row-patch.ts`）算出 B 实际发送的 payload，断言其为 `{id, created_at, subject_id}`（不含 `pinned`），PATCH 后行仍 `{pinned: true, subject_id: course}` |
+| 浏览器 E2E | `BILIMIND_E2E_STRICT=1 node apps/web/test/e2e-m3a.mjs`（日志 `docs/qa/m3a-evidence/e2e-m3a-run.txt`） | **112/112 PASS**，exit 0；新增检查 `AC-DATA-03 a stale device's row-menu move keeps the pin the other device just set` PASS（截图 93） |
+| companion 单测 | `pnpm --filter @bilimind/companion test` | 8 files · **220 passed**（含 `row-patch.test.ts` 的 6 个，含 D-5 序列） |
+| web 套件 | `pnpm --filter @bilimind/web test` | 6 files · **73 passed** \| 4 expected fail（77；4 个 expected fail 属 DEV-54 m3b 守卫） |
+| 类型检查 | `pnpm typecheck` | 6 包 Done |
+
+回归面：PR #38 只改 SPA overlay 的 `upsert` outgoing payload 与 outbox 回放内容；新行仍整行 POST、显式 `null`/`false` 仍发送、无调用方依赖整行语义（`row-patch.test.ts` 覆盖）。`e2e-m3a` 全量 112 项与 companion 220 项证明既有语义未回归。
+
+### 8.3 守卫变更说明（为何不是简单翻转 `it.fails`）
+
+首轮 `it.fails('DATA-03 guard: …')` 直接 PATCH 旧整行 `{...staleOnDeviceB, subject_id}`；服务端 `PATCH` 本身就按字段覆盖，旧整行仍带 `pinned: false`，故仅翻转标记不会转绿。复验改动：
+- `apps/web/test/m3a-acceptance.test.ts`：守卫改为 `it('DATA-03 guard: … with the field-level payload the SPA sends')`，payload 由 SPA 同源的 `editFields`（`apps/companion/overlay/app/companion/row-patch.ts` → `merged/`）计算；断言未削弱（仍断言最终行 `{pinned: true, subject_id}`，并新增 payload 必须是字段级、不得含 `pinned`）。原「field-level PATCH 合并不丢字段；原始整行 PATCH 会覆盖」用例保留，标题与注释更正为服务端语义（SPA 已不再发整行）。
+- `apps/web/test/e2e-m3a.mjs`：AC-DATA-03 段新增真实双浏览器 context 的行级冲突检查（A `Pin to the top` → B 旧行 `Move to… → 课程` → 服务端 `{subject_id=true, pinned=true}`），把 PR #38 的 SPA 路径纳入将接入 `web smoke` 的 E2E 套件。
+
+### 8.4 残余与 AC-DATA-03 判定
+
+- **残余事实（verified）**：同一字段并发编辑仍是后写覆盖：`updateRow` 为 `{...row, ...fields}`（`apps/companion/overlay/shell/src/api/rows.ts:209-216`），无版本校验/ETag，客户端无冲突提示或冲突恢复 UI；离线/旧副本对同一字段的显式写入按到达顺序生效。`api-m3a` 保留的原始整行 PATCH 用例演示了服务端无版本保护。文档正文/白板走 Yjs CRDT，不受影响。
+- **影响判断**：严格按 AC-DATA-03「冲突按明确定义策略处理且结果可见、可恢复，不静默覆盖」，该残余仍不满足「可见/可恢复/不静默覆盖」——例如两设备同时改同一笔记标题，后到者胜，先到值无提示丢失（可手动重做恢复）。但单用户两设备场景下，行字段均为离散元数据操作（标题/置顶/移动/状态），发生概率低、损失限于单个字段值；D-5 修复已消除最常见的「改不同字段互相覆盖」类别。**判定：AC-DATA-03 保持「部分通过」**，直到 @wire 口径裁定或补齐冲突处理。
+- **建议路由**：先 @wire 裁定口径（推荐：把「文档 CRDT 合并 + 行字段字段级合并 + 同字段后写胜」定为已定义策略，明确单人场景同字段覆盖的恢复方式=重新操作，并同步更新 `docs/architecture/self-hosted-web.md:137`）；若 @wire 要求严格「冲突可见、可恢复」，再立 @valve（`updated_at`/版本前置条件 → 409）+ @palette（冲突提示：重载/覆盖选择）子项。不建议在口径未定前直接改服务端契约。

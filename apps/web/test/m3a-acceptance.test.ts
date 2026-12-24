@@ -8,6 +8,8 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fakeProvider, inPieces, type FakeReply } from '../../companion/test/fake-provider.ts'
+// The row-patch helper store.upsert uses (apps/companion/overlay/app/companion/row-patch.ts, generated into merged/).
+import { editFields } from '../../companion/merged/app/companion/row-patch.ts'
 import { call, KEY, login, parseEvents, PNG, startHost, type Running } from './helpers.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -221,7 +223,7 @@ describe('M3-A document sync (AC-NOTE-04, AC-BRD-08, AC-DATA-03)', () => {
     expect((await call(again.base, 'POST', `/api/companion/items/${pageId}/updates`, { token: tok2, body: { id: 'nope', update: b64(baseUpdate) } })).status).toBe(422)
   })
 
-  it('two devices: field-level PATCHes merge; a stale whole-row PATCH (what the SPA sends) can revert a field changed elsewhere', async () => {
+  it('two devices: field-level PATCHes merge; a raw whole-row PATCH (which the SPA no longer sends) can still revert a field changed elsewhere', async () => {
     const { h, token } = await start()
     const course = (await api(h, token, 'POST', '/api/companion/subjects', { title: 'Databases', format: 'path' })).json.data
     const noteId = crypto.randomUUID()
@@ -232,23 +234,34 @@ describe('M3-A document sync (AC-NOTE-04, AC-BRD-08, AC-DATA-03)', () => {
     const moved = await api(h, token, 'PATCH', `/api/companion/items/${noteId}`, { subject_id: course.id })
     expect(moved.json.data).toMatchObject({ pinned: true, subject_id: course.id })
 
-    // What store.upsert sends when the row existed: the whole row as the device last loaded it, not just the change.
+    // The server has no version check: a raw whole-row PATCH carrying a stale copy overwrites the field device A changed.
     const staleOnDeviceB = (await api(h, token, 'GET', `/api/companion/items/${noteId}`)).json.data
     staleOnDeviceB.pinned = false // device B loaded the note before device A pinned it
     const clobber = await api(h, token, 'PATCH', `/api/companion/items/${noteId}`, { ...staleOnDeviceB, title: 'Shared note (B)' })
     expect(clobber.status).toBe(200)
-    // Reproduced defect (AC-DATA-03): device A's pin is silently overwritten by device B's stale copy.
     expect(clobber.json.data).toMatchObject({ title: 'Shared note (B)', pinned: false })
   })
 
-  it.fails('DATA-03 guard: a concurrent pin on device A is kept when device B moves the same note', async () => {
+  it('DATA-03 guard: a concurrent pin on device A is kept when device B moves the same note with the field-level payload the SPA sends', async () => {
     const { h, token } = await start()
     const course = (await api(h, token, 'POST', '/api/companion/subjects', { title: 'Databases', format: 'path' })).json.data
     const noteId = crypto.randomUUID()
     await api(h, token, 'POST', '/api/companion/items', { id: noteId, kind: 'page', title: 'Shared note', meta: { template: 'blank' }, source: 'made' })
+    // Device B loads the note before device A pins it, so its copy still says pinned: false.
     const staleOnDeviceB = (await api(h, token, 'GET', `/api/companion/items/${noteId}`)).json.data
     await api(h, token, 'PATCH', `/api/companion/items/${noteId}`, { pinned: true })
-    await api(h, token, 'PATCH', `/api/companion/items/${noteId}`, { ...staleOnDeviceB, subject_id: course.id })
+
+    // Device B's "Move to… → course" against its stale copy: notes/actions.ts (moveMany -> refile) sends these fields,
+    // and store.upsert passes them through the SPA's editFields before the PATCH. If upsert ever sends the stale row
+    // again, `pinned` comes back and this guard fails.
+    const moveToCourse = { id: noteId, subject_id: course.id, session_id: null, topic_id: null, parent_id: null, position: 0 }
+    const outgoing = editFields(staleOnDeviceB, moveToCourse)
+    expect(outgoing).toEqual({ id: noteId, created_at: staleOnDeviceB.created_at, subject_id: course.id })
+    expect('pinned' in outgoing).toBe(false)
+
+    const moved = await api(h, token, 'PATCH', `/api/companion/items/${noteId}`, outgoing)
+    expect(moved.status).toBe(200)
+    expect(moved.json.data).toMatchObject({ pinned: true, subject_id: course.id })
     const row = (await api(h, token, 'GET', `/api/companion/items/${noteId}`)).json.data
     expect(row).toMatchObject({ pinned: true, subject_id: course.id })
   })

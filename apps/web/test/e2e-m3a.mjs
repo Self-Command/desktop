@@ -1534,6 +1534,29 @@ try {
       const boardAfter = await boardDocInfo(sharedBoard.id)
       check('AC-DATA-03 both devices recover the same merged whiteboard after reload', boardAfter.objects.some((o) => o.text === 'A sticky') && boardAfter.objects.some((o) => o.text === 'B sticky'))
       await shot(pageA, '92-two-device-board.png')
+
+      // Same row, two devices, different fields: A pins the note; B, still holding the row as it loaded it,
+      // files it under the course from its "…" menu. B's field-level PATCH must leave A's pin in place.
+      const rowNote = (await api('POST', '/companion/items', { id: crypto.randomUUID(), kind: 'page', title: 'Row conflict note', meta: { template: 'blank', props: { fresh: true } }, source: 'made' })).json.data
+      await pageA.goto(`${base}/app/notes`)
+      await devB.page.goto(`${base}/app/notes`)
+      await pageA.getByRole('button', { name: 'New note' }).waitFor({ timeout: 15_000 })
+      await devB.page.getByRole('button', { name: 'New note' }).waitFor({ timeout: 15_000 })
+      await pageA.getByRole('button', { name: 'More for Row conflict note' }).first().click()
+      await pageA.getByRole('menuitem', { name: /Pin to the top/ }).click()
+      await until(async () => (await api('GET', `/companion/items/${rowNote.id}`)).json?.data?.pinned === true, 8000)
+      await devB.page.getByRole('button', { name: 'More for Row conflict note' }).first().click()
+      await devB.page.getByRole('menuitem', { name: /Move to/ }).click()
+      const rowDialog = devB.page.getByRole('dialog')
+      await rowDialog.waitFor({ timeout: 8000 })
+      await rowDialog.getByRole('button', { name: new RegExp(course.title) }).first().click()
+      await rowDialog.waitFor({ state: 'detached', timeout: 8000 })
+      const rowAfter = await until(async () => {
+        const row = (await api('GET', `/companion/items/${rowNote.id}`)).json?.data
+        return row?.subject_id === course.id ? row : null
+      }, 8000)
+      check('AC-DATA-03 a stale device\'s row-menu move keeps the pin the other device just set', rowAfter?.pinned === true, `subject_id=${rowAfter?.subject_id === course.id} pinned=${rowAfter?.pinned}`)
+      await shot(pageA, '93-two-device-row-patch.png')
       await devB.context.close()
     } catch (error) { sectionFail('AC-DATA-03 two devices', error) }
 
