@@ -1,0 +1,14 @@
+GET /search?q=photosynthesis -> 404 {"message":"Not found."}
+POST /companion/links/unfurl -> 404 {"message":"Not found."}
+POST /companion/links/unfurl -> 404 {"message":"Not found."}
+POST /companion/imports/youtube -> 404 {"message":"Not found."}
+GET /companion/imports/classroom -> 404 {"message":"Not found."}
+POST /companion/imports/classroom/connect -> 404 {"message":"Not found."}
+GET /companion/imports/notion -> 200 {"data":{"available":false,"connected":false,"workspace":null}}
+POST /companion/imports/notion/connect -> 503 {"message":"Notion sign-in is not set up on this instance. Use the export .zip instead."}
+GET /companion/mcp/connections -> 404 {"message":"Not found."}
+GET /companion/connections -> 200 {"data":[]}
+GET /companion/calendar/feed -> 404 {"message":"Not found."}
+POST /companion/folders/pick -> 200 {"data":null}
+POST /companion/folders/upload -> 404 {"message":"Not found."}
+POST /materials -> 404 {"message":"Not found."}
