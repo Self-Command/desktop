@@ -168,7 +168,7 @@ export function createGoals(store: Store, ask: Ask) {
     const subjectTitle = clean(parts.subject_title) ?? sentence.slice(0, 80)
     const target = clean(parts.target)
     const finishLabel = clean(parts.finish_label)
-    const finishKind = ['exam', 'project', 'date', 'none'].includes(parts.finish_kind) ? parts.finish_kind : 'date'
+    const finishKind = ['exam', 'project', 'date'].includes(parts.finish_kind) ? parts.finish_kind : parts.finish_kind === 'none' ? null : 'date'
     const raw = stated !== null ? (stated * weeks) / SESSIONS_PER_TOPIC : weeks * 2
     const topicTarget = Math.max(8, Math.min(48, Math.round(raw)))
 
