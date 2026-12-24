@@ -28,6 +28,9 @@ RUN groupadd --system --gid 10001 bilimind \
     && chown -R bilimind:bilimind /data /app
 COPY --from=build /src/apps/web/dist/main.cjs /app/main.cjs
 COPY --from=build /src/apps/companion/spa /app/spa
+# Offline single-file course page: the built player template and its 3D object images (see apps/companion/overlay/shell/src/api/offline.ts).
+COPY --from=build /src/skills/bilimind/templates/player.html /app/skills/bilimind/templates/player.html
+COPY --from=build /src/skills/bilimind/assets /app/skills/bilimind/assets
 COPY --from=build /src/deploy/scripts /app/ops
 COPY --from=build /src/LICENSE /app/LICENSE
 COPY --from=build /src/README.md /app/README.md
