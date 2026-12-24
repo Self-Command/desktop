@@ -85,5 +85,97 @@
   },
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
+  },
+  "reminders": {
+    "title": "Reminders",
+    "hint": "Worked out on this server from your plan, deadlines and flashcards. They show in Activity.",
+    "planLabel": "Today's plan",
+    "planSub": "One reminder each day your plan has something in it.",
+    "deadlinesLabel": "Deadlines and exams",
+    "deadlinesSub": "A reminder when a deadline or exam is less than 24 hours away.",
+    "reviewsLabel": "Flashcards due",
+    "reviewsSub": "One reminder on days when cards are due for review.",
+    "browserLabel": "Browser notifications",
+    "browserSub": "Show new reminders as browser notifications while BiliMind is open in a tab.",
+    "browserOn": "On for this browser. Notifications show while BiliMind is open in a tab.",
+    "browserUnsupported": "This browser can't show notifications. Reminders still show in Activity.",
+    "browserInsecure": "Browser notifications need an HTTPS address or localhost. Reminders still show in Activity.",
+    "browserDenied": "This browser is blocking notifications for BiliMind. Allow them in your browser's site settings, then check again.",
+    "browserNotAllowed": "Notifications weren't allowed. Turn the switch on again to ask once more.",
+    "browserNeedsPermission": "Allow notifications when your browser asks, or allow them in site settings.",
+    "recheck": "Check again",
+    "allow": "Allow notifications"
+  },
+  "activity": {
+    "remindersOff": "Reminders are off. Turn them on in Settings → Preferences.",
+    "openReminderSettings": "Open reminder settings",
+    "error": "Couldn't load your notifications.",
+    "errorHint": "Check that BiliMind is running, then try again."
+  },
+  "sandbox": {
+    "consentTitle": "Baixar o ambiente {lang}?",
+    "consentBody": "O ambiente {lang} roda em um worker WebAssembly isolado neste navegador, não no servidor. Ele é baixado uma vez de {source}.",
+    "consentAllow": "Permitir download",
+    "consentDeny": "Agora não",
+    "consentWaiting": "aguardando permissão para baixar",
+    "consentDeniedTitle": "O ambiente {lang} não foi baixado.",
+    "consentDenied": "Você pode continuar programando; permita o download quando quiser.",
+    "offline": "Parece que você está offline. Reconecte-se e tente novamente.",
+    "retry": "Tentar novamente",
+    "unsupported": "Este navegador não consegue executar o sandbox porque os Web Workers não estão disponíveis."
+  },
+  "confidence": {
+    "own": "Set by you",
+    "heard": "Heard in class, not official",
+    "shared": "Shared in a chat, not official"
+  },
+  "deadline": {
+    "actions": "More for {title}",
+    "add": "Add a deadline",
+    "cancel": "Cancel",
+    "course": "Course",
+    "create": "Add deadline",
+    "created": "Added {title}",
+    "date": "Date",
+    "dateHint": "Leave empty if the date is not set yet.",
+    "delete": "Delete deadline",
+    "deleteBody": "It is removed from Today, Due, the calendar and this course's deadlines.",
+    "deleteConfirm": "Delete {title}",
+    "deleted": "Deleted {title}",
+    "deleteTitle": "Delete {title}?",
+    "edit": "Edit deadline",
+    "errDelete": "That deadline wasn't deleted. Try again.",
+    "errRequired": "Add a title and pick a course.",
+    "errWeight": "Enter a weight between 0 and 100.",
+    "keep": "Keep it",
+    "kind": "Type",
+    "location": "Where",
+    "locationPlaceholder": "Room, link, or place",
+    "new": "New deadline",
+    "pickCourse": "Pick a course",
+    "save": "Save changes",
+    "saved": "Saved {title}",
+    "time": "Time",
+    "timeHint": "Leave empty for all day.",
+    "title": "Title",
+    "titlePlaceholder": "What is due",
+    "weight": "Weight, %",
+    "weightHint": "Optional. How much it counts towards the grade."
+  },
+  "settings": {
+    "prefs": {
+      "dateFormat": "Date format",
+      "dateFormatHint": "How dates are written across BiliMind.",
+      "errFormat": "That date format didn't save. Try again.",
+      "errZone": "That time zone didn't save. Try again.",
+      "fmt": {
+        "dmy": "Day month (29 Oct)",
+        "mdy": "Month day (Oct 29)",
+        "ymd": "Year month day (2026-10-29)"
+      },
+      "formatSaved": "Date format updated",
+      "timezoneSub": "Today, deadlines and classes are shown in this zone.",
+      "zoneSaved": "Time zone updated"
+    }
   }
 }

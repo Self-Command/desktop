@@ -1,6 +1,7 @@
 // The shapes the lesson page reads, from the records: same fields as the hosted API. What a learner must not see before
 // answering (keys, reference answers) never leaves here: the player polls these while it renders the lesson.
 import { LABEL } from '@bilimind/core'
+import { ORIGIN } from '../origin.ts'
 import type { Raw, Rec, Store } from '../store.ts'
 import type { DraftState } from './writer.ts'
 
@@ -121,15 +122,13 @@ export function blockWire(b: Rec): Raw {
   }
 }
 
-const ORIGIN = 'app://bilimind'
-
-export function attachmentWire(a: Rec): Raw {
+export function attachmentWire(a: Rec, origin = ORIGIN): Raw {
   const kind = a.mime?.startsWith('image/') ? 'image' : a.mime === 'application/pdf' ? 'pdf' : a.mime?.startsWith('audio/') ? 'audio' : a.mime?.startsWith('video/') ? 'video'
     : a.mime === 'application/zip' ? 'file' : 'document'
   const label = { image: 'Image', pdf: 'PDF', audio: 'Audio', video: 'Video', document: 'Document', file: 'File' }[kind]
   return {
     uuid: a.uuid, node_id: a.node_id, name: a.name, mime: a.mime, kind, kind_label: label, bytes: a.bytes, width: a.width ?? null, height: a.height ?? null,
-    caption: a.caption ?? null, position: a.position, url: `${ORIGIN}/api/attachments/${a.uuid}/file`, created_at: a.created_at,
+    caption: a.caption ?? null, position: a.position, url: `${origin}/api/attachments/${a.uuid}/file`, created_at: a.created_at,
   }
 }
 
@@ -196,7 +195,7 @@ export function neighboursOf(store: Store, node: Rec): { before: Rec[]; after: R
   }
 }
 
-export function nodeWire(store: Store, node: Rec, draft?: DraftState | null): Raw {
+export function nodeWire(store: Store, node: Rec, draft?: DraftState | null, origin = ORIGIN): Raw {
   const course = store.rec('course', node.course_id)
   const { before, after } = neighboursOf(store, node)
   const live = store.recs('assessment', node.id).filter(isLive).sort(byPosition)
@@ -204,7 +203,7 @@ export function nodeWire(store: Store, node: Rec, draft?: DraftState | null): Ra
     ...nodeSummary(node),
     ...(node.status === 'queued' || node.status === 'generating' ? { draft: draft ?? null } : {}),
     blocks: store.recs('block', node.id).sort(byPosition).map(blockWire),
-    attachments: store.recs('attachment', node.id).sort(byPosition).map(attachmentWire),
+    attachments: store.recs('attachment', node.id).sort(byPosition).map((a) => attachmentWire(a, origin)),
     assessments: live.map((a) => assessmentWire(store, a)),
     prerequisites: before.sort(byPlace).map(brief),
     next_nodes: after.sort(byPlace).map(brief),
