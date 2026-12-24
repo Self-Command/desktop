@@ -574,7 +574,7 @@ describe('M3-A chat actions and imports (AC-NOTE-03/06/08, AC-NOTE-09/11, AC-BRD
     expect(offered.map((a: any) => a.type)).toEqual(expect.arrayContaining(['create_page', 'create_cards', 'create_board', 'quiz']))
   })
 
-  it('uploads keep readable documents and images, refuse script-bearing html with a reason, and serve the bytes back', async () => {
+  it('uploads keep readable documents and images, extract HTML to plain text, refuse SVG, and serve the bytes back', async () => {
     const { h, token } = await start()
     const upload = (bytes: Uint8Array | Buffer, name: string, type: string) => call(h.base, 'POST', '/api/companion/items/upload', { token, body: uploadForm(bytes, name, type) })
 
@@ -600,14 +600,28 @@ describe('M3-A chat actions and imports (AC-NOTE-03/06/08, AC-NOTE-09/11, AC-BRD
     expect(img.status).toBe(200)
     expect(Buffer.from(await img.arrayBuffer()).equals(PNG)).toBe(true)
 
-    // Script-capable types never enter the origin, whatever their extension claims.
-    const html = await upload(Buffer.from('<!doctype html><html><body>Hello</body></html>'), 'page.html', 'text/html')
-    expect(html.status).toBe(422)
-    expect(html.json.errors.file[0]).toMatch(/cannot attach that kind of file/i)
-    const htmlAsTxt = await upload(Buffer.from('<!doctype html><html><body>Hello</body></html>'), 'page.txt', 'text/plain')
-    expect(htmlAsTxt.status).toBe(422)
+    // HTML is accepted only as extracted plain text (R5): the raw page never reaches disk or a response.
+    const html = await upload(Buffer.from('<!doctype html><html><head><title>Page title</title></head><body><h1>Hello</h1><script>alert(1)</script></body></html>'), 'page.html', 'text/html')
+    expect(html.status).toBe(201)
+    expect(html.json.data).toMatchObject({ kind: 'file', title: 'page.html', meta: { mime: 'text/plain', source_mime: 'text/html', extracted: true } })
+    const htmlServed = await call(h.base, 'GET', `/api/companion-files/${html.json.data.id}`, { token })
+    expect(htmlServed.status).toBe(200)
+    expect(htmlServed.headers.get('content-type')).toBe('text/plain')
+    expect(htmlServed.headers.get('content-disposition')).toMatch(/^attachment;/)
+    expect(htmlServed.text).toBe('Page title\nHello')
+
+    // HTML bytes are recognised whatever the extension claims, and still saved as extracted plain text.
+    const htmlAsTxt = await upload(Buffer.from('<!doctype html><html><body><p>Hello from a .txt</p></body></html>'), 'page.txt', 'text/plain')
+    expect(htmlAsTxt.status).toBe(201)
+    expect(htmlAsTxt.json.data).toMatchObject({ title: 'page.txt', meta: { mime: 'text/plain', source_mime: 'text/html', extracted: true } })
+    expect((await call(h.base, 'GET', `/api/companion-files/${htmlAsTxt.json.data.id}`, { token })).text).toBe('Hello from a .txt')
+
+    // Script-capable types never enter the origin.
     const svg = await upload(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'pic.svg', 'image/svg+xml')
     expect(svg.status).toBe(422)
+    const scriptLed = await upload(Buffer.from('<script>alert(1)</script><p>hi</p>'), 'script.html', 'text/html')
+    expect(scriptLed.status).toBe(422)
+    expect(scriptLed.json.errors.file[0]).toMatch(/cannot attach that kind of file/i)
   })
 })
 
