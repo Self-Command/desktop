@@ -36,13 +36,6 @@
     "basedOnValue": "BiliMind open-source repository (bilimind/desktop)",
     "version": "Version"
   },
-  "folder": {
-    "short": "Not available in this self-hosted version",
-    "badge": "Unavailable",
-    "title": "Build from a folder isn't available yet",
-    "body": "This self-hosted build cannot build a course from a folder yet. Upload files or paste text instead.",
-    "upload": "Upload files"
-  },
   "logs": {
     "tab": "Local logs",
     "intro": "What this instance has done: AI requests, spending, backups and account changes. Kept on this server only.",
