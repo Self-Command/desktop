@@ -7,7 +7,7 @@
 
 
  Test Files  10 passed (10)
-      Tests  142 passed | 8 expected fail (150)
-   Start at  02:49:24
-   Duration  105.48s (tests 52%, import 30%, transform 18%)
+      Tests  143 passed | 7 expected fail (150)
+   Start at  04:21:42
+   Duration  68.33s (tests 70%, import 23%, transform 7%)
 

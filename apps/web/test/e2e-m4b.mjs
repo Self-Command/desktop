@@ -175,8 +175,12 @@ try {
     if (!subject || !welcome || !board) throw new Error('the host did not seed the sample course/page/board')
     const PHRASE = 'BiliMind is where you learn anything'
     const courseTitle = subject.title
+    const KEY = `sk-${'a'.repeat(24)}`
+    const CUSTOM_KEY = 'custom-key-e2e-9f8e7d6c5b4a'
 
     // Seed the data the exports and the settings have to reflect.
+    const seededCred = await api('POST', '/credentials', { body: { provider: 'deepseek', key: KEY } })
+    if (seededCred.status !== 201) throw new Error(`seeding the preset key failed: ${seededCred.status} ${seededCred.text.slice(0, 120)}`)
     await post('/companion/deadlines', { subject_id: subject.id, kind: 'quiz', title: 'M4 Quiz', due_at: wire(Date.now() + 86_400_000) })
     await post('/companion/plan-tasks', { id: uuid(), date: localDayKey(0), kind: 'own', title: 'M4 task', minutes: 15, subject_id: subject.id, position: 50 })
     await post('/companion/cards', { id: uuid(), subject_id: subject.id, front: 'M4 card front', back: 'M4 card back', due_at: wire(Date.now() - 3_600_000) })
@@ -221,29 +225,35 @@ try {
     let courseMenu = []
     let boardMenu = []
 
-    // -------- Settings tabs and the official settings surface (AC-SET-05/06/08/11/12, EXP-04/07) --------
-    await runSection('settings-tabs', async () => {
-      await pageA.goto(`${base}/app/settings?section=keys`)
-      await pageA.getByRole('heading', { name: 'Settings' }).waitFor({ timeout: 20_000 })
+    // -------- Settings: 9 tabs, real Usage page, deep links (AC-SET-08/12) --------
+    await runSection('settings', async () => {
+      await pageA.goto(`${base}/app/settings`)
+      await pageA.getByRole('heading', { level: 2, name: 'Usage' }).waitFor({ timeout: 20_000 })
       const tabs = (await pageA.locator('nav[aria-label="Settings"] button').allInnerTexts()).map((t) => t.trim())
-      await shot(pageA, '01-settings-ai-key')
-      const settingsText = await pageA.locator('main').innerText()
-      const official = ['Usage', 'Preferences', 'Integrations', 'Account', 'Plan & billing', 'API keys', 'Team']
-      const missing = official.filter((t) => !tabs.some((x) => x.toLowerCase() === t.toLowerCase()))
-      xfail('AC-SET-08 all seven official settings tabs exist', missing.length === 0, `present=${tabs.join('|')} missing=${missing.join('|')}`)
-      check('settings offers at least Preferences and the self-hosted key/log tabs', tabs.includes('Preferences') && tabs.includes('AI key') && tabs.includes('Local logs'), tabs.join('|'))
+      check('AC-SET-08 web settings shows the seven official tabs plus Spending and Local logs',
+        JSON.stringify(tabs) === JSON.stringify(['Usage', 'Spending', 'Preferences', 'Integrations', 'Account', 'Plan & billing', 'API keys', 'Team', 'Local logs']), tabs.join(' | '))
+      check('AC-SET-08 /app/settings defaults to Usage on the web host', (await pageA.getByRole('button', { name: 'Usage', exact: true }).getAttribute('aria-current')) === 'page')
+      await pageA.getByText('$0.00').first().waitFor({ timeout: 15_000 })
+      const usageEmptyText = await pageA.locator('main').innerText()
+      check('AC-SET-12 Usage shows the empty-ledger state honestly ($0.00, no fake plan or credits)',
+        usageEmptyText.includes('$0.00') && usageEmptyText.includes('Costs appear here after your first request to your model provider.') && usageEmptyText.includes('No cost recorded this week yet.')
+        && !/Upgrade to Pro|Credits|Top up|per month/i.test(usageEmptyText), usageEmptyText.replace(/\s+/g, ' ').slice(0, 90))
+      await shot(pageA, '01-settings-usage-empty')
 
-      await pageA.goto(`${base}/app/settings?section=usage`)
-      await pageA.waitForTimeout(900)
-      const usageText = await pageA.locator('main').innerText()
-      await shot(pageA, '02-settings-usage-section')
-      // The Settings → Usage tab is still pending DEV-93; the server route is real ledger data since DEV-89.
-      xfail('AC-SET-12 settings → Usage is a real self-hosted usage page', /Today|This week|% used/i.test(usageText) && !/API keys/.test(usageText), usageText.replace(/\s+/g, ' ').slice(0, 80))
       const ledger = join(dataDir, 'config', 'ledger.jsonl')
       const hadLedger = existsSync(ledger)
       const ledgerBefore = hadLedger ? readFileSync(ledger, 'utf8') : ''
-      writeFileSync(ledger, `${ledgerBefore}${JSON.stringify({ ts: new Date().toISOString(), course: '', cmd: 'companion_ask', provider: 'custom', model: 'e2e-model', prompt_tokens: 10, completion_tokens: 5, cost_usd: 0.5, cached: false })}\n`)
+      writeFileSync(ledger, `${ledgerBefore}${JSON.stringify({ ts: new Date().toISOString(), course: '', cmd: 'companion_ask', provider: 'deepseek', model: 'e2e-model', prompt_tokens: 10, completion_tokens: 5, cost_usd: 0.5, cached: false })}\n`)
       try {
+        await pageA.reload()
+        await pageA.getByText('$0.50').first().waitFor({ timeout: 15_000 })
+        const usageText = await pageA.locator('main').innerText()
+        const barValue = await pageA.getByRole('progressbar', { name: 'Today' }).getAttribute('aria-valuenow')
+        check('AC-SET-12 settings → Usage shows the real ledger: today, daily cap and percent of limit',
+          usageText.includes('$0.50') && usageText.includes('of $2.00') && usageText.includes('25% of daily limit') && usageText.includes('Resets at') && barValue === '25', `bar=${barValue}`)
+        check('AC-SET-12 Usage shows this week and the by-stage split with no fake plan or credits',
+          usageText.includes('This week') && usageText.includes('$0.50') && usageText.includes('This week by kind of work') && usageText.includes('Chat 100%') && !/Upgrade to Pro|Credits|Top up|per month/i.test(usageText))
+        await shot(pageA, '02-settings-usage-ledger')
         const usageData = (await api('GET', '/companion/usage')).json?.data
         const spendData = (await api('GET', '/companion/spending')).json?.data
         check('AC-SET-12 /companion/usage reports real ledger usage (not the zero placeholder)',
@@ -254,33 +264,254 @@ try {
             && usageData.on.some((row) => row.stage === 'companion_ask' && row.usd === 0.5 && row.percent === 100)
             && usageData.caps?.day_usd === spendData.caps?.day_usd,
           JSON.stringify({ today: usageData?.today_usd, week: usageData?.week_usd, on: usageData?.on, plan: usageData?.plan }))
+        await pageA.getByRole('link', { name: 'Limits, by course and recent calls' }).click()
+        await pageA.waitForURL((url) => url.searchParams.get('section') === 'spending', { timeout: 10_000 })
+        await pageA.getByText(/daily limit/i).first().waitFor({ timeout: 15_000 })
+        const spendText = await pageA.locator('main').innerText()
+        check('AC-SET-12 Usage and Spending show the same ledger cost',
+          spendText.includes('$0.50 of your $2.00 daily limit') && (await pageA.getByRole('button', { name: 'Spending', exact: true }).getAttribute('aria-current')) === 'page', spendText.replace(/\s+/g, ' ').slice(0, 100))
       } finally {
         if (hadLedger) writeFileSync(ledger, ledgerBefore)
         else rmSync(ledger, { force: true })
       }
 
-      await pageA.goto(`${base}/app/settings?section=account`)
-      await pageA.waitForTimeout(700)
-      const accountText = await pageA.locator('main').innerText()
-      await shot(pageA, '03-settings-account-section')
-      xfail('AC-EXP-04 settings offers "Back up everything / Download everything"', /Back up everything|Download everything/i.test(accountText), accountText.replace(/\s+/g, ' ').slice(0, 60))
-      xfail('AC-EXP-07 / AC-SET-06 settings offers export-all and delete-all data with confirmation', /Delete account|Delete my account/i.test(accountText) && /Back up|download/i.test(accountText))
-      xfail('AC-SET-05 settings → Integrations manages connected apps and calendar subscriptions', /Integrations/i.test(await pageA.locator('nav[aria-label="Settings"]').innerText()))
+      // Deep links and the unknown-section fallback.
+      await pageA.goto(`${base}/app/settings?section=not-a-section`)
+      await pageA.getByRole('heading', { level: 2, name: 'Usage' }).waitFor({ timeout: 20_000 })
+      check('AC-SET-08 an unknown ?section falls back to Usage (no blank page)', (await pageA.getByRole('button', { name: 'Usage', exact: true }).getAttribute('aria-current')) === 'page')
+      for (const [section, tab] of [['plan', 'Plan & billing'], ['team', 'Team'], ['logs', 'Local logs'], ['integrations', 'Integrations'], ['account', 'Account'], ['keys', 'API keys'], ['preferences', 'Preferences'], ['spending', 'Spending']]) {
+        await pageA.goto(`${base}/app/settings?section=${section}`)
+        await pageA.getByRole('button', { name: tab, exact: true }).waitFor({ timeout: 20_000 })
+        await pageA.waitForTimeout(500)
+        check(`AC-SET-08 ?section=${section} deep link opens ${tab}`, (await pageA.getByRole('button', { name: tab, exact: true }).getAttribute('aria-current')) === 'page')
+      }
+      await pageA.goto(`${base}/app/settings?section=plan`)
+      await pageA.getByText('This instance is self-hosted for one user.').waitFor({ timeout: 20_000 })
+      const planText = await pageA.locator('main').innerText()
+      check('AC-SET-08 Plan & billing states the honest single-user state with no fake plan or price',
+        planText.includes('There is no plan, subscription, billing or credits here.') && planText.includes('Local (single user)') && planText.includes('None — nothing is billed here.')
+        && !/Upgrade|Buy credits|Checkout|\$\d+(\.\d+)?\s*\/\s*(month|mo|year)/i.test(planText))
+      await pageA.goto(`${base}/app/settings?section=team`)
+      await pageA.getByText('This instance has one account.').waitFor({ timeout: 20_000 })
+      const teamText = await pageA.locator('main').innerText()
+      check('AC-SET-08 Team shows the single account and no fake invite controls', teamText.includes('Owner · the only account on this instance') && !/Invite|Add member|Send invitation/i.test(teamText))
+      await pageA.goto(`${base}/app/settings?section=logs`)
+      await pageA.getByRole('heading', { level: 2, name: 'Local logs' }).waitFor({ timeout: 20_000 })
+      const logsText = await pageA.locator('main').innerText()
+      check('AC-SET-08 Local logs keeps the server-only log view', logsText.includes('Kept on this server only.') && logsText.includes('Export logs'))
+    })
 
-      await pageA.goto(`${base}/app/settings?section=keys`)
-      await pageA.waitForTimeout(700)
-      const keysText = await pageA.locator('main').innerText()
-      const hasCustomFields = /base url|custom provider|model.*fast|smart/i.test(keysText)
-      xfail('AC-SET-11 settings → API keys can configure a custom OpenAI-compatible provider (base URL, fast/smart models)', hasCustomFields, keysText.replace(/\s+/g, ' ').slice(0, 80))
-      // Provider choices are the two presets only — no bilimind provider, no custom endpoint.
-      await pageA.getByRole('button', { name: /Paste your own key/ }).click()
-      const providerFormText = await pageA.locator('main').innerText()
-      await pageA.waitForTimeout(300)
-      const providerOptions = await pageA.locator('main select').first().evaluateAll((els) => els.flatMap((e) => [...e.options].map((o) => `${o.value}:${o.textContent.trim()}`)))
-      check('AC-SET-11 provider choices are the presets only (DeepSeek / OpenRouter), no bilimind or custom provider',
-        providerOptions.join(',') === 'openrouter:OpenRouter,deepseek:DeepSeek' && !/base url|model/i.test(providerFormText),
-        providerOptions.join(','))
-      await pageA.getByRole('button', { name: /Cancel/ }).click().catch(() => undefined)
+    // -------- API keys: custom OpenAI-compatible provider through the real host (AC-SET-11) --------
+    await runSection('api-keys', async () => {
+      const credentialPosts = []
+      const onRequest = (request) => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/credentials') credentialPosts.push(request) }
+      pageA.on('request', onRequest)
+      try {
+        await pageA.goto(`${base}/app/settings?section=keys`)
+        await pageA.getByRole('heading', { level: 2, name: 'API keys' }).waitFor({ timeout: 20_000 })
+        await pageA.getByText(/In use: DeepSeek/).waitFor({ timeout: 15_000 })
+        const keyListText = await pageA.locator('main').innerText()
+        check('AC-SET-11 API keys shows the active preset summary and masked key', keyListText.includes('In use: DeepSeek') && keyListText.includes('ends in') && keyListText.includes(KEY.slice(-4)))
+        await shot(pageA, '03-settings-api-keys')
+
+        await pageA.getByRole('button', { name: /Paste your own key/ }).click()
+        await pageA.locator('#cred-provider').waitFor({ timeout: 10_000 })
+        const providerOptions = await pageA.locator('#cred-provider').evaluateAll((els) => els.flatMap((e) => [...e.options].map((o) => `${o.value}:${o.textContent.trim()}`)))
+        check('AC-SET-11 provider choices offer Custom (OpenAI-compatible) and never bilimind',
+          providerOptions.includes('custom:Custom (OpenAI-compatible)') && providerOptions.includes('deepseek:DeepSeek') && providerOptions.includes('openrouter:OpenRouter') && !providerOptions.some((o) => /bilimind/i.test(o)), providerOptions.join(','))
+        await pageA.locator('#cred-provider').selectOption('custom')
+        await pageA.getByLabel('Base URL').waitFor({ timeout: 10_000 })
+        check('AC-SET-11 choosing Custom shows Base URL, Fast model and Smart model fields',
+          (await pageA.getByLabel('Base URL').isVisible()) && (await pageA.getByLabel('Fast model').isVisible()) && (await pageA.getByLabel('Smart model').isVisible()) && (await pageA.getByLabel('Secret key').isVisible()))
+
+        const postsBefore = credentialPosts.length
+        await pageA.getByRole('button', { name: 'Save key' }).click()
+        await pageA.getByText('Enter the base URL of your OpenAI-compatible endpoint.').waitFor({ timeout: 8_000 })
+        const validationText = await pageA.locator('form').innerText()
+        check('AC-SET-11 custom provider validation names the missing fields without a request',
+          validationText.includes('Enter the model name for fast work.') && validationText.includes('Enter the API key for this endpoint.') && credentialPosts.length === postsBefore)
+        await shot(pageA, '04-settings-api-keys-custom-form')
+
+        await pageA.getByLabel('Base URL').fill('https://desktop-api.bilimind.com/v1')
+        await pageA.getByLabel('Fast model').fill('e2e-fast')
+        await pageA.getByLabel('Secret key').fill(CUSTOM_KEY)
+        await pageA.getByRole('button', { name: 'Save key' }).click()
+        await pageA.getByText("The official BiliMind service can't be used here. Enter your own OpenAI-compatible endpoint.").waitFor({ timeout: 8_000 })
+        check('AC-SET-11 a bilimind.com base URL is refused client-side before any request', credentialPosts.length === postsBefore)
+
+        await pageA.getByLabel('Base URL').fill('http://127.0.0.1:9/v1/')
+        await pageA.getByLabel('Fast model').fill('e2e-fast')
+        await pageA.getByLabel('Smart model').fill('e2e-smart')
+        await pageA.getByLabel('Secret key').fill(CUSTOM_KEY)
+        await pageA.getByLabel('Label').fill('E2E custom')
+        const saveResp = pageA.waitForResponse((r) => r.url().endsWith('/api/credentials') && r.request().method() === 'POST', { timeout: 15_000 }).catch(() => null)
+        await pageA.getByRole('button', { name: 'Save key' }).click()
+        const saved = await saveResp
+        await pageA.getByText('Custom provider saved and in use.').waitFor({ timeout: 10_000 })
+        check('AC-SET-11 saving a custom provider succeeds through the real host', saved?.status() === 201, `status=${saved?.status()}`)
+        await pageA.waitForTimeout(500)
+        const afterSaveText = await pageA.locator('main').innerText()
+        check('AC-SET-11 saved custom provider shows host, fast/smart models and last four, never the full key',
+          afterSaveText.includes('In use: Custom (127.0.0.1:9)') && afterSaveText.includes('fast e2e-fast') && afterSaveText.includes('smart e2e-smart') && afterSaveText.includes(CUSTOM_KEY.slice(-4)) && !afterSaveText.includes(CUSTOM_KEY),
+          afterSaveText.replace(/\s+/g, ' ').slice(0, 120))
+        const creds = (await api('GET', '/credentials')).json.data
+        const custom = creds.find((c) => c.provider === 'custom')
+        check('AC-SET-11 the stored custom credential is active with base_url and models, key only as last four',
+          Boolean(custom) && custom.active === true && custom.base_url === 'http://127.0.0.1:9/v1' && custom.models?.fast === 'e2e-fast' && custom.models?.smart === 'e2e-smart' && custom.last_four === CUSTOM_KEY.slice(-4) && !JSON.stringify(creds).includes(CUSTOM_KEY),
+          JSON.stringify(custom))
+        const logs = (await api('GET', '/logs?limit=500')).json
+        check('AC-SET-11 the acceptance log never contains the custom key', !JSON.stringify(logs).includes(CUSTOM_KEY))
+        await shot(pageA, '05-settings-api-keys-saved')
+      } finally {
+        pageA.off('request', onRequest)
+      }
+    })
+
+    // -------- Integrations directory and real calendar subscription link (AC-SET-05, AC-HOST-04) --------
+    await runSection('integrations', async () => {
+      await pageA.goto(`${base}/app/settings?section=integrations`)
+      await pageA.getByRole('heading', { level: 2, name: 'Integrations' }).waitFor({ timeout: 20_000 })
+      await pageA.locator('[data-integration]').first().waitFor({ timeout: 20_000 })
+      const rows = await pageA.locator('[data-integration]').count()
+      const directoryText = await pageA.locator('main').innerText()
+      const groups = ['School', 'Calendar', 'Files & notes', 'Videos & courses', 'Cards', 'AI assistants', 'Chat & email'].filter((g) => directoryText.includes(g))
+      check('AC-SET-05 Integrations lists the 20 official entries in 7 groups', rows === 20 && groups.length === 7, `rows=${rows} groups=${groups.length}`)
+      const moodleText = await pageA.locator('[data-integration="moodle"]').innerText()
+      check('AC-SET-05 hosted integrations show the honest self-hosted state', moodleText.includes('Not available on this self-hosted instance') && !/Connect/.test(moodleText), moodleText.replace(/\s+/g, ' ').slice(0, 100))
+      await shot(pageA, '06-settings-integrations')
+      await pageA.getByRole('searchbox', { name: 'Find an app' }).fill('moodle')
+      await pageA.waitForFunction(() => document.querySelectorAll('[data-integration]').length === 1, { timeout: 5_000 })
+      check('AC-SET-05 Integrations search filters the directory', (await pageA.locator('[data-integration]').first().getAttribute('data-integration')) === 'moodle')
+      await pageA.getByRole('button', { name: 'Clear the search' }).click()
+      await pageA.waitForFunction(() => document.querySelectorAll('[data-integration]').length === 20, { timeout: 5_000 })
+
+      await pageA.goto(`${base}/app/settings?section=integrations&open=chatgpt`)
+      const chatgpt = pageA.getByRole('dialog')
+      await chatgpt.getByRole('heading', { name: 'ChatGPT' }).waitFor({ timeout: 15_000 })
+      const sheetText = await chatgpt.innerText()
+      check('AC-SET-05 ?open=chatgpt opens the hosted-limit sheet without fake Connect controls',
+        sheetText.includes("This connection runs through BiliMind's hosted services. This self-hosted instance does not use them, so the connection can't be made here.") && !/Connect|Reconnect|Sync now/.test(sheetText))
+      await chatgpt.getByRole('button', { name: 'Close' }).last().click()
+      await chatgpt.waitFor({ state: 'detached', timeout: 10_000 })
+
+      // Google Calendar: generate the real feed link, fetch it, rotate it and check the old link dies.
+      await pageA.goto(`${base}/app/settings?section=integrations`)
+      const calRow = pageA.locator('[data-integration="googlecalendar"]')
+      await calRow.waitFor({ timeout: 20_000 })
+      await calRow.getByRole('button', { name: /Set up|Manage/ }).click()
+      const calDialog = pageA.getByRole('dialog')
+      await calDialog.getByRole('heading', { name: 'Google Calendar' }).waitFor({ timeout: 15_000 })
+      const dialogText = await calDialog.innerText()
+      check('AC-HOST-04 calendar sheet keeps the official explanation',
+        dialogText.includes('Add this link in Google Calendar, Apple Calendar or Outlook as a calendar "from URL".') && dialogText.includes("What you change there doesn't come back."))
+      await calDialog.getByRole('button', { name: 'Make my calendar link' }).click()
+      await pageA.getByText('Your calendar link is ready').waitFor({ timeout: 10_000 })
+      const linkInput = calDialog.locator('input[readonly]')
+      const feedUrl = await linkInput.inputValue()
+      check('AC-HOST-04 the settings page generates a personal .ics link', /^https?:\/\/.+\/api\/companion\/feed\/[A-Za-z0-9_-]{32,128}\.ics$/.test(feedUrl), feedUrl.replace(/feed\/[^/]+/, 'feed/<token>'))
+      const ics = await fetch(feedUrl)
+      const icsBody = await ics.text()
+      check('AC-HOST-04 the generated link serves a calendar with the seeded deadline without a session', ics.status === 200 && (ics.headers.get('content-type') ?? '').includes('text/calendar') && icsBody.includes('BEGIN:VCALENDAR') && icsBody.includes('M4 Quiz'))
+      await calDialog.getByRole('button', { name: 'Shared it by mistake? Make a new link' }).click()
+      await calDialog.getByText('Calendars using the old link stop updating.').waitFor({ timeout: 5_000 })
+      await calDialog.getByRole('button', { name: 'Make a new link' }).click()
+      await pageA.getByText('New link made. The old one no longer works.').waitFor({ timeout: 10_000 })
+      const feedUrl2 = await linkInput.inputValue()
+      const oldStatus = (await fetch(feedUrl)).status
+      const newStatus = (await fetch(feedUrl2)).status
+      check('AC-HOST-04 "Make a new link" rotates the link and the old one stops working at once', feedUrl2 !== feedUrl && oldStatus === 404 && newStatus === 200, `old=${oldStatus} new=${newStatus}`)
+      await shot(pageA, '07-settings-integrations-calendar')
+      await calDialog.getByRole('button', { name: 'Close' }).click()
+      await calDialog.waitFor({ state: 'detached', timeout: 10_000 })
+      await calRow.getByText('Link made').waitFor({ timeout: 10_000 })
+      check('AC-HOST-04 the calendar row shows Link made / Manage after the link exists', await calRow.getByRole('button', { name: 'Manage' }).isVisible())
+    })
+
+    // -------- Account: profile, archive export, restore/delete entries (AC-SET-01/06/09, EXP-04..08) --------
+    await runSection('account', async () => {
+      await pageA.goto(`${base}/app/settings?section=account`)
+      await pageA.getByRole('heading', { level: 2, name: 'Profile' }).waitFor({ timeout: 20_000 })
+      const accountText = await pageA.locator('main').innerText()
+      check('AC-SET-01 Account profile shows initials and the honest avatar note',
+        accountText.includes("Avatar pictures aren't supported on this self-hosted instance; your initials are shown.") && accountText.includes('Display name'))
+      const initials = await pageA.locator('main span.rounded-full[aria-hidden="true"]').first().innerText().catch(() => '')
+      check('AC-SET-01 the profile shows the account initials', initials.trim() === 'O', `initials=${JSON.stringify(initials)}`)
+
+      const nameInput = pageA.getByLabel('Display name')
+      await nameInput.fill('Ada Lovelace')
+      const nameResp = pageA.waitForResponse((r) => r.url().includes('/api/auth/profile') && r.request().method() === 'PATCH', { timeout: 10_000 }).catch(() => null)
+      await pageA.getByRole('button', { name: 'Save', exact: true }).click()
+      await nameResp
+      await pageA.getByText('Saved', { exact: true }).waitFor({ timeout: 10_000 })
+      await pageA.reload()
+      await pageA.getByRole('heading', { level: 2, name: 'Profile' }).waitFor({ timeout: 20_000 })
+      const me = (await api('GET', '/auth/me')).json.user
+      const initials2 = await pageA.locator('main span.rounded-full[aria-hidden="true"]').first().innerText().catch(() => '')
+      check('AC-SET-01 display name saves through the real profile, persists across reload, and initials follow',
+        (await pageA.getByLabel('Display name').inputValue()) === 'Ada Lovelace' && me.name === 'Ada Lovelace' && initials2.trim() === 'AL', `initials=${JSON.stringify(initials2)}`)
+      await shot(pageA, '08-settings-account-profile')
+      // Restore the display name so the account menu selector below stays "Operator".
+      await pageA.getByLabel('Display name').fill('Operator')
+      await pageA.getByRole('button', { name: 'Save', exact: true }).click()
+      await pageA.getByText('Saved', { exact: true }).waitFor({ timeout: 10_000 }).catch(() => undefined)
+      await pageA.waitForTimeout(400)
+
+      check('AC-SET-06 Account offers export, backup, restore and delete entries',
+        accountText.includes('Back up everything') && accountText.includes('Download everything') && accountText.includes('Full backup') && accountText.includes('Download full backup') && accountText.includes('Restore from a backup') && accountText.includes('Delete my account'))
+      check('AC-EXP-04 the official archive is distinguished from the restorable full backup',
+        accountText.includes('For reading and other apps. Uploaded files, chats and settings are not in this archive — use Full backup for those.') && accountText.includes('AI keys are not included.'))
+
+      // Official "Download everything" archive: real client-side zip.
+      const archive = await downloadFrom(() => pageA.getByRole('button', { name: 'Download everything' }).click(), 30_000)
+      let archiveNames = []
+      if (archive) { try { archiveNames = Object.keys(unzipSync(new Uint8Array(archive.bytes))) } catch { archiveNames = [] } }
+      check('AC-EXP-04 settings downloads the official archive zip with pages, spreadsheet and flashcards',
+        Boolean(archive) && /^BiliMind backup \d{4}-\d{2}-\d{2}\.zip$/.test(archive.name)
+        && archiveNames.some((n) => /Pages\/M4 Lecture notes\.md$/.test(n)) && archiveNames.some((n) => /Pages\/M4 Lecture notes\.docx$/.test(n))
+        && archiveNames.some((n) => /\.xlsx$/.test(n)) && archiveNames.some((n) => /Cards\.csv$/.test(n)) && archiveNames.some((n) => /Cards for flashcard apps\.txt$/.test(n)),
+        archive ? `${archive.name} entries=${archiveNames.length}` : 'no download')
+
+      // Restore modal: warning, file validation, restore enabled; closes without touching data (DEV-90 pending).
+      await pageA.getByRole('button', { name: 'Restore from a backup…' }).click()
+      const restoreDialog = pageA.getByRole('dialog')
+      await restoreDialog.getByRole('heading', { name: 'Restore from a backup' }).waitFor({ timeout: 10_000 })
+      const restoreText = await restoreDialog.innerText()
+      await restoreDialog.locator('input[type="file"]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not a zip') })
+      await restoreDialog.getByText('Choose a BiliMind backup .zip file.').waitFor({ timeout: 5_000 })
+      const invalidRestoreDisabled = await restoreDialog.getByRole('button', { name: 'Restore everything' }).isDisabled()
+      await restoreDialog.locator('input[type="file"]').setInputFiles({ name: 'bilimind-backup-20261225T000000Z.zip', mimeType: 'application/zip', buffer: Buffer.from('PK\x03\x04restore') })
+      await restoreDialog.getByText(/bilimind-backup-20261225T000000Z\.zip/).waitFor({ timeout: 5_000 })
+      check('AC-EXP-06/AC-SET-06 the restore dialog warns, validates the file and enables restore only for a zip',
+        restoreText.includes('This replaces all current data and settings with the backup. Download a backup first if you want to keep what is here now.') && invalidRestoreDisabled && (await restoreDialog.getByRole('button', { name: 'Restore everything' }).isEnabled()))
+      await restoreDialog.getByRole('button', { name: 'Keep everything' }).click()
+      await restoreDialog.waitFor({ state: 'detached', timeout: 10_000 })
+
+      // Delete-all dialog: consequences + typed confirmation; closed with Keep my account (DEV-90 pending).
+      await pageA.getByRole('button', { name: 'Delete my account' }).click()
+      const deleteDialog = pageA.getByRole('dialog')
+      await deleteDialog.getByRole('heading', { name: 'Delete all data on this instance' }).waitFor({ timeout: 10_000 })
+      const deleteText = await deleteDialog.innerText()
+      const consequences = ['Courses, lessons and lesson content', 'Notes and whiteboards', 'AI chats', 'Flashcards, plans, tasks, deadlines and grades', 'Uploaded files, attachments and recordings', 'Settings and preferences', 'Local logs', "AI keys (you'll need to add them again)"]
+      await deleteDialog.getByLabel('Type DELETE to confirm').fill('delete')
+      const wrongPhraseDisabled = await deleteDialog.getByRole('button', { name: 'Delete everything' }).isDisabled()
+      await deleteDialog.getByLabel('Type DELETE to confirm').fill('DELETE')
+      const rightPhraseEnabled = await deleteDialog.getByRole('button', { name: 'Delete everything' }).isEnabled()
+      check('AC-EXP-07/AC-SET-09/AC-DATA-10 the delete dialog lists the consequences, warns and requires typing DELETE',
+        consequences.every((line) => deleteText.includes(line)) && deleteText.includes("This can't be undone. Download a full backup first if you want to keep anything.") && deleteText.includes('Nothing is kept except this instance itself and its sign-in') && wrongPhraseDisabled && rightPhraseEnabled)
+      await shot(pageA, '09-settings-account-delete-dialog')
+      await deleteDialog.getByRole('button', { name: 'Keep my account' }).click()
+      await deleteDialog.waitFor({ state: 'detached', timeout: 10_000 })
+      const subjectsAfter = (await api('GET', '/companion/subjects')).json.data.length
+      check('AC-EXP-07 keeping the account leaves all data in place', subjectsAfter > 0)
+
+      // Full backup on the current branch: DEV-90 is not in main yet -> a clear retryable error and no download.
+      const noPart = pageA.waitForEvent('download', { timeout: 2_500 }).catch(() => null)
+      await pageA.getByRole('button', { name: 'Download full backup' }).click()
+      const backupErrorShown = await pageA.getByText("The backup couldn't be made. Nothing was changed. Try again.").first().waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
+      const unexpected = await noPart
+      const retryVisible = await pageA.getByRole('button', { name: 'Try again' }).first().isVisible().catch(() => false)
+      check('AC-EXP-04/08 full backup without DEV-90 shows a clear retryable error and delivers no file', backupErrorShown && unexpected === null && retryVisible, unexpected ? `download ${unexpected.suggestedFilename()}` : `error=${backupErrorShown} retry=${retryVisible}`)
+      await shot(pageA, '10-settings-account-full-backup-error')
     })
 
     // -------- Page exports: Word, Markdown, plain text, print-to-PDF (AC-EXP-01/02) --------
@@ -291,7 +522,7 @@ try {
       await more.click()
       await pageA.locator('[role=menuitem]').first().waitFor({ timeout: 10_000 })
       pageMenu = (await pageA.locator('[role=menuitem]').allInnerTexts()).map((t) => t.split('\n')[0].trim())
-      await shot(pageA, '04-page-export-menu')
+      await shot(pageA, '11-page-export-menu')
       check('page menu offers the official exports', ['Download as Word', 'Download as Markdown', 'Download as plain text', 'Print or save as PDF'].every((x) => pageMenu.includes(x)), pageMenu.join(' | '))
       await pageA.keyboard.press('Escape')
 
@@ -325,7 +556,7 @@ try {
       await more.click()
       await pageA.locator('[role=menuitem]').first().waitFor({ timeout: 10_000 })
       boardMenu = (await pageA.locator('[role=menuitem]').allInnerTexts()).map((t) => t.split('\n')[0].trim())
-      await shot(pageA, '05-board-export-menu')
+      await shot(pageA, '12-board-export-menu')
       await pageA.keyboard.press('Escape')
       check('board menu offers PNG and PDF', boardMenu.includes('Download as PNG') && boardMenu.includes('Download as PDF'), boardMenu.join(' | '))
 
@@ -344,7 +575,7 @@ try {
       await actions.click()
       await pageA.locator('[role=menuitem]').first().waitFor({ timeout: 10_000 })
       courseMenu = (await pageA.locator('[role=menuitem]').allInnerTexts()).map((t) => t.split('\n')[0].trim())
-      await shot(pageA, '06-course-export-menu')
+      await shot(pageA, '13-course-export-menu')
       check('course menu offers "Download this course"', courseMenu.includes('Download this course'), courseMenu.join(' | '))
 
       const pending = pageA.waitForEvent('download', { timeout: 30_000 }).catch(() => null)
@@ -436,7 +667,7 @@ try {
       await actions.click()
       await pageA.getByRole('menuitem', { name: /Download this course/ }).click()
       const progress = await pageA.getByText(/Getting .* ready/).first().waitFor({ timeout: 6000 }).then(() => true).catch(() => false)
-      await shot(pageA, '07-export-progress-toast')
+      await shot(pageA, '14-export-progress-toast')
       await pending
       await pageA.unroute('**/api/companion/items/*/doc')
       check('AC-EXP-08 a long export shows a progress toast while it works', progress)
@@ -450,7 +681,7 @@ try {
       await openMenuAndClick(more, /Download as Markdown/)
       const errorShown = await pageA.getByText(/Couldn't make Welcome to BiliMind\.md/).first().waitFor({ timeout: 8000 }).then(() => true).catch(() => false)
       const halfFile = await noDownload
-      await shot(pageA, '08-export-failure-toast')
+      await shot(pageA, '15-export-failure-toast')
       check('AC-EXP-08 a failed export shows a clear error instead of a half file', errorShown && halfFile === null, halfFile ? `partial download ${halfFile.suggestedFilename()}` : '')
       await pageA.evaluate(() => { URL.createObjectURL = window.__realCreate }).catch(() => undefined)
       await pageA.waitForTimeout(400)
@@ -462,7 +693,7 @@ try {
     await runSection('preferences', async () => {
       await pageA.goto(`${base}/app/settings?section=preferences`)
       await pageA.locator('[role=switch][aria-labelledby="cp-quiet-label"]').waitFor({ timeout: 20_000 })
-      await shot(pageA, '09-settings-preferences')
+      await shot(pageA, '16-settings-preferences')
 
       // Language: applies at once and survives a reload.
       const lang = pageA.locator('main select').first()
@@ -482,7 +713,7 @@ try {
       await pageA.reload()
       await pageA.locator('main [role=switch]').first().waitFor({ timeout: 20_000 })
       const darkPersisted = (await pageA.evaluate(() => document.documentElement.getAttribute('data-theme'))) === 'dark'
-      await shot(pageA, '10-settings-preferences-dark')
+      await shot(pageA, '17-settings-preferences-dark')
       check('AC-SET-02 theme switch applies and persists across reload', darkPersisted)
 
       // Time zone: saved on the active goal and applied after a reload.
@@ -534,19 +765,13 @@ try {
       const me3 = (await api('GET', '/auth/me')).json.user
       check('AC-SET-10 "Make me try first" saves and persists', tfAfter === 'true' && me3.preferences?.companion?.try_first === true, `${tfAfter}`)
 
-      // Share my results: saves, and on a single-user instance the class view never claims a class exists.
-      const share = pageA.locator('[role=switch][aria-labelledby="cp-share-label"]')
-      const shareBefore = await share.getAttribute('aria-checked')
-      const shareResp = pageA.waitForResponse((r) => /\/api\/auth\/profile/.test(r.url()) && r.request().method() === 'PATCH', { timeout: 10_000 }).catch(() => null)
-      await share.click()
-      await shareResp
-      await pageA.reload()
-      await pageA.locator('[role=switch][aria-labelledby="cp-share-label"]').waitFor({ timeout: 20_000 })
-      const shareAfter = await pageA.locator('[role=switch][aria-labelledby="cp-share-label"]').getAttribute('aria-checked')
-      const me4 = (await api('GET', '/auth/me')).json.user
+      // Share my results: shown as a single-user fact (no switch), never as a fake class-sharing control.
+      const shareSwitch = await pageA.locator('[role=switch][aria-labelledby="cp-share-label"]').count()
+      const prefsText = await pageA.locator('main').innerText()
       const deadline = (await api('GET', '/companion/deadlines')).json.data[0]
       const klass = deadline ? (await api('GET', `/companion/deadlines/${deadline.id}/class`)).json.data : null
-      check('AC-SET-10 "Share my results with my class" saves; single-user class state is honest (no class, nothing sent)', shareBefore !== shareAfter && me4.preferences?.companion?.share_results === (shareAfter === 'true') && (!klass || (klass.possible === false && klass.sharing === false)), `${shareBefore} -> ${shareAfter}`)
+      check('AC-SET-10 "Share my results with my class" shows the honest single-user fact (no switch, no class, nothing sent)',
+        shareSwitch === 0 && prefsText.includes('No classes on this self-hosted instance. Nothing is shared with anyone.') && (!klass || (klass.possible === false && klass.sharing === false)), `switches=${shareSwitch}`)
 
       // Quiet AI: hides the AI entry points on notes and boards, kept per device, survives reload.
       await pageA.goto(`${base}/app/notes/${welcome.id}`)
@@ -560,7 +785,7 @@ try {
       await pageA.goto(`${base}/app/notes/${welcome.id}`)
       await pageA.getByText(PHRASE).first().waitFor({ timeout: 20_000 })
       const askQuiet = await pageA.locator('[aria-label="Ask Bili"]').count()
-      await shot(pageA, '11-quiet-ai-note')
+      await shot(pageA, '18-quiet-ai-note')
       await pageA.reload()
       await pageA.getByText(PHRASE).first().waitFor({ timeout: 20_000 })
       const askQuietReload = await pageA.locator('[aria-label="Ask Bili"]').count()
@@ -612,11 +837,10 @@ try {
       await pageA.getByRole('button', { name: /(Hide|Show) the course outline/ }).first().click()
       await pageA.waitForTimeout(400)
 
-      // Profile: avatar and display name have no control in settings.
+      // Profile: avatar and display name are in Account (verified there); the Preferences tab carries preferences only.
       await pageA.goto(`${base}/app/settings?section=preferences`)
       await pageA.waitForTimeout(1200)
-      const profileControls = await pageA.locator('main input[aria-label*="name" i], main input[name="name"], main input[aria-label*="avatar" i], main button[aria-label*="avatar" i]').count()
-      xfail('AC-SET-01 settings lets me set an avatar and display name', profileControls > 0, `controls=${profileControls}`)
+      check('AC-SET-01 Preferences carries language, theme, time zone, date format and reading preferences', (await pageA.locator('#cp-timezone').count()) === 1 && (await pageA.locator('#cp-date-format').count()) === 1)
     })
 
     // -------- Upload through the course UI, persistence, fault injection (AC-DATA-04/08) --------
@@ -633,7 +857,7 @@ try {
       const filed = await pageA.getByText('Filed under').first().waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
       await pageA.getByRole('button', { name: 'Show' }).first().click({ timeout: 5000 }).catch(() => undefined)
       await pageA.waitForTimeout(1200)
-      await shot(pageA, '12-course-materials-upload')
+      await shot(pageA, '19-course-materials-upload')
       const items = (await api('GET', '/companion/items')).json.data
       const uploaded = items.find((i) => i.title === 'm4-upload.png')
       check('AC-DATA-04 an upload from the course lands on disk and is listed in the course materials', filed && Boolean(uploaded) && uploaded.subject_id === subject.id, uploaded ? `id=${uploaded.id} subject=${uploaded.subject_id}` : 'missing')
@@ -651,7 +875,7 @@ try {
       const oldToken = cookies.find((c) => c.name === 'bilimind_token')?.value ?? ''
       await pageA.getByRole('button', { name: 'Account · Operator' }).first().click()
       const accountMenu = await pageA.locator('body').innerText()
-      xfail('AC-SET-09 account menu / settings offers "Delete account" (delete all data)', /Delete (my )?account/i.test(accountMenu))
+      check('AC-SET-09 the account menu offers Settings and Sign out (Delete account lives in Settings → Account)', /Settings/.test(accountMenu) && /Sign out/.test(accountMenu))
       await pageA.getByText('Sign out', { exact: true }).click()
       await waitPath(pageA, '/login')
       const revoked = await pageA.evaluate(async (t) => (await fetch('/api/auth/me', { headers: t ? { authorization: `Bearer ${t}` } : {} })).status, oldToken)
@@ -679,7 +903,7 @@ try {
         ])
         await faultChooser.setFiles({ name: 'm4-fault.png', mimeType: 'image/png', buffer: PNG_BYTES })
         faultShown = await pageA.getByText(/didn't upload|Couldn't add/).first().waitFor({ timeout: 8000 }).then(() => true).catch(() => false)
-        await shot(pageA, '13-upload-failure-toast')
+        await shot(pageA, '20-upload-failure-toast')
         const itemsAfterFault = (await api('GET', '/companion/items')).json.data
         check('AC-DATA-08 a failed upload shows a visible error, creates no item row and never reports success', faultShown && !itemsAfterFault.some((i) => i.title === 'm4-fault.png'))
       } finally {
@@ -725,12 +949,16 @@ try {
       await p.getByText('Download as Markdown', { exact: true }).click()
       const dl = await pending
       check('AC-EXP-09 phone browser can export/download a page (Markdown) with no dead button', Boolean(dl) && dl.suggestedFilename() === 'Welcome to BiliMind.md', dl?.suggestedFilename() ?? 'no download')
-      await shot(p, '14-phone-note-page')
+      await shot(p, '21-phone-note-page')
+      await p.goto(`${base}/app/settings`)
+      await p.getByRole('heading', { level: 2, name: 'Usage' }).waitFor({ timeout: 20_000 })
+      const phoneUsageOverflow = await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+      await shot(p, '22-phone-settings-usage')
       await p.goto(`${base}/app/settings?section=preferences`)
       await p.locator('main [role=switch]').first().waitFor({ timeout: 20_000 })
       const phoneOverflow = await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
-      await shot(p, '15-phone-settings-preferences')
-      check('AC-EXP-09 phone settings page has no horizontal overflow', phoneOverflow === false)
+      await shot(p, '23-phone-settings-preferences')
+      check('AC-EXP-09 phone settings (Usage and Preferences) has no horizontal overflow', phoneOverflow === false && phoneUsageOverflow === false, `usage=${phoneUsageOverflow} prefs=${phoneOverflow}`)
       await phone.close()
 
       const tablet = await browser.newContext({ viewport: { width: 768, height: 1024 }, locale: 'en-US', storageState })
@@ -739,7 +967,7 @@ try {
       await t.goto(`${base}/app/settings?section=preferences`)
       await t.locator('main [role=switch]').first().waitFor({ timeout: 20_000 })
       const tabletOverflow = await t.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
-      await shot(t, '16-tablet-settings-preferences')
+      await shot(t, '24-tablet-settings-preferences')
       check('tablet settings page has no horizontal overflow', tabletOverflow === false)
       await tablet.close()
     })
