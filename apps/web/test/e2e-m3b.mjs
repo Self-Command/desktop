@@ -964,7 +964,8 @@ try {
       await pageA.goBack()
       await waitText(pageA, 'Today', 25_000)
       await pageA.waitForTimeout(800)
-      const classBlock = pageA.getByRole('link', { name: /Grammar lab/ }).first()
+      // Inside <main>, and only the class link: the assistant dock beside it can also name the class.
+      const classBlock = pageA.locator('main a[href*="open=class"]').filter({ hasText: 'Grammar lab' }).first()
       if (await classBlock.count()) {
         await classBlock.scrollIntoViewIfNeeded()
         await classBlock.click()
