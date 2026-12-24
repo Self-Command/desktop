@@ -1001,6 +1001,20 @@ try {
       check('AC-NOTE-09 Print or save as PDF opens the print dialog with the page set out on its own', Boolean(printInfo) && printInfo[0].includes('Printable paragraph one.') && printInfo[0].includes('Export note'))
       await shot(pageA, '60-export-page.png')
 
+      // Import door: Notes "+ → From Notion" opens the real import screen, not the not-found fallback (D-2 / DEV-70).
+      await pageA.goto(`${base}/app/notes`)
+      await pageA.getByRole('button', { name: 'New note' }).click()
+      await pageA.getByRole('menu').waitFor({ timeout: 8000 })
+      await pageA.locator('[role="menu"] [role="menuitem"]').filter({ hasText: 'From Notion' }).click()
+      await pageA.waitForURL((url) => url.pathname === '/app/notion', { timeout: 15_000 })
+      await pageA.getByRole('heading', { name: 'Bring in your Notion' }).waitFor({ timeout: 15_000 })
+      const notionText = await pageA.locator('body').innerText()
+      check(
+        'AC-NOTE-09 Notes "From Notion" opens the real import screen, not the not-found fallback',
+        new URL(pageA.url()).pathname === '/app/notion' && /Bring in your Notion/i.test(notionText) && !/Nothing here\./i.test(notionText) && (await pageA.getByRole('button', { name: 'Choose the .zip' }).count()) === 1 && (await pageA.locator('#notion-pick').count()) === 0,
+        pageA.url(),
+      )
+
       // Phone: the same export menu works, nothing is a dead tap (AC-NOTE-10).
       const phoneCtx = await newContext({ width: 390, height: 844 })
       await phoneCtx.page.addInitScript(() => {
