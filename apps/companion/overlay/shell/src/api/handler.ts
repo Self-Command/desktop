@@ -14,6 +14,7 @@ import { chunksForCourse } from './lessons/grounding.ts'
 import { ACCEPTED, cleanName, MAX_UPLOAD_BYTES, serveFile, sniff } from './files.ts'
 import { lessonApi } from './lessons/routes.ts'
 import { createWriter } from './lessons/writer.ts'
+import { NOTION_PICKER_UNAVAILABLE, importNotionZip, notionStatus } from './imports/notion.ts'
 import { listNotifications, markRead } from './notifications.ts'
 import { empty, json, message, notFound, ok } from './respond.ts'
 import { removeStarterKit, seedStarterKit } from './starter.ts'
@@ -234,6 +235,7 @@ export function createApi(options: ApiOptions) {
 
     // Files first: the only route with a body that isn't JSON, and the only streams.
     if (method === 'POST' && path === '/companion/items/upload') return uploadItem(req)
+    if (method === 'POST' && path === '/companion/imports/notion') return notionZip(req)
     if (method === 'POST' && path === '/companion/ask') return ask(req)
     if (method === 'POST' && path === '/companion/folders/pick') return ok(await folders.pick())
     const proved = await proof.early(req, method, path)
@@ -360,6 +362,7 @@ export function createApi(options: ApiOptions) {
       }
       const subject = refOf('subject_id', 'subjects')
       const session = refOf('session_id', 'sessions')
+      const topic = refOf('topic_id', 'topics')
       const id = crypto.randomUUID()
       const stored = `${id}.${kind.extension}`
       // Written before the row, so a failed write leaves no row pointing at nothing.
@@ -370,6 +373,7 @@ export function createApi(options: ApiOptions) {
         id,
         subject_id: subject?.id ?? null,
         session_id: session?.id ?? null,
+        topic_id: topic?.id ?? null,
         kind: kind.mime.startsWith('image/') ? 'photo' : 'file',
         title: cleanName(file.name, kind.extension),
         meta: { path: stored, mime: kind.mime, size: bytes.length, ...(suggested ? { suggested_subject_id: suggested } : {}) },
@@ -377,6 +381,23 @@ export function createApi(options: ApiOptions) {
       })
       return ok(wire('items', item), 201)
     })
+  }
+
+  /** The Notion export zip: one form field `file`, an optional `subject_id` where the pages go. */
+  async function notionZip(req: Request): Promise<Response> {
+    let form: FormData
+    try {
+      form = await req.formData()
+    } catch {
+      throw new Invalid({ file: ['The file field is required.'] })
+    }
+    const file = form.get('file')
+    if (!(file instanceof File)) throw new Invalid({ file: ['The file field is required.'] })
+    if (file.size > MAX_UPLOAD_BYTES) throw new Invalid({ file: ['That file is over the 50 MB limit.'] })
+    const subjectField = form.get('subject_id')
+    const subjectId = typeof subjectField === 'string' && subjectField ? subjectField : null
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    return store.tx(() => ok(importNotionZip(store, bytes, subjectId)))
   }
 
   function answer(method: string, path: string, params: URLSearchParams, input: Record<string, any>): Response {
@@ -403,6 +424,8 @@ export function createApi(options: ApiOptions) {
       const found = Number.isSafeInteger(id) ? markRead(store, id, Date.now()) : null
       return found ? ok(found) : notFound('Notification not found.')
     }
+    if (key === 'GET /companion/imports/notion') return ok(notionStatus())
+    if (path.startsWith('/companion/imports/notion/')) return message(NOTION_PICKER_UNAVAILABLE, 503)
     if (key === 'GET /companion/ask/threads') return ok(asker.threads())
     const quizMark = path.match(/^\/companion\/ask\/messages\/([^/]+)\/quiz$/)
     if (quizMark && method === 'PUT') {
