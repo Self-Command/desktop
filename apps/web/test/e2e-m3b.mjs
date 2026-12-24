@@ -1372,7 +1372,8 @@ try {
       await waitText(pageA, 'Times are shown in', 20_000)
       const bell = bellButton(pageA)
       await bell.waitFor({ timeout: 10_000 })
-      await pageA.waitForTimeout(500)
+      // The unread dot appears once the notifications poll answers after the reload.
+      await bell.locator('span.bg-rose').first().waitFor({ timeout: 10_000 }).catch(() => undefined)
       check('AC-R-08 the bell shows an unread dot after a new reminder arrives', (await bell.locator('span.bg-rose').count()) > 0)
       await bell.click()
       let dialog = pageA.getByRole('dialog')
