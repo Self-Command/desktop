@@ -1,7 +1,7 @@
 XFAIL AC-SET-08 all seven official settings tabs exist  present=AI key|Spending|Preferences|Local logs missing=Usage|Integrations|Account|Plan & billing|API keys|Team
 PASS settings offers at least Preferences and the self-hosted key/log tabs  AI key|Spending|Preferences|Local logs
 XFAIL AC-SET-12 settings → Usage is a real self-hosted usage page  Settings AI key Spending Preferences Local logs This computer has no system keyc
-XFAIL AC-SET-12 /companion/usage reports real ledger usage (not the zero placeholder)  {"session":{"percent":0,"resets_at":null},"week":{"percent":0,"resets_at":null},"credits":0,"credits_expire_at":null,"on":[],"own_key":true,"plan":"local","packs":[]}
+PASS AC-SET-12 /companion/usage reports real ledger usage (not the zero placeholder)  {"today":0.5,"week":0.5,"on":[{"stage":"companion_ask","usd":0.5,"percent":100}],"plan":"local"}
 XFAIL AC-EXP-04 settings offers "Back up everything / Download everything"  Settings AI key Spending Preferences Local logs This compute
 XFAIL AC-EXP-07 / AC-SET-06 settings offers export-all and delete-all data with confirmation
 XFAIL AC-SET-05 settings → Integrations manages connected apps and calendar subscriptions
@@ -46,7 +46,7 @@ PASS AC-SET-02 reading settings expose text size, typeface, width and background
 PASS AC-SET-02 reading settings save to the account and persist across reload  scale=1.05 dialog=Text size 105% A A Typeface Sans Serif Width Norma
 PASS AC-SET-02 sidebar collapse is remembered across reload  null -> closed -> closed
 XFAIL AC-SET-01 settings lets me set an avatar and display name  controls=0
-PASS AC-DATA-04 an upload from the course lands on disk and is listed in the course materials  id=fd1860d8-3b8a-40b2-8dde-fef6616695a5 subject=94f7c08d-13b2-4117-8f61-5d8862804daa
+PASS AC-DATA-04 an upload from the course lands on disk and is listed in the course materials  id=6a6e8657-f8c0-4462-b1e7-f270925939e7 subject=4627921a-f904-4b12-ae97-c5083c3f825c
 PASS AC-DATA-04 the uploaded file is previewable/downloadable at its file URL from the browser  {"status":200,"bytes":70}
 PASS AC-DATA-04 upload is still listed after a reload
 XFAIL AC-SET-09 account menu / settings offers "Delete account" (delete all data)
@@ -60,4 +60,4 @@ PASS host acceptance log shows no egress to bilimind.com
 PASS AC-EXP-09 phone browser can export/download a page (Markdown) with no dead button  Welcome to BiliMind.md
 PASS AC-EXP-09 phone settings page has no horizontal overflow
 PASS tablet settings page has no horizontal overflow
-e2e-m4b: all checks passed (11 XFAIL guards)
+e2e-m4b: all checks passed (10 XFAIL guards)

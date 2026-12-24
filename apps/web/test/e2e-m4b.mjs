@@ -237,9 +237,27 @@ try {
       await pageA.waitForTimeout(900)
       const usageText = await pageA.locator('main').innerText()
       await shot(pageA, '02-settings-usage-section')
-      const usageData = (await api('GET', '/companion/usage')).json?.data
+      // The Settings → Usage tab is still pending DEV-93; the server route is real ledger data since DEV-89.
       xfail('AC-SET-12 settings → Usage is a real self-hosted usage page', /Today|This week|% used/i.test(usageText) && !/API keys/.test(usageText), usageText.replace(/\s+/g, ' ').slice(0, 80))
-      xfail('AC-SET-12 /companion/usage reports real ledger usage (not the zero placeholder)', Boolean(usageData && Array.isArray(usageData.on) && usageData.on.length > 0), JSON.stringify(usageData))
+      const ledger = join(dataDir, 'config', 'ledger.jsonl')
+      const hadLedger = existsSync(ledger)
+      const ledgerBefore = hadLedger ? readFileSync(ledger, 'utf8') : ''
+      writeFileSync(ledger, `${ledgerBefore}${JSON.stringify({ ts: new Date().toISOString(), course: '', cmd: 'companion_ask', provider: 'custom', model: 'e2e-model', prompt_tokens: 10, completion_tokens: 5, cost_usd: 0.5, cached: false })}\n`)
+      try {
+        const usageData = (await api('GET', '/companion/usage')).json?.data
+        const spendData = (await api('GET', '/companion/spending')).json?.data
+        check('AC-SET-12 /companion/usage reports real ledger usage (not the zero placeholder)',
+          Boolean(usageData && spendData)
+            && usageData.plan === 'local' && usageData.self_hosted === true && usageData.credits === 0 && usageData.packs.length === 0
+            && usageData.today_usd === 0.5 && usageData.today_usd === spendData.today_usd
+            && usageData.week_usd >= usageData.today_usd
+            && usageData.on.some((row) => row.stage === 'companion_ask' && row.usd === 0.5 && row.percent === 100)
+            && usageData.caps?.day_usd === spendData.caps?.day_usd,
+          JSON.stringify({ today: usageData?.today_usd, week: usageData?.week_usd, on: usageData?.on, plan: usageData?.plan }))
+      } finally {
+        if (hadLedger) writeFileSync(ledger, ledgerBefore)
+        else rmSync(ledger, { force: true })
+      }
 
       await pageA.goto(`${base}/app/settings?section=account`)
       await pageA.waitForTimeout(700)

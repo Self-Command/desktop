@@ -67,7 +67,7 @@ function uploadForm(name: string, bytes: Uint8Array, type: string) {
 /* ---------- AC-SET-12: Usage shows real self-hosted usage ---------- */
 
 describe('AC-SET-12 settings → Usage shows the real ledger', () => {
-  it.fails('usage reports the ledger spend that Spending already shows', async () => {
+  it('usage reports the ledger spend that Spending already shows', async () => {
     const { h, token } = await withProvider(() => ({ pieces: ['Hello there.'] }))
     expect((await api(h, token, 'POST', '/api/credentials', { provider: 'deepseek', key: KEY })).status).toBe(201)
     const asked = await ask(h, token, { message: 'Say hello' })
@@ -78,11 +78,20 @@ describe('AC-SET-12 settings → Usage shows the real ledger', () => {
     const usage = await api(h, token, 'GET', '/api/companion/usage')
     expect(usage.status).toBe(200)
     const u = usage.json.data
-    // Real self-hosted usage: the stage breakdown and money come from the same local ledger as Spending, with no
-    // invented official plan or credits.
-    expect(u.plan).not.toBe('local')
-    expect(Array.isArray(u.on) && u.on.length).toBeGreaterThan(0)
-    expect(JSON.stringify(u)).toContain('usd')
+    // Real self-hosted usage: the same local ledger Spending reads, with no invented official plan or credits.
+    expect(u.today_usd).toBe(spending.json.data.today_usd)
+    expect(u.week_usd).toBeGreaterThanOrEqual(u.today_usd)
+    expect(u.caps).toEqual(spending.json.data.caps)
+    expect(u.on.some((row: any) => row.stage === 'companion_ask' && row.usd > 0 && row.percent > 0)).toBe(true)
+    expect(u.on.reduce((sum: number, row: any) => sum + row.usd, 0)).toBeCloseTo(u.week_usd, 6)
+    expect(u).toMatchObject({
+      plan: 'local', plan_ai: true, own_key: true, self_hosted: true, session_hours: 24,
+      credits: 0, credits_expire_at: null, packs: [],
+    })
+    expect(typeof u.session.percent).toBe('number')
+    expect(typeof u.session.resets_at).toBe('string')
+    expect(typeof u.week.percent).toBe('number')
+    expect(typeof u.week.resets_at).toBe('string')
   })
 })
 
@@ -103,25 +112,42 @@ describe('AC-SET-11 custom OpenAI-compatible provider', () => {
     expect(JSON.stringify(logs.json)).not.toContain(KEY)
   })
 
-  it.fails('accepts a custom base URL, fast/smart models and routes later requests to that endpoint', async () => {
+  it('accepts a custom base URL, fast/smart models and routes later requests to that endpoint', async () => {
     const { h, token, provider } = await withProvider(() => ({ pieces: ['ok'] }))
     const custom = await api(h, token, 'POST', '/api/credentials', {
-      provider: 'custom', base_url: provider.url, model_fast: 'custom-fast', model_smart: 'custom-smart', key: KEY,
+      provider: 'custom', base_url: `${provider.url}/v1/`, models: { fast: 'custom-fast', smart: 'custom-smart' }, key: KEY,
     })
     expect(custom.status).toBe(201)
+    expect(custom.json.data).toMatchObject({
+      id: 3, provider: 'custom', active: true, last_four: KEY.slice(-4),
+      base_url: `${provider.url}/v1`, models: { fast: 'custom-fast', smart: 'custom-smart' },
+    })
+    expect(custom.text).not.toContain(KEY)
     const list = await api(h, token, 'GET', '/api/credentials')
-    expect(list.json.data.some((c: any) => c.provider === 'custom' && c.base_url === provider.url)).toBe(true)
+    expect(list.text).not.toContain(KEY)
+    expect(list.json.data.some((c: any) => c.provider === 'custom' && c.base_url === `${provider.url}/v1` && c.models?.smart === 'custom-smart')).toBe(true)
+
+    const before = provider.requests.length
     const asked = await ask(h, token, { message: 'Hello custom' })
     expect(asked.status).toBe(200)
-    expect(provider.requests.length).toBeGreaterThan(0)
-    expect(provider.requests[0]!.body.model).toMatch(/custom-(fast|smart)/)
+    expect(provider.requests.length).toBeGreaterThan(before)
+    expect(provider.requests[before]!.body.model).toBe('custom-fast')
+    expect(provider.requests[before]!.authorization).toBe(`Bearer ${KEY}`)
+
+    // An invalid custom configuration is refused with a field error; BiliMind hosts are refused as an endpoint.
+    const badModel = await api(h, token, 'POST', '/api/credentials', { provider: 'custom', base_url: `${provider.url}/v1`, models: {}, key: KEY })
+    expect(badModel.status).toBe(422)
+    expect(badModel.json.errors['models.fast']).toBeTruthy()
+    const bimindUrl = await api(h, token, 'POST', '/api/credentials', { provider: 'custom', base_url: 'https://api.bilimind.com/v1', models: { fast: 'm', smart: 'm' }, key: KEY })
+    expect(bimindUrl.status).toBe(422)
+    expect(bimindUrl.json.errors.base_url[0]).toMatch(/BiliMind/)
   })
 })
 
 /* ---------- AC-HOST-04: calendar subscription (.ics) ---------- */
 
 describe('AC-HOST-04 calendar subscription feed', () => {
-  it.fails('a feed link can be made, returns valid ICS with courses/deadlines/plan, and rotates to invalidate the old link', async () => {
+  it('a feed link can be made, returns valid ICS with courses/deadlines/plan, reflects changes, and rotates to invalidate the old link', async () => {
     const { h, token } = await withProvider(() => ({ pieces: ['ok'] }))
     const subjectId = await seedCourse(h, token)
     const deadline = await api(h, token, 'POST', '/api/companion/deadlines', { subject_id: subjectId, kind: 'quiz', title: 'ICS Quiz', due_at: wire(Date.now() + 86_400_000) })
@@ -129,24 +155,40 @@ describe('AC-HOST-04 calendar subscription feed', () => {
 
     const before = await api(h, token, 'GET', '/api/companion/feed')
     expect(before.status).toBe(200)
+    expect(before.json.data).toEqual({ url: null })
+    // Managing the feed needs a session; the .ics path itself is the session-less one (below).
+    expect((await fetch(`${h.base}/api/companion/feed`)).status).toBe(401)
+
     const made = await api(h, token, 'POST', '/api/companion/feed')
     expect(made.status).toBe(200)
     const url: string = made.json.data.url
-    expect(url).toMatch(/\.ics(\?|$)/)
+    expect(url).toMatch(/^https?:\/\/.+\/api\/companion\/feed\/[A-Za-z0-9_-]{32,128}\.ics$/)
+    expect((await api(h, token, 'GET', '/api/companion/feed')).json.data.url).toBe(url)
 
-    const feedPath = new URL(url).pathname + new URL(url).search
+    const feedPath = new URL(url).pathname
+    // A calendar client has no session: the random token in the path is its only key.
     const ics = await fetch(`${h.base}${feedPath}`)
     expect(ics.status).toBe(200)
-    expect(ics.headers.get('content-type')).toContain('text/calendar')
+    expect(ics.headers.get('content-type')).toBe('text/calendar; charset=utf-8')
+    expect(ics.headers.get('cache-control')).toBe('no-store')
     const body = await ics.text()
     expect(body).toContain('BEGIN:VCALENDAR')
     expect(body).toContain('ICS Quiz')
+    expect((await fetch(`${h.base}${feedPath}`, { method: 'HEAD' })).status).toBe(200)
 
+    // Data changes show on the next poll: a new deadline appears without rotating the link.
+    const extra = await api(h, token, 'POST', '/api/companion/deadlines', { subject_id: subjectId, kind: 'exam', title: 'ICS Final', due_at: wire(Date.now() + 2 * 86_400_000) })
+    expect(extra.status).toBe(201)
+    expect(await (await fetch(`${h.base}${feedPath}`)).text()).toContain('ICS Final')
+
+    // "Make a new link": the old link stops working at once and the new one serves the calendar.
     const again = await api(h, token, 'POST', '/api/companion/feed')
     const url2: string = again.json.data.url
     expect(url2).not.toBe(url)
     expect((await fetch(`${h.base}${feedPath}`)).status).toBe(404)
-    expect((await fetch(`${h.base}${new URL(url2).pathname}`)).status).toBe(200)
+    const ics2 = await fetch(`${h.base}${new URL(url2).pathname}`)
+    expect(ics2.status).toBe(200)
+    expect(await ics2.text()).toContain('ICS Quiz')
   })
 })
 
