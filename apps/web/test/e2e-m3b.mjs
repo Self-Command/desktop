@@ -982,7 +982,12 @@ try {
         await classBlock.scrollIntoViewIfNeeded()
         await classBlock.click()
         await pageA.waitForURL((url) => url.pathname.startsWith('/app/courses/'), { timeout: 15_000 })
-        check('AC-HOME-04 a Today week class block opens the course at that class', /open=class%3A|open=class:/.test(pageA.url()), pageA.url().replace(base, ''))
+        // openClass() opens or creates the class's lecture note and the address settles on ?open=note:<id>
+        // (a transient ?open=class:<id> comes first), so wait for the opened object and the class's name.
+        await pageA.waitForURL((url) => url.pathname.startsWith('/app/courses/') && /[?&]open=(class|note)(%3A|:)/.test(url.search), { timeout: 15_000 }).catch(() => undefined)
+        const classNoteShown = await pageA.getByText('Grammar lab').first().waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
+        const opened = pageA.url().replace(base, '')
+        check('AC-HOME-04 a Today week class block opens the course at that class', opened.startsWith(`/app/courses/${seeded.subjectId}`) && classNoteShown, opened)
       } else {
         check('AC-HOME-04 a Today week class block opens the course at that class', false, 'no class block on Today')
       }
