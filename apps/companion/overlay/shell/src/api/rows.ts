@@ -40,6 +40,19 @@ export function worldOf(store: Store) {
   }
 }
 
+/**
+ * The connection state in the vocabulary `integrations.json` uses (notConnected is the absence of a row):
+ * stopped on error, notSetUp for a calendar link not made yet, waiting for the first check, connected/linkMade
+ * for a healthy row with no check yet, workingChecked once checked. `working`/`checking` are in-flight UI states.
+ */
+export function connectionState(row: Row): string {
+  if (row.status === 'error') return 'stopped'
+  if (row.kind === 'ics' && row.url == null && row.status !== 'ok') return 'notSetUp'
+  if (row.status === 'pending') return 'waiting'
+  if (row.kind === 'ics' && !row.last_synced_at) return 'linkMade'
+  return row.last_synced_at ? 'workingChecked' : 'connected'
+}
+
 /** A row as the SPA's types describe it: what is derived goes on, what is private comes off. */
 export function wire(collection: Collection, row: Row, origin = ORIGIN): Row {
   if (collection === 'items') return { ...row, file_url: row.meta?.path ? `${origin}/api/companion-files/${row.id}` : null }
@@ -51,7 +64,7 @@ export function wire(collection: Collection, row: Row, origin = ORIGIN): Row {
   }
   if (collection === 'connections') {
     const { token, ...rest } = row
-    return { ...rest, has_token: token != null }
+    return { ...rest, has_token: token != null, state: connectionState(row) }
   }
   return row
 }

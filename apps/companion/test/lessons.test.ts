@@ -415,6 +415,10 @@ describe('editing and history', () => {
     const svg = new FormData()
     svg.set('file', new File(['<svg onload="x"/>'], 'x.svg', { type: 'image/svg+xml' }))
     expect((await t.call('POST', `/nodes/${nodeId}/attachments`, svg)).status).toBe(422)
+    // HTML is extracted only at the items upload; inline note attachments keep refusing it (R5.2).
+    const html = new FormData()
+    html.set('file', new File(['<!doctype html><html><body>hi</body></html>'], 'page.html', { type: 'text/html' }))
+    expect((await t.call('POST', `/nodes/${nodeId}/attachments`, html)).status).toBe(422)
   })
 })
 
