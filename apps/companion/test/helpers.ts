@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Vault } from '../merged/shell/src/api/credentials.ts'
 import { createApi } from '../merged/shell/src/api/handler.ts'
+import type { IntegrationOptions } from '../merged/shell/src/api/integrations/api.ts'
 
 /** A keychain that is plainly a test's: what it seals is recognisable, and it can be switched off or broken. */
 export const fakeVault = (available = true): Vault => ({
@@ -14,9 +15,13 @@ export const fakeVault = (available = true): Vault => ({
   },
 })
 
-export function testApi(options: { baseUrl?: string; vault?: Vault } = {}) {
+export function testApi(options: { baseUrl?: string; vault?: Vault; integrations?: IntegrationOptions; observe?: (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => void } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'bm-api-'))
-  const open = (vault = options.vault ?? fakeVault()) => createApi({ seedStarter: false, dataDir: join(dir, 'data'), configDir: join(dir, 'config'), userName: 'Ada', vault, baseUrl: options.baseUrl })
+  const open = (vault = options.vault ?? fakeVault()) => createApi({
+    seedStarter: false, dataDir: join(dir, 'data'), configDir: join(dir, 'config'), userName: 'Ada', vault, baseUrl: options.baseUrl,
+    ...(options.integrations ? { integrations: options.integrations } : {}),
+    ...(options.observe ? { observe: options.observe } : {}),
+  })
   let api = open()
 
   async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, origin = 'app://bilimind') {
