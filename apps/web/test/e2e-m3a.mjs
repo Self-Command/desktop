@@ -368,6 +368,7 @@ try {
         objects,
         strokes: doc.getArray('strokes').toArray(),
         erased: [...doc.getMap('erased').keys()],
+        moved: doc.getMap('moved').toJSON(),
         meta: doc.getMap('meta').toJSON(),
       }
     }
@@ -1167,6 +1168,41 @@ try {
       // BRD-01: the official toolset (pen, eraser, text, sticky, arrow, shapes, frame, page, mind map, image).
       const toolIds = await pageA.locator('[role="toolbar"] [data-tool]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tool')))
       check('AC-BRD-01 the toolbar exposes the official board tools', ['select', 'sticky', 'shape', 'connector', 'pen', 'text', 'frame', 'page', 'mind', 'image'].every((t) => toolIds.includes(t)), toolIds.join(','))
+      // R1 (DEV-73): highlighter and line are incremental additions; the official eleven tools keep their labels,
+      // shortcuts and relative order, and phone keeps its five-tool bar.
+      const OFFICIAL_TOOLS = ['select', 'sticky', 'shape', 'connector', 'pen', 'text', 'frame', 'page', 'mind', 'image', 'ai']
+      const OFFICIAL_LABELS = {
+        select: 'Select (V)', sticky: 'Sticky note (S)', shape: 'Shape (R)', connector: 'Arrow (L)', pen: 'Pen (P)',
+        text: 'Text (T)', frame: 'Frame (F)', page: 'Page', mind: 'Mind map (M)', image: 'Image (I)', ai: 'Map the topics',
+      }
+      const toolButtons = await pageA.locator('[role="toolbar"] [data-tool]').evaluateAll((els) => els.map((e) => ({
+        tool: e.getAttribute('data-tool'),
+        aria: e.getAttribute('aria-label'),
+        tip: e.querySelector('.tip')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      })))
+      const toolById = Object.fromEntries(toolButtons.map((t) => [t.tool, t]))
+      const officialInOrder = toolIds.filter((t) => OFFICIAL_TOOLS.includes(t))
+      const officialLabelsOk = OFFICIAL_TOOLS.every((t) => toolById[t]?.aria === OFFICIAL_LABELS[t])
+      check('AC-BRD-01 (R1) the desktop toolbar offers the official eleven tools plus highlighter and line',
+        OFFICIAL_TOOLS.every((t) => toolIds.includes(t)) && toolIds.includes('highlighter') && toolIds.includes('line'), toolIds.join(','))
+      check('AC-BRD-01 (R1) the official eleven tools keep their labels, shortcuts and relative order; the new labels are translated',
+        JSON.stringify(officialInOrder) === JSON.stringify(OFFICIAL_TOOLS) && officialLabelsOk &&
+        toolById.highlighter?.aria === 'Highlighter (H)' && toolById.line?.aria === 'Line' &&
+        /Highlighter/.test(toolById.highlighter?.tip ?? '') && /Drag to mark/.test(toolById.highlighter?.tip ?? '') &&
+        /Line/.test(toolById.line?.tip ?? '') && /no arrow/i.test(toolById.line?.tip ?? '') &&
+        !(await pageA.evaluate(() => /board\.(highlighter|line)/i.test(document.body.textContent || ''))),
+        `official=${officialInOrder.join(',')} labels=${officialLabelsOk} new=${toolById.highlighter?.aria}/${toolById.line?.aria}`)
+      const shortcutKeys = { v: 'select', s: 'sticky', r: 'shape', l: 'connector', p: 'pen', t: 'text', f: 'frame', m: 'mind', i: 'image', h: 'highlighter' }
+      const shortcutGot = {}
+      for (const [key, wanted] of Object.entries(shortcutKeys)) {
+        await pageA.keyboard.press(key)
+        await pageA.waitForTimeout(120)
+        shortcutGot[key] = await pageA.locator(`[role="toolbar"] [data-tool="${wanted}"]`).getAttribute('aria-pressed')
+      }
+      await pageA.keyboard.press('v')
+      await pageA.waitForTimeout(120)
+      check('AC-BRD-01 (R1) the official shortcut keys still pick their tools and H picks the highlighter',
+        Object.values(shortcutGot).every((pressed) => pressed === 'true'), JSON.stringify(shortcutGot))
       // Pen: draw a freehand stroke, then a second one the eraser is swept along.
       await tool('pen').click()
       await pageA.mouse.move(cx - 180, cy - 120); await pageA.mouse.down()
@@ -1480,6 +1516,493 @@ try {
       await shot(pageA, '87-board-from-page.png')
     } catch (error) { sectionFail('AC-BRD board', error) }
 
+    /* == AC-BRD-01 (R1 / DEV-73): the highlighter and line tools ============================================== */
+    try {
+      const r1 = (await api('POST', '/companion/items', { id: crypto.randomUUID(), kind: 'board', title: 'R1 tools board', subject_id: course.id, source: 'made' })).json.data
+      await pageA.goto(`${base}/app/notes/${r1.id}`)
+      const r1Host = pageA.locator('[data-board-host]')
+      await r1Host.waitFor({ timeout: 15_000 })
+      await waitBoardSaved(r1.id, (info) => info.objects.some((o) => o.kind === 'mind'), 10_000)
+      await pageA.waitForTimeout(900)
+      const r1Box = await r1Host.boundingBox()
+      const cx = r1Box.x + r1Box.width / 2
+      const cy = r1Box.y + r1Box.height / 2
+      const r1Tool = (name) => pageA.locator(`[data-tool="${name}"]`)
+      const pixelAt = async (sx, sy) => pageA.evaluate(({ sx, sy }) => {
+        const canvas = document.querySelector('.leafer-canvas-view')
+        const r = canvas.getBoundingClientRect()
+        const d = canvas.getContext('2d').getImageData(Math.round(sx - r.left), Math.round(sy - r.top), 1, 1).data
+        return [d[0], d[1], d[2], d[3]]
+      }, { sx, sy })
+      const columnAt = async (sx, sy, half = 18) => pageA.evaluate(({ sx, sy, half }) => {
+        const canvas = document.querySelector('.leafer-canvas-view')
+        const r = canvas.getBoundingClientRect()
+        const d = canvas.getContext('2d').getImageData(Math.round(sx - r.left), Math.round(sy - r.top) - half, 1, half * 2 + 1).data
+        const out = []
+        for (let i = 0; i < d.length; i += 4) out.push([d[i], d[i + 1], d[i + 2], d[i + 3]])
+        return out
+      }, { sx, sy, half })
+      const colStats = (pixels) => {
+        const peak = pixels.reduce((a, b) => (b[3] > a[3] ? b : a), [0, 0, 0, 0])
+        return {
+          covered: pixels.filter((p) => p[3] > 20).length,
+          alphaSum: Number(pixels.reduce((s, p) => s + p[3] / 255, 0).toFixed(2)),
+          maxAlpha: peak[3],
+          peak,
+        }
+      }
+      const camOf = async () => {
+        const scale = parseFloat(await pageA.locator('.pct').first().innerText()) / 100
+        const hb = await r1Host.boundingBox()
+        const [tx, ty] = await r1Host.evaluate((el) => (el.style.backgroundPosition || '0px 0px').split(' ').map((v) => parseFloat(v) || 0))
+        return { scale, tx, ty, hb }
+      }
+      const screenOf = (cam, r) => ({ x: cam.hb.x + cam.tx + r.x * cam.scale, y: cam.hb.y + cam.ty + r.y * cam.scale, w: r.w * cam.scale, h: r.h * cam.scale })
+      const drawH = async (x1, y, x2, steps = 18) => {
+        await pageA.mouse.move(x1, y)
+        await pageA.mouse.down()
+        for (let i = 1; i <= steps; i++) await pageA.mouse.move(x1 + ((x2 - x1) * i) / steps, y)
+        await pageA.mouse.up()
+      }
+      const yHl = Math.round(cy - 190)
+      const yPen = Math.round(cy - 120)
+      const yLine = Math.round(cy + 60)
+      const yArrow = Math.round(cy + 110)
+      const clearAtHl = await pixelAt(cx, yHl)
+      const cam0 = await camOf()
+      const R1_OFFICIAL = ['select', 'sticky', 'shape', 'connector', 'pen', 'text', 'frame', 'page', 'mind', 'image', 'ai']
+      const R1_LABELS = {
+        select: 'Select (V)', sticky: 'Sticky note (S)', shape: 'Shape (R)', connector: 'Arrow (L)', pen: 'Pen (P)',
+        text: 'Text (T)', frame: 'Frame (F)', page: 'Page', mind: 'Mind map (M)', image: 'Image (I)', ai: 'Map the topics',
+      }
+      const small = await newContext({ width: 1280, height: 800 })
+      await login(small.page)
+      await small.page.goto(`${base}/app/notes/${r1.id}`)
+      await small.page.locator('[data-board-host]').waitFor({ timeout: 15_000 })
+      await small.page.locator('[role="toolbar"] [data-tool]').first().waitFor({ timeout: 8000 })
+      const smallTools = await small.page.locator('[role="toolbar"] [data-tool]').evaluateAll((els) => els.map((e) => ({ tool: e.getAttribute('data-tool'), aria: e.getAttribute('aria-label') })))
+      await small.context.close()
+      const smallOrder = smallTools.map((t) => t.tool)
+      const smallLabels = Object.fromEntries(smallTools.map((t) => [t.tool, t.aria]))
+      check('AC-BRD-01 (R1) at 1280x800 the same official eleven tools plus highlighter and line are shown with the same labels',
+        JSON.stringify(smallOrder) === JSON.stringify(['select', 'sticky', 'shape', 'connector', 'line', 'pen', 'highlighter', 'text', 'frame', 'page', 'mind', 'image', 'ai']) &&
+        JSON.stringify(smallOrder.filter((t) => R1_OFFICIAL.includes(t))) === JSON.stringify(R1_OFFICIAL) &&
+        R1_OFFICIAL.every((t) => smallLabels[t] === R1_LABELS[t]) && smallLabels.highlighter === 'Highlighter (H)' && smallLabels.line === 'Line',
+        `${smallOrder.join(',')} labels=${JSON.stringify(smallLabels)}`)
+
+      // Criterion 3: a translucent wide yellow stroke on the strokes layer.
+      await r1Tool('highlighter').click()
+      await pageA.waitForTimeout(150)
+      const hlPressed = await r1Tool('highlighter').getAttribute('aria-pressed')
+      await drawH(cx - 150, yHl, cx + 150)
+      const r1Hl = await waitBoardSaved(r1.id, (info) => info.strokes.length === 1 ? info : null, 10_000)
+      const hl1 = r1Hl?.strokes[0]
+      const hlCol = colStats(await columnAt(cx, yHl, 20))
+      const hlWidth = hlCol.covered
+      check('AC-BRD-01 (R1) the highlighter draws a wide translucent yellow stroke on the strokes layer',
+        hlPressed === 'true' && Boolean(hl1) && hl1.highlight === true && hl1.color === '#ffd447' &&
+        Math.abs(hl1.size - 18 / cam0.scale) < 0.3 && clearAtHl[3] === 0 &&
+        hlCol.maxAlpha >= 80 && hlCol.maxAlpha <= 94 &&
+        hlCol.peak[0] >= 250 && hlCol.peak[1] >= 205 && hlCol.peak[1] <= 220 && hlCol.peak[2] >= 62 && hlCol.peak[2] <= 80,
+        `stroke=${hl1 ? `highlight=${hl1.highlight} color=${hl1.color} size=${hl1.size}` : 'none'} pixel=${hlCol.peak.join(',')} alpha=${Number((hlCol.maxAlpha / 255).toFixed(2))} width=${hlWidth} clearBefore=${clearAtHl[3]}`)
+
+      // Criterion 4 (first half): one Undo and one Redo move the highlighter stroke as one step.
+      await pageA.getByRole('button', { name: /^Undo/ }).click()
+      const r1Undone = await until(async () => { const info = await boardDocInfo(r1.id); return info.strokes.length === 0 ? info : null }, 8000)
+      await pageA.getByRole('button', { name: /^Redo/ }).click()
+      const r1Redone = await until(async () => { const info = await boardDocInfo(r1.id); return info.strokes.length === 1 ? info : null }, 8000)
+      check('AC-BRD-01 (R1) one Undo removes the highlighter stroke and Redo restores the same stroke',
+        Boolean(r1Undone) && Boolean(r1Redone) && r1Redone.strokes[0].id === hl1?.id && r1Redone.strokes[0].highlight === true,
+        `undo->${r1Undone?.strokes.length ?? 'x'} redo->${r1Redone?.strokes.length ?? 'x'} sameId=${r1Redone?.strokes[0]?.id === hl1?.id}`)
+
+      // Width comparison with the Pen Marker nib.
+      await r1Tool('pen').click()
+      await pageA.waitForTimeout(150)
+      await pageA.getByRole('button', { name: 'Marker', exact: true }).click()
+      await pageA.waitForTimeout(150)
+      await drawH(cx - 150, yPen, cx + 150)
+      const r1Pen = await waitBoardSaved(r1.id, (info) => info.strokes.length === 2 ? info : null, 10_000)
+      const penStroke = r1Pen?.strokes.find((s) => s.id !== hl1?.id)
+      const penCol = colStats(await columnAt(cx, yPen, 20))
+      const penWidth = penCol.covered
+      const widthRatio = hlWidth / Math.max(1, penWidth)
+      const sizeRatio = (hl1?.size ?? 0) / Math.max(0.01, penStroke?.size ?? 1)
+      check('AC-BRD-01 (R1) the highlighter is a fixed wide nib: about 2.6x the Pen Marker in stored size and rendered width',
+        Boolean(penStroke) && penStroke.highlight === undefined && penStroke.color === 'ink' && Math.abs(penStroke.size - 7 / cam0.scale) < 0.3 &&
+        sizeRatio >= 2.4 && sizeRatio <= 2.8 && widthRatio >= 2.0 && widthRatio <= 3.6,
+        `stored size ratio=${sizeRatio.toFixed(2)} (${hl1?.size}/${penStroke?.size}) rendered width ${hlWidth}/${penWidth}=${widthRatio.toFixed(2)}`)
+
+      // Criterion 4 (second half): the eraser tombstones a highlighter stroke and keeps the stroke list.
+      await pageA.getByRole('button', { name: 'Eraser' }).first().click()
+      await pageA.waitForTimeout(150)
+      await pageA.mouse.move(cx, yHl - 20); await pageA.mouse.down(); await pageA.mouse.move(cx, yHl + 20, { steps: 6 }); await pageA.mouse.up()
+      const r1Erased = await until(async () => {
+        const info = await boardDocInfo(r1.id)
+        return hl1 && info.erased.includes(hl1.id) ? info : null
+      }, 8000)
+      const erasedCol = colStats(await columnAt(cx, yHl, 20))
+      check('AC-BRD-01 (R1) the eraser clears a highlighter stroke (tombstone; stroke list unchanged)',
+        Boolean(r1Erased) && r1Erased.strokes.length === 2 && r1Erased.erased.length === 1 && erasedCol.maxAlpha === 0,
+        `erased=${r1Erased?.erased.length ?? 'x'} strokes=${r1Erased?.strokes.length ?? 'x'} pixelAlpha=${erasedCol.maxAlpha}`)
+
+      // A second, live highlighter stroke for selection, moving, persistence and export.
+      await r1Tool('highlighter').click()
+      await pageA.waitForTimeout(150)
+      await drawH(cx - 150, yHl, cx + 150)
+      const r1Hl2 = await waitBoardSaved(r1.id, (info) => info.strokes.length === 3 ? info : null, 10_000)
+      const hl2 = r1Hl2?.strokes[2]
+      const hl2Col = colStats(await columnAt(cx, yHl, 20))
+      await r1Tool('select').click()
+      await pageA.waitForTimeout(120)
+      await pageA.mouse.click(cx, yHl)
+      const clickBar = await until(async () => pageA.locator('.bsel').isVisible().catch(() => false), 4000)
+      await pageA.keyboard.press('Escape')
+      await pageA.waitForTimeout(200)
+      await pageA.mouse.move(cx - 170, yHl - 32); await pageA.mouse.down(); await pageA.mouse.move(cx + 170, yHl + 32, { steps: 8 }); await pageA.mouse.up()
+      const marqueeBar = await until(async () => pageA.locator('.bsel').isVisible().catch(() => false), 4000)
+      check('AC-BRD-01 (R1) a highlighter stroke can be selected by click and by marquee',
+        Boolean(clickBar) && Boolean(marqueeBar) && Boolean(hl2) && hl2.highlight === true && hl2Col.maxAlpha >= 80 && hl2Col.maxAlpha <= 94,
+        `click=${Boolean(clickBar)} marquee=${Boolean(marqueeBar)} pixel=${hl2Col.peak.join(',')}`)
+
+      // Criterion 6: move the selected highlighter stroke.
+      await pageA.mouse.move(cx, yHl); await pageA.mouse.down(); await pageA.mouse.move(cx + 60, yHl + 30, { steps: 8 }); await pageA.mouse.up()
+      const movedHl = await until(async () => {
+        const info = await boardDocInfo(r1.id)
+        const m = hl2 ? info.moved[hl2.id] : null
+        return m && (m.dx !== 0 || m.dy !== 0) ? { info, m } : null
+      }, 10_000)
+      const moveDx = movedHl?.m.dx ?? 0
+      const moveDy = movedHl?.m.dy ?? 0
+      const afterMoveCol = colStats(await columnAt(cx + moveDx, yHl + moveDy, 20))
+      check('AC-BRD-01 (R1) the highlighter stroke can be moved and keeps its translucency',
+        Boolean(movedHl) && afterMoveCol.maxAlpha >= 80 && afterMoveCol.maxAlpha <= 94,
+        `moved dx=${moveDx} dy=${moveDy} pixel=${afterMoveCol.peak.join(',')}`)
+
+      // Criterion 8: two boxes and a line snapped between them, bending when one box moves.
+      await r1Tool('shape').click(); await pageA.waitForTimeout(120)
+      await pageA.mouse.move(cx - 240, cy + 220); await pageA.mouse.down(); await pageA.mouse.move(cx - 120, cy + 300, { steps: 6 }); await pageA.mouse.up(); await pageA.waitForTimeout(350)
+      await pageA.keyboard.type('L'); await pageA.keyboard.press('Control+Enter'); await pageA.waitForTimeout(350)
+      await r1Tool('shape').click(); await pageA.waitForTimeout(120)
+      await pageA.mouse.move(cx + 120, cy + 220); await pageA.mouse.down(); await pageA.mouse.move(cx + 240, cy + 300, { steps: 6 }); await pageA.mouse.up(); await pageA.waitForTimeout(350)
+      await pageA.keyboard.type('R'); await pageA.keyboard.press('Control+Enter'); await pageA.waitForTimeout(400)
+      const shapesInfo = await waitBoardSaved(r1.id, (info) => info.objects.filter((o) => o.kind === 'shape').length === 2 ? info : null, 10_000)
+      const shapeL = shapesInfo?.objects.find((o) => o.kind === 'shape' && o.text === 'L')
+      const shapeR = shapesInfo?.objects.find((o) => o.kind === 'shape' && o.text === 'R')
+      let camNow = await camOf()
+      let shapeLBox = shapeL ? screenOf(camNow, shapeL) : null
+      let shapeRBox = shapeR ? screenOf(camNow, shapeR) : null
+      if (shapeLBox && shapeRBox) {
+        await r1Tool('line').click(); await pageA.waitForTimeout(120)
+        await pageA.mouse.move(shapeLBox.x + shapeLBox.w / 2, shapeLBox.y + shapeLBox.h / 2); await pageA.mouse.down()
+        await pageA.mouse.move(shapeRBox.x + shapeRBox.w / 2, shapeRBox.y + shapeRBox.h / 2, { steps: 8 }); await pageA.mouse.up()
+      }
+      const snappedLineInfo = await waitBoardSaved(r1.id, (info) => info.objects.some((o) => o.kind === 'connector' && o.noArrow === true && o.from?.id === shapeL?.id) ? info : null, 10_000)
+      const snappedLine = snappedLineInfo?.objects.find((o) => o.kind === 'connector' && o.noArrow === true && o.from?.id === shapeL?.id)
+      check('AC-BRD-01 (R1) a line dragged between two objects snaps to both ends and is stored as a no-arrow connector',
+        Boolean(snappedLine) && snappedLine.from?.id === shapeL?.id && snappedLine.to?.id === shapeR?.id,
+        snappedLine ? `from=${snappedLine.from?.id === shapeL?.id ? 'L' : 'other'} to=${snappedLine.to?.id === shapeR?.id ? 'R' : 'other'} noArrow=${snappedLine.noArrow}` : 'no connector')
+      let wireLineRendered = false
+      let wireLinePeak = 0
+      let wireChecked = false
+      if (shapeL && shapeR && snappedLine) {
+        await r1Tool('select').click(); await pageA.waitForTimeout(120)
+        camNow = await camOf()
+        shapeLBox = screenOf(camNow, shapeL)
+        await pageA.mouse.move(shapeLBox.x + shapeLBox.w / 2, shapeLBox.y + shapeLBox.h / 2); await pageA.mouse.down()
+        await pageA.mouse.move(shapeLBox.x + shapeLBox.w / 2 + 40, shapeLBox.y + shapeLBox.h / 2 + 20, { steps: 8 }); await pageA.mouse.up()
+        const shapeMoved = await until(async () => {
+          const info = await boardDocInfo(r1.id)
+          const obj = info.objects.find((x) => x.id === shapeL.id)
+          return obj && (obj.x !== shapeL.x || obj.y !== shapeL.y) ? { info, obj } : null
+        }, 10_000)
+        if (shapeMoved) {
+          const wire = shapeMoved.info.objects.find((o) => o.id === snappedLine.id)
+          const cam2 = await camOf()
+          const a = screenOf(cam2, shapeMoved.obj)
+          const b = screenOf(cam2, shapeMoved.info.objects.find((x) => x.id === shapeR.id))
+          const midX = (a.x + a.w / 2 + b.x + b.w / 2) / 2
+          const midY = (a.y + a.h / 2 + b.y + b.h / 2) / 2
+          const lineCol = colStats(await columnAt(midX, midY, 8))
+          wireLineRendered = lineCol.maxAlpha > 80
+          wireLinePeak = lineCol.maxAlpha
+          wireChecked = true
+          check('AC-BRD-01 (R1) moving an object bends the attached line with it (still no-arrow)',
+            wire?.noArrow === true && wire?.from?.id === shapeL.id && wire?.to?.id === shapeR.id && wireLineRendered,
+            `moved=${shapeL.x},${shapeL.y}->${shapeMoved.obj.x},${shapeMoved.obj.y} wire=${wire ? `from=${wire.from?.id === shapeL.id} to=${wire.to?.id === shapeR.id} noArrow=${wire.noArrow}` : 'none'} linePixelAlpha=${wireLinePeak}`)
+        }
+      }
+      if (!wireChecked) {
+        check('AC-BRD-01 (R1) moving an object bends the attached line with it (still no-arrow)', false, 'shape move or line render did not happen')
+      }
+
+      // Criterion 9 (exports): take the board before/after the free line and arrow, then compare the files.
+      const grabBoardFile = async (menuName) => {
+        await pageA.getByRole('button', { name: /More for this whiteboard/ }).click()
+        await pageA.getByRole('menu').waitFor({ timeout: 8000 })
+        return download(pageA, () => pageA.getByRole('menuitem', { name: menuName }).click())
+      }
+      const pngBefore = await grabBoardFile('Download as PNG')
+      const pdfBefore = await grabBoardFile('Download as PDF')
+
+      // Criterion 7: a free line from blank A to B, and an arrow with the same endpoints to compare heads.
+      await r1Tool('line').click(); await pageA.waitForTimeout(120)
+      await pageA.mouse.move(cx - 150, yLine); await pageA.mouse.down(); await pageA.mouse.move(cx + 150, yLine, { steps: 8 }); await pageA.mouse.up()
+      const freeLineInfo = await waitBoardSaved(r1.id, (info) => info.objects.some((o) => o.kind === 'connector' && o.noArrow === true && typeof o.from?.x === 'number') ? info : null, 10_000)
+      const freeLine = freeLineInfo?.objects.find((o) => o.kind === 'connector' && o.noArrow === true && typeof o.from?.x === 'number')
+      await r1Tool('connector').click(); await pageA.waitForTimeout(120)
+      await pageA.mouse.move(cx - 150, yArrow); await pageA.mouse.down(); await pageA.mouse.move(cx + 150, yArrow, { steps: 8 }); await pageA.mouse.up()
+      const arrowInfo = await waitBoardSaved(r1.id, (info) => info.objects.some((o) => o.kind === 'connector' && o.noArrow === undefined && typeof o.from?.x === 'number') ? info : null, 10_000)
+      const arrowFree = arrowInfo?.objects.find((o) => o.kind === 'connector' && o.noArrow === undefined && typeof o.from?.x === 'number')
+      await pageA.keyboard.press('Escape'); await pageA.waitForTimeout(250)
+      let lineTipStats = null
+      let arrowTipStats = null
+      if (freeLine && arrowFree) {
+        const c = await camOf()
+        const lTip = screenOf(c, { x: freeLine.to.x - 10 / c.scale, y: freeLine.to.y, w: 0, h: 0 })
+        const aTip = screenOf(c, { x: arrowFree.to.x - 10 / c.scale, y: arrowFree.to.y, w: 0, h: 0 })
+        const half = Math.round(16 * c.scale)
+        lineTipStats = colStats(await columnAt(lTip.x, lTip.y, half))
+        arrowTipStats = colStats(await columnAt(aTip.x, aTip.y, half))
+      }
+      check('AC-BRD-01 (R1) a line drawn from blank space is a straight segment with no arrowhead; an arrow still draws one',
+        Boolean(freeLine) && Boolean(arrowFree) && freeLine.to.x > freeLine.from.x &&
+        Boolean(lineTipStats) && Boolean(arrowTipStats) &&
+        lineTipStats.covered <= 4 && arrowTipStats.covered >= lineTipStats.covered + 4 && arrowTipStats.alphaSum >= lineTipStats.alphaSum * 2,
+        `line=${freeLine ? 'noArrow' : 'none'} lineTip=${JSON.stringify(lineTipStats ? { covered: lineTipStats.covered, alpha: lineTipStats.alphaSum } : null)} arrowTip=${JSON.stringify(arrowTipStats ? { covered: arrowTipStats.covered, alpha: arrowTipStats.alphaSum } : null)}`)
+
+      // Criterion 9: select, duplicate, delete, undo/redo a line; deleting the line itself; Undo brings it back.
+      const lineMidScreen = (lineObj, cam) => {
+        const mid = { x: (lineObj.from.x + lineObj.to.x) / 2, y: (lineObj.from.y + lineObj.to.y) / 2 }
+        return screenOf(cam, { x: mid.x, y: mid.y, w: 0, h: 0 })
+      }
+      await r1Tool('select').click(); await pageA.waitForTimeout(120)
+      let cSel = await camOf()
+      let lineMid = freeLine ? lineMidScreen(freeLine, cSel) : { x: 0, y: 0 }
+      await pageA.mouse.click(lineMid.x, lineMid.y); await pageA.waitForTimeout(350)
+      const lineSelBar = await pageA.locator('.bsel').isVisible().catch(() => false)
+      const connCount0 = (await boardDocInfo(r1.id)).objects.filter((o) => o.kind === 'connector').length
+      await pageA.locator('[aria-label="Duplicate"]').first().click()
+      const dupInfo = await until(async () => { const info = await boardDocInfo(r1.id); return info.objects.filter((o) => o.kind === 'connector').length === connCount0 + 1 ? info : null }, 8000)
+      const dupNoArrow = dupInfo?.objects.filter((o) => o.kind === 'connector' && o.noArrow === true).length ?? 0
+      check('AC-BRD-01 (R1) a line can be selected and duplicated; the copy stays arrowless',
+        lineSelBar && Boolean(dupInfo) && dupNoArrow === connCount0,
+        `selected=${lineSelBar} connectors=${connCount0}->${dupInfo?.objects.filter((o) => o.kind === 'connector').length ?? 'x'} noArrow=${dupNoArrow}`)
+      await pageA.keyboard.press('Delete')
+      const afterDel = await until(async () => { const info = await boardDocInfo(r1.id); return info.objects.filter((o) => o.kind === 'connector').length === connCount0 ? info : null }, 8000)
+      await pageA.keyboard.press('Control+z')
+      const afterUndo = await until(async () => { const info = await boardDocInfo(r1.id); return info.objects.filter((o) => o.kind === 'connector').length === connCount0 + 1 ? info : null }, 8000)
+      await pageA.keyboard.press('Control+Shift+z')
+      const afterRedo = await until(async () => { const info = await boardDocInfo(r1.id); return info.objects.filter((o) => o.kind === 'connector').length === connCount0 ? info : null }, 8000)
+      check('AC-BRD-01 (R1) deleting a line copy and undoing/redoing the delete works',
+        Boolean(afterDel) && Boolean(afterUndo) && Boolean(afterRedo),
+        `delete=${afterDel ? connCount0 : 'x'} undo=${afterUndo ? connCount0 + 1 : 'x'} redo=${afterRedo ? connCount0 : 'x'}`)
+      cSel = await camOf()
+      lineMid = freeLine ? lineMidScreen(freeLine, cSel) : { x: 0, y: 0 }
+      await pageA.mouse.click(lineMid.x, lineMid.y); await pageA.waitForTimeout(350)
+      await pageA.keyboard.press('Delete')
+      const originalGone = await until(async () => { const info = await boardDocInfo(r1.id); return freeLine && !info.objects.some((o) => o.id === freeLine.id) ? info : null }, 8000)
+      await pageA.keyboard.press('Control+z')
+      const originalBack = await waitBoardSaved(r1.id, (info) => Boolean(freeLine) && info.objects.some((o) => o.id === freeLine.id && o.noArrow === true) ? info : null, 8000)
+      check('AC-BRD-01 (R1) deleting a line removes it and Undo brings it back',
+        Boolean(originalGone) && Boolean(originalBack),
+        `gone=${Boolean(originalGone)} restored=${Boolean(originalBack)}`)
+
+      // Criterion 5/9: PNG and PDF exports contain both the highlighter stroke and the added lines.
+      const pngAfter = await grabBoardFile('Download as PNG')
+      const pdfAfter = await grabBoardFile('Download as PDF')
+      const pdfJpeg = (bytes) => {
+        const at = bytes.indexOf(Buffer.from('/Filter /DCTDecode'))
+        if (at < 0) return null
+        const streamAt = bytes.indexOf(Buffer.from('stream\n'), at)
+        if (streamAt < 0) return null
+        const start = streamAt + 7
+        const end = bytes.indexOf(Buffer.from('\nendstream'), start)
+        if (end < 0) return null
+        const jpeg = bytes.subarray(start, end)
+        return jpeg[0] === 0xff && jpeg[1] === 0xd8 ? jpeg : null
+      }
+      const pdfBeforeImg = pdfJpeg(pdfBefore.bytes)
+      const pdfAfterImg = pdfJpeg(pdfAfter.bytes)
+      const analyzePair = (aBytes, bBytes, mime) => pageA.evaluate(async ({ aB64, bB64, mime }) => {
+        const load = (b64) => new Promise((resolve, reject) => {
+          const img = new Image()
+          img.onload = () => resolve(img)
+          img.onerror = () => reject(new Error('decode failed'))
+          img.src = `data:${mime};base64,${b64}`
+        })
+        const readPixels = (img) => {
+          const c = document.createElement('canvas')
+          c.width = img.naturalWidth
+          c.height = img.naturalHeight
+          const ctx = c.getContext('2d', { willReadFrequently: true })
+          ctx.drawImage(img, 0, 0)
+          const data = ctx.getImageData(0, 0, c.width, c.height).data
+          let yellow = 0
+          for (let i = 0; i < data.length; i += 4) {
+            const r = data[i], g = data[i + 1], b = data[i + 2]
+            if (r > 236 && g > 218 && g < 248 && b > 150 && b < 215 && g - b > 25) yellow++
+          }
+          return { w: c.width, h: c.height, data, yellow }
+        }
+        const [ia, ib] = await Promise.all([load(aB64), load(bB64)])
+        const A = readPixels(ia)
+        const B = readPixels(ib)
+        if (A.w !== B.w || A.h !== B.h) return { sameSize: false, a: [A.w, A.h], b: [B.w, B.h], yellowA: A.yellow, yellowB: B.yellow }
+        let diff = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1
+        for (let y = 0; y < A.h; y++) {
+          for (let x = 0; x < A.w; x++) {
+            const i = (y * A.w + x) * 4
+            const d = Math.abs(A.data[i] - B.data[i]) + Math.abs(A.data[i + 1] - B.data[i + 1]) + Math.abs(A.data[i + 2] - B.data[i + 2])
+            if (d > 60) {
+              diff++
+              if (x < x0) x0 = x
+              if (x > x1) x1 = x
+              if (y < y0) y0 = y
+              if (y > y1) y1 = y
+            }
+          }
+        }
+        return { sameSize: true, w: A.w, h: A.h, yellowA: A.yellow, yellowB: B.yellow, diff, diffBox: diff ? [x0, y0, x1 - x0 + 1, y1 - y0 + 1] : null }
+      }, { aB64: aBytes.toString('base64'), bB64: bBytes.toString('base64'), mime })
+      const pngDiff = await analyzePair(pngBefore.bytes, pngAfter.bytes, 'image/png')
+      const pdfDiff = pdfBeforeImg && pdfAfterImg ? await analyzePair(pdfBeforeImg, pdfAfterImg, 'image/jpeg') : null
+      check('AC-BRD-01 (R1) PNG and PDF exports include the highlighter stroke and the added lines',
+        pngDiff.sameSize && pngDiff.yellowA > 150 && pngDiff.yellowB > 150 && pngDiff.diff > 100 && Boolean(pngDiff.diffBox) && pngDiff.diffBox[2] > pngDiff.diffBox[3] &&
+        Boolean(pdfDiff) && pdfDiff.sameSize && pdfDiff.yellowA > 100 && pdfDiff.yellowB > 100 && pdfDiff.diff > 100 && Boolean(pdfDiff.diffBox) && pdfDiff.diffBox[2] > pdfDiff.diffBox[3],
+        `png=${JSON.stringify(pngDiff)} pdf=${JSON.stringify(pdfDiff)}`)
+      await shot(pageA, '99-r1-highlighter-line-board.png')
+
+      // Criterion 5/6/9: reload, a fresh device sign-in and a service restart all keep the strokes and lines.
+      const worldMidOfStroke = (s, move = { dx: 0, dy: 0 }) => {
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+        for (let i = 0; i + 3 < s.pts.length; i += 4) {
+          const x = s.pts[i] / 10, y = s.pts[i + 1] / 10
+          if (x < minX) minX = x
+          if (x > maxX) maxX = x
+          if (y < minY) minY = y
+          if (y > maxY) maxY = y
+        }
+        return { x: (minX + maxX) / 2 + move.dx, y: (minY + maxY) / 2 + move.dy }
+      }
+      const maxAlphaAt = async (page, host, wm) => {
+        const hb = await host.boundingBox()
+        const scale = parseFloat(await page.locator('.pct').first().innerText()) / 100
+        const [tx, ty] = await host.evaluate((el) => (el.style.backgroundPosition || '0px 0px').split(' ').map((v) => parseFloat(v) || 0))
+        const sx = hb.x + tx + wm.x * scale
+        const sy = hb.y + ty + wm.y * scale
+        return page.evaluate(({ sx, sy }) => {
+          const canvas = document.querySelector('.leafer-canvas-view')
+          const r = canvas.getBoundingClientRect()
+          const d = canvas.getContext('2d').getImageData(Math.round(sx - r.left), Math.round(sy - r.top) - 20, 1, 41).data
+          let max = 0
+          for (let i = 3; i < d.length; i += 4) if (d[i] > max) max = d[i]
+          return max
+        }, { sx, sy })
+      }
+      await pageA.reload()
+      await r1Host.waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(1500)
+      const reloaded = await boardDocInfo(r1.id)
+      const reloadedHl = reloaded.strokes.find((s) => s.id === hl2?.id)
+      const reloadedMove = hl2 ? reloaded.moved[hl2.id] : null
+      const reloadedAlpha = reloadedHl && reloadedMove ? await maxAlphaAt(pageA, r1Host, worldMidOfStroke(reloadedHl, reloadedMove)) : 0
+      check('AC-BRD-01 (R1) after a reload the highlighter stroke, its move and the lines are restored',
+        Boolean(reloadedHl) && reloadedHl.highlight === true && reloadedHl.color === '#ffd447' && reloadedHl.size === hl1?.size &&
+        Boolean(reloadedMove) && reloadedAlpha >= 80 && reloadedAlpha <= 94 &&
+        reloaded.erased.includes(hl1?.id) &&
+        reloaded.objects.some((o) => o.id === snappedLine?.id && o.noArrow === true) &&
+        reloaded.objects.some((o) => o.id === freeLine?.id && o.noArrow === true) &&
+        reloaded.objects.some((o) => o.id === arrowFree?.id && o.noArrow === undefined),
+        `hl=${reloadedHl ? `highlight=${reloadedHl.highlight} size=${reloadedHl.size} alpha=${reloadedAlpha}` : 'lost'} moved=${JSON.stringify(reloadedMove)} erased=${reloaded.erased.length} connectors=${reloaded.objects.filter((o) => o.kind === 'connector').length}`)
+
+      const r1Device = await newContext({ width: 1440, height: 900 })
+      await login(r1Device.page)
+      await r1Device.page.goto(`${base}/app/notes/${r1.id}`)
+      const r1DeviceHost = r1Device.page.locator('[data-board-host]')
+      await r1DeviceHost.waitFor({ timeout: 15_000 })
+      await r1Device.page.waitForTimeout(1600)
+      const deviceInfo = await boardDocInfo(r1.id)
+      const deviceHl = deviceInfo.strokes.find((s) => s.id === hl2?.id)
+      const deviceMove = hl2 ? deviceInfo.moved[hl2.id] : null
+      const deviceAlpha = deviceHl && deviceMove ? await maxAlphaAt(r1Device.page, r1DeviceHost, worldMidOfStroke(deviceHl, deviceMove)) : 0
+      check('AC-BRD-01 (R1) a fresh sign-in on another device shows the highlighter stroke and the lines',
+        Boolean(deviceHl) && deviceHl.highlight === true && deviceAlpha >= 80 && deviceAlpha <= 94 &&
+        deviceInfo.objects.some((o) => o.id === freeLine?.id && o.noArrow === true) &&
+        deviceInfo.objects.some((o) => o.id === arrowFree?.id && o.noArrow === undefined),
+        `hlAlpha=${deviceAlpha} strokes=${deviceInfo.strokes.length} connectors=${deviceInfo.objects.filter((o) => o.kind === 'connector').length}`)
+      await r1Device.context.close()
+
+      await restartHost()
+      const afterRestart = await newContext({ width: 1440, height: 900 })
+      await login(afterRestart.page)
+      await afterRestart.page.goto(`${base}/app/notes/${r1.id}`)
+      await afterRestart.page.locator('[data-board-host]').waitFor({ timeout: 20_000 })
+      await afterRestart.page.waitForTimeout(1600)
+      const restartDoc = await boardDocInfo(r1.id)
+      const restartHl = restartDoc.strokes.find((s) => s.id === hl2?.id)
+      const restartMove = hl2 ? restartDoc.moved[hl2.id] : null
+      const restartSnapped = restartDoc.objects.find((o) => o.id === snappedLine?.id)
+      const restartFree = restartDoc.objects.find((o) => o.id === freeLine?.id)
+      const restartArrow = restartDoc.objects.find((o) => o.id === arrowFree?.id)
+      check('AC-BRD-01 (R1) after a restart of the self-hosted service the highlighter stroke and lines are still there',
+        Boolean(restartHl) && restartHl.highlight === true && restartHl.color === '#ffd447' && restartHl.size === hl1?.size &&
+        Boolean(restartMove) && restartDoc.erased.includes(hl1?.id) &&
+        restartSnapped?.noArrow === true && restartSnapped?.from?.id === shapeL?.id && restartSnapped?.to?.id === shapeR?.id &&
+        restartFree?.noArrow === true && Boolean(restartArrow) && restartArrow.noArrow === undefined,
+        `hl=${restartHl ? `highlight=${restartHl.highlight} color=${restartHl.color} size=${restartHl.size}` : 'lost'} moved=${JSON.stringify(restartMove)} connectors=${restartDoc.objects.filter((o) => o.kind === 'connector').length} erased=${restartDoc.erased.length}`)
+      await shot(afterRestart.page, '100-r1-after-restart.png')
+      await afterRestart.context.close()
+    } catch (error) { sectionFail('AC-BRD-01 R1 highlighter/line', error) }
+
+    /* == AC-BRD-01 (R1 / DEV-73): a pre-existing board document opens, draws and exports as before ========== */
+    try {
+      const legacy = (await api('POST', '/companion/items', { id: crypto.randomUUID(), kind: 'board', title: 'Legacy board', subject_id: course.id, source: 'made' })).json.data
+      const legacyDoc = new Y.Doc()
+      legacyDoc.transact(() => {
+        legacyDoc.getMap('meta').set('title', 'Legacy board')
+        const arrow = new Y.Map()
+        arrow.set('id', 'legacy-arrow')
+        arrow.set('kind', 'connector')
+        arrow.set('x', 0); arrow.set('y', 0); arrow.set('w', 0); arrow.set('h', 0); arrow.set('z', 1)
+        arrow.set('from', { x: -120, y: -60 }); arrow.set('to', { x: 120, y: -60 })
+        legacyDoc.getMap('objects').set('legacy-arrow', arrow)
+        const pts = []
+        for (let i = 0; i <= 12; i++) pts.push(Math.round((-120 + i * 20) * 10), Math.round(40 * 10), 500, i * 8)
+        legacyDoc.getArray('strokes').push([{ id: 'legacy-stroke', by: 'Operator', color: 'ink', size: 3, t0: Date.now(), pts, pen: false }])
+      })
+      const pushed = await api('POST', `/companion/items/${legacy.id}/updates`, { id: crypto.randomUUID(), update: Buffer.from(Y.encodeStateAsUpdate(legacyDoc)).toString('base64') })
+      check('AC-BRD-01 (R1) a pre-existing board document without the new fields is stored as-is (no migration)', pushed.status === 201, `status=${pushed.status}`)
+      await pageA.goto(`${base}/app/notes/${legacy.id}`)
+      const legacyHost = pageA.locator('[data-board-host]')
+      await legacyHost.waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(1500)
+      const lhb = await legacyHost.boundingBox()
+      const lscale = parseFloat(await pageA.locator('.pct').first().innerText()) / 100
+      const [ltx, lty] = await legacyHost.evaluate((el) => (el.style.backgroundPosition || '0px 0px').split(' ').map((v) => parseFloat(v) || 0))
+      const toScreen = (wx, wy) => ({ x: lhb.x + ltx + wx * lscale, y: lhb.y + lty + wy * lscale })
+      const legacyCol = async (sx, sy, half) => pageA.evaluate(({ sx, sy, half }) => {
+        const canvas = document.querySelector('.leafer-canvas-view')
+        const r = canvas.getBoundingClientRect()
+        const d = canvas.getContext('2d').getImageData(Math.round(sx - r.left), Math.round(sy - r.top) - half, 1, half * 2 + 1).data
+        return Array.from({ length: d.length / 4 }, (_, i) => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2], d[i * 4 + 3]])
+      }, { sx, sy, half })
+      const peakOf = (pixels) => pixels.reduce((a, b) => (b[3] > a[3] ? b : a), [0, 0, 0, 0])
+      const oldStroke = peakOf(await legacyCol(toScreen(0, 40).x, toScreen(0, 40).y, 12))
+      const oldArrowTip = await legacyCol(toScreen(110, -60).x, toScreen(110, -60).y, Math.round(16 * lscale))
+      const oldArrowCovered = oldArrowTip.filter((p) => p[3] > 20).length
+      const legacyDocNow = await boardDocInfo(legacy.id)
+      const legacyArrow = legacyDocNow.objects.find((o) => o.id === 'legacy-arrow')
+      await pageA.getByRole('button', { name: /More for this whiteboard/ }).click()
+      await pageA.getByRole('menu').waitFor({ timeout: 8000 })
+      const pngLegacy = await download(pageA, () => pageA.getByRole('menuitem', { name: 'Download as PNG' }).click())
+      check('AC-BRD-01 (R1) an old board document opens with opaque ink and an arrow, and exports without error',
+        oldStroke[3] >= 240 && oldStroke[0] < 90 && oldStroke[1] < 90 && oldStroke[2] < 90 &&
+        oldArrowCovered >= 6 && legacyDocNow.strokes.length === 1 && legacyDocNow.strokes[0].highlight === undefined &&
+        legacyArrow?.noArrow === undefined &&
+        pngLegacy.bytes[0] === 0x89 && pngLegacy.bytes[1] === 0x50 && pngLegacy.bytes.length > 500,
+        `strokePixel=${oldStroke.join(',')} arrowTipWidth=${oldArrowCovered} png=${pngLegacy.bytes.length}B highlightField=${legacyDocNow.strokes[0]?.highlight ?? 'absent'} noArrowField=${legacyArrow?.noArrow ?? 'absent'}`)
+    } catch (error) { sectionFail('AC-BRD-01 R1 legacy document', error) }
+
     /* == AC-DATA-03: two devices editing the same note and board =========================================== */
     try {
       // Two independent browser contexts (two devices) signed in to the same self-hosted instance.
@@ -1589,6 +2112,38 @@ try {
       const phoneBoard = await waitBoardSaved(phoneBoardId, (info) => info.objects.some((o) => o.kind === 'sticky' && o.text === 'Phone sticky'), 10_000)
       check('viewports: the phone can place and save a sticky on a whiteboard', Boolean(phoneBoard))
       await shot(phone.page, '96-phone-board.png')
+      // R1 (DEV-73), criterion 2: the bottom bar keeps the official five tools; highlighter and line live in More
+      // and both can be picked from there and used on the phone board.
+      const phoneBar = phoneTools.filter((t) => t !== 'ai' && t !== 'more')
+      check('viewports: the phone bottom bar keeps the official five tools in order; highlighter and line stay in More',
+        JSON.stringify(phoneBar) === JSON.stringify(['select', 'sticky', 'pen', 'text', 'mind']) && !phoneTools.includes('highlighter') && !phoneTools.includes('line'),
+        phoneTools.join(','))
+      await phone.page.locator('[data-tool="more"]').click()
+      await phone.page.locator('.sheet').waitFor({ timeout: 6000 })
+      const sheetTools = await phone.page.locator('.sheet [data-tool]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tool')))
+      check('viewports: the phone More sheet offers the highlighter and line tools', sheetTools.includes('highlighter') && sheetTools.includes('line'), sheetTools.join(','))
+      await phone.page.locator('.sheet [data-tool="highlighter"]').click()
+      await phone.page.waitForTimeout(300)
+      const sheetClosed = (await phone.page.locator('.sheet').count()) === 0
+      const pboxHl = await phone.page.locator('[data-board-host]').boundingBox()
+      await phone.page.mouse.move(pboxHl.x + 50, pboxHl.y + pboxHl.height * 0.28); await phone.page.mouse.down()
+      await phone.page.mouse.move(pboxHl.x + pboxHl.width - 50, pboxHl.y + pboxHl.height * 0.28, { steps: 16 }); await phone.page.mouse.up()
+      const phoneHl = await waitBoardSaved(phoneBoardId, (info) => info.strokes.some((s) => s.highlight === true) ? info : null, 10_000)
+      const phoneHlStroke = phoneHl?.strokes.find((s) => s.highlight === true)
+      await phone.page.locator('[data-tool="more"]').click()
+      await phone.page.locator('.sheet').waitFor({ timeout: 6000 })
+      await phone.page.locator('.sheet [data-tool="line"]').click()
+      await phone.page.waitForTimeout(300)
+      const pboxLine = await phone.page.locator('[data-board-host]').boundingBox()
+      await phone.page.mouse.move(pboxLine.x + 60, pboxLine.y + pboxLine.height * 0.68); await phone.page.mouse.down()
+      await phone.page.mouse.move(pboxLine.x + pboxLine.width - 60, pboxLine.y + pboxLine.height * 0.68, { steps: 8 }); await phone.page.mouse.up()
+      const phoneLine = await waitBoardSaved(phoneBoardId, (info) => info.objects.some((o) => o.kind === 'connector' && o.noArrow === true) ? info : null, 10_000)
+      const phoneLineObj = phoneLine?.objects.find((o) => o.kind === 'connector' && o.noArrow === true)
+      check('viewports: on a phone both tools can be chosen from More and draw real highlighter ink and a line',
+        sheetClosed && Boolean(phoneHlStroke) && phoneHlStroke.color === '#ffd447' && phoneHlStroke.highlight === true &&
+        Boolean(phoneLineObj) && Math.abs(phoneLineObj.to.x - phoneLineObj.from.x) > 50,
+        `closed=${sheetClosed} stroke=${phoneHlStroke ? `${phoneHlStroke.color}/${phoneHlStroke.size}` : 'none'} line=${phoneLineObj ? `noArrow=${phoneLineObj.noArrow}` : 'none'}`)
+      await shot(phone.page, '98-phone-highlighter-line.png')
       await phone.context.close()
 
       const tablet = await newContext({ width: 768, height: 1024 })
