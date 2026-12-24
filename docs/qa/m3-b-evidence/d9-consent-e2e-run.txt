@@ -1,0 +1,76 @@
+PASS signed in on the web host  token 64
+PASS sandbox locale keys exist in English  keys=consentAllow,consentBody,consentDenied,consentDeniedTitle,consentDeny,consentTitle,consentWaiting,offline,retry,unsupported
+PASS locale en: every sandbox key is translated with its placeholders
+PASS locale es: every sandbox key is translated with its placeholders
+PASS locale fr: every sandbox key is translated with its placeholders
+PASS locale pt: every sandbox key is translated with its placeholders
+PASS locale ru: every sandbox key is translated with its placeholders
+PASS locale tr: every sandbox key is translated with its placeholders
+PASS locale uz: every sandbox key is translated with its placeholders
+PASS consent: the Python prompt names the language, the CDN and the size
+PASS consent: both choices are offered
+PASS consent: zero CDN requests before the learner allows it  cdn=
+PASS consent: nothing is remembered in storage before a choice
+PASS deny: explains nothing was downloaded and leaves storage empty
+PASS deny: does not download anything  cdn=0
+PASS deny: pressing Run asks again instead of downloading  cdn=0
+PASS allow: the runtime is fetched from the CDN as a result of the choice  requests=5 first=https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.mjs
+PASS allow: the grant is stored for python  stored=granted
+PASS allow: the Python runtime runs the starter program
+PASS persisted: a reload does not ask for python again
+PASS persisted: the runtime warms without a new prompt after a reload
+PASS persisted: Python still runs after the reload
+PASS sql: asks separately and names its small runtime
+PASS sql: denying leaves python granted but sql not
+PASS sql: allowing stores the sql grant
+PASS sql: the query runs and renders its result grid
+PASS per language: switching back to python does not ask again
+PASS javascript: never asks for permission
+PASS javascript: runs without any CDN request  newCdn=0
+PASS html: never asks for permission
+PASS html: runs without any CDN request and shows its preview  newCdn=0
+PASS sandbox page: no external host besides the CDN it was allowed to use
+PASS sandbox page: no page errors
+PASS blocked CDN: says the runtime could not be loaded and gives the reason  Could not load Pyodide — the runtime is downloaded from a CDN and the request was blocked or failed. (TypeError: Failed to fetch dynamically imported module: https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.mjs)
+PASS blocked CDN: offers Retry
+PASS blocked CDN: the header shows the runtime unavailable  unavailable
+PASS blocked CDN: Retry recovers once the CDN is reachable again
+PASS offline: says the browser is offline and offers Retry  onLine=false
+PASS offline: Retry recovers once the connection is back
+PASS unsupported: explains the missing Web Workers instead of asking for consent
+PASS unsupported: Run is disabled
+PASS locale es: the account locale can be switched to Spanish
+PASS locale es: the consent prompt is translated  lang=es
+PASS locale es: still zero CDN requests before consent
+PASS fake provider credential stored
+PASS starter samples removed
+PASS seeded the course  status=201
+PASS lesson generated for Assessment lab  status=ready blocks=4 assessments=1
+PASS lesson generated for Giving directions  status=ready blocks=4 assessments=1
+PASS the lesson carries the Python code exercise for the consent surface
+PASS lesson: the Python exercise starts cold with no consent card and no CDN request  cdn=0
+PASS lesson: focusing the editor asks before downloading anything  cdn=0
+PASS lesson: Not now downloads nothing and stores no grant
+PASS lesson: the editor still stays usable after Not now
+PASS lesson: Run asks again after Not now, still without downloading  cdn=0
+PASS lesson: Allow downloads, runs the Python check and reports 1/1 passing  cdnRequests=5
+PASS workspace tab: opens with python already granted and asks nothing
+PASS workspace tab: SQL asks before downloading anything  newCdn=0
+PASS workspace tab: Not now then Run asks again
+PASS workspace tab: Allow stores the sql grant and downloads
+PASS lesson and workspace tab: no external host besides the allowed CDN
+PASS page: the code block is Python with no consent prompt until Run  lang=python dialog=0 cdn=0 body=
+PASS page: Run opens the consent dialog naming the CDN and size
+PASS page: Not now is the default focus  Not now
+PASS page: opening the dialog fetches nothing  cdn=0
+PASS page: dismissing the dialog is a decline and downloads nothing
+PASS page: Allow downloads, runs the block and stores the python grant
+PASS page: JavaScript never opens the consent dialog  newCdn=0
+PASS page: no external host besides the allowed CDN
+PASS javascript exercise: never asks for consent on focus
+PASS javascript exercise: never asks for consent on Run and makes no CDN request  cdn=0
+PASS the host process never reached bilimind.com or an unexpected host  api.deepseek.com
+PASS the browser never reached bilimind.com  https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.mjs https://cdn.jsdelivr.net/pyodide/v0.27.2/full/python_stdlib.zip https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.asm.wasm
+PASS the browser only reached the instance and cdn.jsdelivr.net (after consent)  cdn.jsdelivr.net
+PASS no page errors across the consent pass
+e2e-d9-consent: all checks passed
