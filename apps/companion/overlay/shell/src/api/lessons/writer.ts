@@ -137,7 +137,7 @@ export interface WriterDeps {
   dataDir: string
   fallbackFetch?: typeof fetch
   /** Excerpts of what a course was built from, for a lesson of a course that has them. */
-  chunksFor?: (course: Rec, node: Rec) => Chunk[]
+  chunksFor?: (course: Rec, node: Rec) => Chunk[] | Promise<Chunk[]>
 }
 
 export function createWriter(store: Store, deps: WriterDeps) {
@@ -267,7 +267,7 @@ export function createWriter(store: Store, deps: WriterDeps) {
       const archetype = await classify(ctx, course, queued)
       const mandatory = mandatoryFormats(archetype).filter((t) => !NEEDS_VOICE.has(t))
       const node = store.save('node', { ...store.rec('node', nodeId)!, archetype, planned_block_types: planned(archetype) }, false)
-      const chunks = deps.chunksFor?.(course, node) ?? []
+      const chunks = (await deps.chunksFor?.(course, node)) ?? []
       const brief = briefOf(course, chunks.length > 0)
       const lesson = nodeForPrompt(node, archetype)
       const { before, after } = readingNeighbours(store, node)
@@ -356,7 +356,7 @@ export function createWriter(store: Store, deps: WriterDeps) {
     const course = store.rec('course', node.course_id)!
     try {
       const { ctx } = contextFor(course, 'Writer')
-      const chunks = deps.chunksFor?.(course, node) ?? []
+      const chunks = (await deps.chunksFor?.(course, node)) ?? []
       const others = store.recs('block', node.id).filter((b) => b.id !== blockId).sort(byPosition)
         .map((b) => ({ type: b.type, excerpt: payloadExcerpt(b.payload) }))
       const archetype = (ARCHETYPES as readonly string[]).includes(node.archetype) ? node.archetype as Archetype : FALLBACK_ARCHETYPE

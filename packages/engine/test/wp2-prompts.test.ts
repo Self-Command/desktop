@@ -134,6 +134,10 @@ describe('expand prompts', () => {
     const noCode = nodeBrief({ ...node, archetype: 'quantitative' }, [], false, null);
     expect(noCode).toContain('- ASSESSMENT KINDS THAT SUIT IT: numeric, short_answer');
     expect(noCode).not.toContain('code');
+    const general = nodeBrief({ ...node, archetype: 'quantitative' }, [], true, null);
+    expect(general).toContain('- ASSESSMENT KINDS THAT SUIT IT: numeric, code, short_answer');
+    expect(general).toContain('- OPTIONAL FORMATS you may add 1–3 of: explainer, code, reference_table');
+    expect(general).not.toContain('CODE PRACTICE');
     expect(nodeBrief({ ...node, track: 'subtopic', mark: 'alternative' }, [], false, null)).toContain('- Badge: ALTERNATIVE');
   });
 

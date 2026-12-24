@@ -9,7 +9,8 @@ import { createAsker, readInput } from './ask/asker.ts'
 import { materialReader } from './ask/material.ts'
 import { credentials, type Vault } from './credentials.ts'
 import { proofApi } from './proof/routes.ts'
-import { chunksForLesson, folderBuilds, type FolderDeps } from './lessons/folder.ts'
+import { folderBuilds, type FolderDeps } from './lessons/folder.ts'
+import { chunksForCourse } from './lessons/grounding.ts'
 import { ACCEPTED, cleanName, MAX_UPLOAD_BYTES, serveFile, sniff } from './files.ts'
 import { lessonApi } from './lessons/routes.ts'
 import { createWriter } from './lessons/writer.ts'
@@ -173,7 +174,7 @@ export function createApi(options: ApiOptions) {
     draftLedger: () => join(options.dataDir, 'drafts', crypto.randomUUID()),
     folders,
   })
-  const writer = createWriter(store, { key: () => keys.keyState(), dataDir: options.dataDir, fallbackFetch: options.fallbackFetch, chunksFor: chunksForLesson })
+  const writer = createWriter(store, { key: () => keys.keyState(), dataDir: options.dataDir, fallbackFetch: options.fallbackFetch, chunksFor: (course, node) => chunksForCourse(store, reader, course, node) })
   const lessons = lessonApi(store, filesDir, writer, { key: () => keys.keyState(), dataDir: options.dataDir, fallbackFetch: options.fallbackFetch, reader, zone: () => {
     const zone = zoneFor(store)
     setZone(zone)
