@@ -201,6 +201,27 @@ describe('files', () => {
     expect(part.headers.get('content-range')).toBe('bytes 0-3/12')
   })
 
+  it('files an upload under a course topic and validates topic_id like subject_id / session_id', async () => {
+    const s = await subject()
+    const topic = (await t.post('/companion/topics', { subject_id: s.id, title: 'Joins' })).data
+    const res = await t.call('POST', '/companion/items/upload', form(PNG, 'joins.png', { subject_id: s.id, topic_id: topic.id }))
+    expect(res.status).toBe(201)
+    expect(res.data).toMatchObject({ kind: 'photo', subject_id: s.id, session_id: null, topic_id: topic.id })
+    expect((await t.get(`/companion/items/${res.data.id}`)).data.topic_id).toBe(topic.id)
+    expect((await t.get(`/companion/items?topic_id=${topic.id}`)).data.map((r: any) => r.id)).toContain(res.data.id)
+
+    for (const topic_id of [uuid(), 'not-a-uuid']) {
+      const bad = await t.call('POST', '/companion/items/upload', form(PNG, 'bad.png', { topic_id }))
+      expect(bad.status).toBe(422)
+      expect(bad.json.errors.topic_id[0]).toMatch(/topic_id is invalid/i)
+    }
+    // A topic alone is filed as topic only: the course is never inferred from it, same as a session alone.
+    const only = await t.call('POST', '/companion/items/upload', form(PNG, 'only.png', { topic_id: topic.id }))
+    expect(only.status).toBe(201)
+    expect(only.data).toMatchObject({ subject_id: null, topic_id: topic.id })
+    expect(only.data.meta.suggested_subject_id).toBeUndefined()
+  })
+
   it('refuses script and unknown types, whatever they are called', async () => {
     for (const [body, name] of [['<svg onload="x()"/>', 'a.svg'], ['<html></html>', 'a.txt'], ['<!doctype html>', 'a.md'], ['plain', 'a.exe']] as const) {
       expect((await t.call('POST', '/companion/items/upload', form(body, name))).status).toBe(422)
