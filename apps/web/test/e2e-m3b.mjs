@@ -367,6 +367,73 @@ const todayKey = (offset = 0) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 const hoursAgo = (h) => new Date(Date.now() - h * 3_600_000).toISOString().replace(/\.\d+Z$/, '+00:00')
+const wireTime = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, '+00:00')
+
+/* ---------- reminders helpers (AC-PLN-09 / D-8) ---------- */
+
+const bellButton = (page) => page.locator('button:has(svg path[d^="M18 8.5a6 6 0 1 0-12 0"])').first()
+
+/** Client-side route change (no reload): keeps the module-level Activity state, unlike page.goto. */
+async function spaGo(page, to) {
+  await page.evaluate((target) => {
+    const app = document.querySelector('#__nuxt')?.__vue_app__
+    const router = app?.config?.globalProperties?.$router
+    if (!router) throw new Error('Vue router not found')
+    return router.push(target)
+  }, to)
+  await page.waitForURL((url) => url.pathname === to.split('?')[0], { timeout: 15_000 })
+}
+
+async function remPrefs(patch = {}) {
+  const reminders = { plan: true, deadlines: true, reviews: true, browser: false, ...patch }
+  const res = await api('PATCH', '/auth/profile', { body: { preferences: { companion: { reminders } } } })
+  if (res.status >= 300) throw new Error(`PATCH reminders -> ${res.status} ${res.text.slice(0, 200)}`)
+  return res.json?.user?.preferences?.companion?.reminders ?? res.json?.data?.user?.preferences?.companion?.reminders
+}
+
+async function notifications() {
+  const res = await api('GET', '/notifications')
+  if (res.status >= 300) throw new Error(`GET notifications -> ${res.status} ${res.text.slice(0, 200)}`)
+  return data(res) ?? []
+}
+
+async function readAllNotifications() {
+  for (const row of await notifications()) if (!row.read_at) await api('POST', `/notifications/${row.id}/read`)
+}
+
+async function soonDeadline(title, hours) {
+  return post('/companion/deadlines', { subject_id: seeded.subjectId, kind: 'quiz', title, due_at: wireTime(Date.now() + hours * 3_600_000) })
+}
+
+/** A self-contained window.Notification stand-in for addInitScript (AC-R-11..13). */
+function installNotificationStub(config) {
+  const state = { permission: config.permission, askResult: config.askResult, asked: 0, calls: [] }
+  window.__bmNotify = state
+  class StubNotification {
+    static get permission() {
+      return state.permission
+    }
+    static requestPermission() {
+      state.asked += 1
+      state.permission = state.askResult
+      return Promise.resolve(state.askResult)
+    }
+    constructor(title, options) {
+      state.calls.push({ title, options })
+      this.close = () => {}
+      this.onclick = null
+    }
+  }
+  window.Notification = StubNotification
+}
+
+/** Shrink Activity's 45s poll to 900ms on a dedicated test page, with a pause switch for setup steps. */
+function accelerateActivityPoll() {
+  const real = window.setInterval.bind(window)
+  window.__bmPaused = false
+  window.setInterval = (fn, ms, ...args) =>
+    ms === 45_000 ? real(() => { if (!window.__bmPaused) fn(...args) }, 900) : real(fn, ms, ...args)
+}
 
 let browser
 let contextA
@@ -1184,9 +1251,539 @@ try {
       xfail('DEFECT D-7 guard: the time zone can be changed from Settings', tzControls > 0, `controls=${tzControls} (the zone is shown read-only: "${prefsText.match(/Times are shown in\s*\S*/)?.[0] ?? ''}")`)
       const dateFormat = await pageA.locator('select, button, input').evaluateAll((els) => els.filter((el) => /date format|date-format|dateformat/i.test(`${el.getAttribute('aria-label') ?? ''} ${el.textContent ?? ''}`)).length)
       xfail('DEFECT D-7 guard: a date format setting exists and can be changed', dateFormat > 0, `controls=${dateFormat}`)
-      const switches = await pageA.locator('button[role="switch"]').evaluateAll((els) => els.map((el) => el.getAttribute('aria-labelledby') ?? el.getAttribute('aria-label') ?? ''))
-      xfail('DEFECT D-8 guard: reminder / notification switches exist in Settings and can be saved', /remind|notification/i.test(prefsText), `switches=${switches.join(',')}`)
+      const switches = await pageA.locator('button[role="switch"]').evaluateAll((els) => els.map((el) => {
+        const id = el.getAttribute('aria-labelledby')
+        return (id ? document.getElementById(id)?.textContent : el.getAttribute('aria-label'))?.replace(/\s+/g, ' ').trim() ?? ''
+      }))
+      const reminderSwitches = switches.filter((label) => /Today's plan|Deadlines and exams|Flashcards due|Browser notifications/i.test(label))
+      check('AC-R-01 reminder / notification switches exist in Settings (the D-8 XFAIL guard is now a plain check)', /remind/i.test(prefsText) && reminderSwitches.length === 4, `switches=${switches.join(', ')}`)
       await shot(pageA, '35-settings-preferences')
+    })
+
+    /* ---------- L. AC-PLN-09 / D-8: reminders, browser channel, Activity states, seven locales (AC-R-01..03, 08..14) ---------- */
+    await section('reminders-notifications', async () => {
+      await remPrefs()
+      await readAllNotifications()
+
+      /* --- AC-R-01: the Reminders group, its order and its defaults --- */
+      await pageA.goto(`${base}/app/settings?section=preferences`)
+      await waitText(pageA, 'Times are shown in', 20_000)
+      const switchLabels = await pageA.locator('button[role="switch"]').evaluateAll((els) => els.map((el) => {
+        const id = el.getAttribute('aria-labelledby')
+        return (id ? document.getElementById(id)?.textContent : el.getAttribute('aria-label'))?.replace(/\s+/g, ' ').trim() ?? ''
+      }))
+      const reminderLabels = ["Today's plan", 'Deadlines and exams', 'Flashcards due', 'Browser notifications']
+      const reminderSwitches = reminderLabels.map((name) => pageA.getByRole('switch', { name }))
+      const checked = []
+      for (const sw of reminderSwitches) checked.push((await sw.count()) ? await sw.getAttribute('aria-checked') : null)
+      const prefsText = await pageA.locator('body').innerText()
+      const lowerPrefs = prefsText.toLowerCase()
+      const order = [lowerPrefs.indexOf('share my results'), lowerPrefs.indexOf('reminders'), lowerPrefs.indexOf('language')]
+      check(
+        'AC-R-01 the Reminders group sits after the older switches and before Language, with the four defaults',
+        /remind/i.test(prefsText) &&
+          switchLabels.slice(3, 7).join('|') === reminderLabels.join('|') &&
+          checked.join(',') === 'true,true,true,false' &&
+          order[0] >= 0 && order[1] > order[0] && order[2] > order[1],
+        `labels=${switchLabels.join(', ')} checked=${checked.join(',')} order=${order.join('/')}`,
+      )
+
+      /* --- AC-R-02: click saves all four keys, refresh and another session read it back --- */
+      const [saveResp] = await Promise.all([
+        pageA.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/profile' && r.request().method() === 'PATCH', { timeout: 15_000 }),
+        reminderSwitches[0].click(),
+      ])
+      const savedBody = await saveResp.json().catch(() => null)
+      const savedReminders = savedBody?.user?.preferences?.companion?.reminders ?? savedBody?.data?.user?.preferences?.companion?.reminders
+      check(
+        "AC-R-02 turning Today's plan off sends the complete four-key reminders object",
+        saveResp.status() === 200 && savedReminders?.plan === false && savedReminders?.deadlines === true && savedReminders?.reviews === true && savedReminders?.browser === false,
+        `status=${saveResp.status()} reminders=${JSON.stringify(savedReminders)}`,
+      )
+      await pageA.reload()
+      await waitText(pageA, 'Times are shown in', 20_000)
+      const afterReload = await pageA.getByRole('switch', { name: "Today's plan" }).getAttribute('aria-checked')
+      check('AC-R-02 the switch stays off after a reload', afterReload === 'false', `aria-checked=${afterReload}`)
+
+      const contextB = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
+      const pageB = await contextB.newPage()
+      track(pageB)
+      watchPage(pageB, 'B-rem')
+      await pageB.goto(`${base}/app/settings?section=preferences`)
+      await pageB.waitForURL((url) => url.pathname === '/login', { timeout: 15_000 })
+      await login(pageB)
+      await pageB.waitForURL((url) => url.pathname !== '/login', { timeout: 15_000 })
+      await pageB.goto(`${base}/app/settings?section=preferences`)
+      await waitText(pageB, 'Times are shown in', 20_000)
+      const otherDevice = await pageB.getByRole('switch', { name: "Today's plan" }).getAttribute('aria-checked')
+      await contextB.close()
+      check('AC-R-02 a second browser session reads the saved switch as off', otherDevice === 'false', `aria-checked=${otherDevice}`)
+
+      const [restoreResp] = await Promise.all([
+        pageA.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/profile' && r.request().method() === 'PATCH', { timeout: 15_000 }),
+        pageA.getByRole('switch', { name: "Today's plan" }).click(),
+      ])
+      check('AC-R-02 turning the switch back on saves again', restoreResp.status() === 200 && (await pageA.getByRole('switch', { name: "Today's plan" }).getAttribute('aria-checked')) === 'true')
+
+      /* --- AC-R-03: a failed PATCH rolls back and toasts --- */
+      await pageA.route('**/api/auth/profile', (route) =>
+        route.request().method() === 'PATCH'
+          ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Server error' }) })
+          : route.continue())
+      const deadlinesSwitch = pageA.getByRole('switch', { name: 'Deadlines and exams' })
+      await deadlinesSwitch.click()
+      await waitText(pageA, "That setting didn't save. Try again.", 10_000)
+      const rolledBack = await deadlinesSwitch.getAttribute('aria-checked')
+      await pageA.unroute('**/api/auth/profile')
+      check('AC-R-03 a failed save rolls the switch back to its saved state beside the error toast', rolledBack === 'true', `aria-checked=${rolledBack}`)
+
+      /* --- AC-R-08: Activity row, read, persist, Mark all read --- */
+      await readAllNotifications()
+      await soonDeadline('Badge check', 12)
+      await pageA.reload()
+      await waitText(pageA, 'Times are shown in', 20_000)
+      const bell = bellButton(pageA)
+      await bell.waitFor({ timeout: 10_000 })
+      await pageA.waitForTimeout(500)
+      check('AC-R-08 the bell shows an unread dot after a new reminder arrives', (await bell.locator('span.bg-rose').count()) > 0)
+      await bell.click()
+      let dialog = pageA.getByRole('dialog')
+      await dialog.waitFor({ timeout: 10_000 })
+      const rowButton = dialog.getByRole('button', { name: /Badge check is due/ })
+      await rowButton.waitFor({ timeout: 10_000 })
+      const rowText = (await rowButton.innerText()).replace(/\s+/g, ' ')
+      const relText = (await rowButton.locator('span.num').innerText()).trim()
+      check(
+        'AC-R-08 the Activity panel shows the reminder title, body and relative time',
+        /Badge check is due (today|tomorrow) \d{2}:\d{2}/.test(rowText) && rowText.includes('Italian to B1 · quiz') && relText.length > 0,
+        `row="${rowText}" relative="${relText}"`,
+      )
+      const [readResp] = await Promise.all([
+        pageA.waitForResponse((r) => /\/api\/notifications\/\d+\/read$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST', { timeout: 10_000 }),
+        rowButton.click(),
+      ])
+      await pageA.waitForTimeout(200)
+      const rowReadNow = await rowButton.locator('span.bg-border-dashed').count()
+      const bellDotAfterRead = await bell.locator('span.bg-rose').count()
+      check('AC-R-08 clicking a row marks it read on the server and clears both unread dots', readResp.status() === 200 && rowReadNow === 1 && bellDotAfterRead === 0, `status=${readResp.status()} rowRead=${rowReadNow} bellDot=${bellDotAfterRead}`)
+      await pageA.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
+
+      await pageA.reload()
+      await waitText(pageA, 'Times are shown in', 20_000)
+      await pageA.waitForTimeout(500)
+      const bellDotPersisted = await bellButton(pageA).locator('span.bg-rose').count()
+      await bellButton(pageA).click()
+      dialog = pageA.getByRole('dialog')
+      await dialog.waitFor({ timeout: 10_000 })
+      const persistedRow = dialog.getByRole('button', { name: /Badge check is due/ })
+      await persistedRow.waitFor({ timeout: 10_000 })
+      const persistedRead = await persistedRow.locator('span.bg-border-dashed').count()
+      check('AC-R-08 the read state survives a reload', bellDotPersisted === 0 && persistedRead === 1, `bellDot=${bellDotPersisted} rowRead=${persistedRead}`)
+      await pageA.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
+
+      await soonDeadline('Lab quiz', 13)
+      await soonDeadline('Essay draft', 14)
+      await pageA.reload()
+      await waitText(pageA, 'Times are shown in', 20_000)
+      await pageA.waitForTimeout(500)
+      await bellButton(pageA).click()
+      dialog = pageA.getByRole('dialog')
+      await dialog.waitFor({ timeout: 10_000 })
+      await dialog.getByRole('button', { name: /Lab quiz is due/ }).waitFor({ timeout: 10_000 })
+      const markAll = dialog.getByRole('button', { name: 'Mark all read' })
+      await markAll.waitFor({ timeout: 10_000 })
+      const readStatuses = []
+      const onReadResponse = (response) => {
+        if (/\/api\/notifications\/\d+\/read$/.test(new URL(response.url()).pathname) && response.request().method() === 'POST') readStatuses.push(response.status())
+      }
+      pageA.on('response', onReadResponse)
+      await markAll.click()
+      await until(() => readStatuses.length >= 2, 10_000, 100)
+      pageA.off('response', onReadResponse)
+      await pageA.waitForTimeout(200)
+      const unreadLeft = await dialog.locator('ul span.bg-brand').count()
+      const bellDotAfterAll = await bellButton(pageA).locator('span.bg-rose').count()
+      check('AC-R-08 Mark all read marks every unread row and clears the bell dot', readStatuses.length === 2 && readStatuses.every((s) => s === 200) && unreadLeft === 0 && bellDotAfterAll === 0, `reads=${readStatuses.join(',')} unread=${unreadLeft} bellDot=${bellDotAfterAll}`)
+      await pageA.reload()
+      await waitText(pageA, 'Times are shown in', 20_000)
+      await pageA.waitForTimeout(500)
+      check('AC-R-08 all-read state persists after a reload', (await bellButton(pageA).locator('span.bg-rose').count()) === 0)
+      const missingRead = await api('POST', '/notifications/999999/read')
+      check('AC-R-08 POST /notifications/999999/read answers 404', missingRead.status === 404 && missingRead.json?.message === 'Notification not found.', `status=${missingRead.status}`)
+
+      /* --- AC-R-09: empty states N1 and N2 (a mocked empty list) --- */
+      let mockMode = 'empty'
+      const notifyRoute = async (route) => {
+        if (route.request().method() !== 'GET') return route.continue()
+        if (mockMode === 'empty') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [] }) })
+        if (mockMode === 'fail') return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Server error' }) })
+        return route.continue()
+      }
+      await remPrefs()
+      await pageA.route('**/api/notifications', notifyRoute)
+      await pageA.goto(`${base}/app/settings?section=preferences`)
+      await waitText(pageA, 'Times are shown in', 20_000)
+      await pageA.waitForTimeout(400)
+      await bellButton(pageA).click()
+      dialog = pageA.getByRole('dialog')
+      await dialog.waitFor({ timeout: 10_000 })
+      const n1Text = await dialog.innerText()
+      check(
+        'AC-R-09 N1: a reminder type is on and the list is empty, so Activity shows the official Nothing yet copy',
+        n1Text.includes('Nothing yet') && n1Text.includes('Your daily plan lands here every morning once a course is scheduled.') && !n1Text.includes('Reminders are off'),
+        n1Text.replace(/\s+/g, ' ').slice(0, 180),
+      )
+      await pageA.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
+
+      await remPrefs({ plan: false, deadlines: false, reviews: false })
+      await pageA.goto(`${base}/app`)
+      await waitText(pageA, 'Today', 25_000)
+      await pageA.waitForFunction(() => !document.body.innerText.includes('Loading today'), null, { timeout: 25_000 }).catch(() => undefined)
+      await pageA.waitForTimeout(400)
+      await bellButton(pageA).click()
+      dialog = pageA.getByRole('dialog')
+      await dialog.waitFor({ timeout: 10_000 })
+      const n2Text = await dialog.innerText()
+      const openSettings = dialog.getByRole('button', { name: 'Open reminder settings' })
+      const n2Ok = n2Text.includes('Nothing yet') && n2Text.includes('Reminders are off. Turn them on in Settings → Preferences.') && (await openSettings.count()) === 1
+      check('AC-R-09 N2: all three types off shows the off copy and Open reminder settings', n2Ok, n2Text.replace(/\s+/g, ' ').slice(0, 200))
+      if (n2Ok) {
+        await openSettings.click()
+        await pageA.waitForURL((u) => u.pathname === '/app/settings' && u.searchParams.get('section') === 'preferences', { timeout: 15_000 })
+        await pageA.getByRole('dialog').waitFor({ state: 'hidden', timeout: 10_000 })
+        await waitText(pageA, 'Times are shown in', 20_000)
+        check('AC-R-09 Open reminder settings closes the panel and opens Settings → Preferences', true)
+      } else {
+        check('AC-R-09 Open reminder settings closes the panel and opens Settings → Preferences', false, 'button missing')
+      }
+      await remPrefs()
+
+      /* --- AC-R-10: U3 first-load failure, then a failed poll keeps the list --- */
+      mockMode = 'fail'
+      await pageA.goto(`${base}/app/settings?section=preferences`)
+      await waitText(pageA, 'Times are shown in', 20_000)
+      await pageA.waitForTimeout(500)
+      await bellButton(pageA).click()
+      dialog = pageA.getByRole('dialog')
+      await dialog.waitFor({ timeout: 10_000 })
+      const u3Text = await dialog.innerText()
+      const u3Skeletons = await dialog.locator('.animate-shimmer').count()
+      check(
+        'AC-R-10 a failed first load shows the U3 error state with Try again, not the empty state or a stuck skeleton',
+        u3Text.includes("Couldn't load your notifications.") && u3Text.includes('Check that BiliMind is running, then try again.') && u3Text.includes('Try again') && !u3Text.includes('Nothing yet') && u3Skeletons === 0,
+        `skeletons=${u3Skeletons} text=${u3Text.replace(/\s+/g, ' ').slice(0, 180)}`,
+      )
+      mockMode = 'past'
+      await dialog.getByRole('button', { name: 'Try again' }).click()
+      await dialog.getByRole('button', { name: /Badge check is due/ }).waitFor({ timeout: 10_000 })
+      const recoveredText = await dialog.innerText()
+      check('AC-R-10 Try again loads the list once the channel answers', !recoveredText.includes("Couldn't load your notifications.") && /Badge check is due/.test(recoveredText))
+      await dialog.getByRole('button', { name: 'Close' }).first().click()
+      await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
+      await pageA.unroute('**/api/notifications', notifyRoute)
+
+      const pollPage = await contextA.newPage()
+      track(pollPage)
+      watchPage(pollPage, 'rem-poll')
+      await pollPage.addInitScript(accelerateActivityPoll)
+      let pollMode = 'past'
+      await pollPage.route('**/api/notifications', (route) => {
+        if (route.request().method() !== 'GET') return route.continue()
+        if (pollMode === 'fail') return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Server error' }) })
+        return route.continue()
+      })
+      await pollPage.goto(`${base}/app/settings?section=preferences`)
+      await waitText(pollPage, 'Times are shown in', 20_000)
+      await pollPage.waitForTimeout(1_400)
+      pollMode = 'fail'
+      await pollPage.waitForTimeout(2_200)
+      await bellButton(pollPage).click()
+      const pollDialog = pollPage.getByRole('dialog')
+      await pollDialog.waitFor({ timeout: 10_000 })
+      const pollText = await pollDialog.innerText()
+      const keptRows = await pollDialog.locator('ul li').count()
+      const inlineAlert = await pollDialog.locator('[role="alert"]').count()
+      check(
+        'AC-R-10 a failed poll keeps the loaded list and adds the inline error bar with Try again',
+        keptRows > 0 && inlineAlert === 1 && pollText.includes("Couldn't load your notifications.") && (await pollDialog.getByRole('button', { name: 'Try again' }).count()) === 1,
+        `rows=${keptRows} alerts=${inlineAlert} text=${pollText.replace(/\s+/g, ' ').slice(0, 160)}`,
+      )
+      await pollPage.evaluate(() => { window.__bmPaused = true })
+      pollMode = 'past'
+      await pollDialog.getByRole('button', { name: 'Try again' }).click()
+      await pollDialog.locator('[role="alert"]').waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => undefined)
+      check('AC-R-10 Try again after a failed poll clears the inline error bar', (await pollDialog.locator('[role="alert"]').count()) === 0)
+      await pollPage.close()
+
+      /* --- AC-R-11: the channel cannot be used here (U1 no API, U2 insecure context) --- */
+      const u1Page = await contextA.newPage()
+      track(u1Page)
+      watchPage(u1Page, 'rem-U1')
+      await u1Page.addInitScript(() => {
+        try {
+          Object.defineProperty(window, 'Notification', { value: undefined, configurable: true, writable: true })
+        } catch { /* the check below reports it */ }
+      })
+      let u1Patches = 0
+      u1Page.on('request', (request) => { if (new URL(request.url()).pathname === '/api/auth/profile' && request.method() === 'PATCH') u1Patches += 1 })
+      await u1Page.goto(`${base}/app/settings?section=preferences`)
+      await waitText(u1Page, 'Times are shown in', 20_000)
+      const u1Text = await u1Page.locator('body').innerText()
+      const u1Switch = u1Page.getByRole('switch', { name: 'Browser notifications' })
+      const u1Disabled = await u1Switch.isDisabled()
+      await u1Switch.click({ force: true, timeout: 800 }).catch(() => undefined)
+      await u1Page.waitForTimeout(300)
+      check(
+        "AC-R-11 U1: without the Notification API the browser switch is disabled, explains that Activity still works, and sends no PATCH",
+        u1Text.includes("This browser can't show notifications. Reminders still show in Activity.") && (await u1Switch.getAttribute('aria-checked')) === 'false' && u1Disabled && u1Patches === 0,
+        `disabled=${u1Disabled} patches=${u1Patches}`,
+      )
+      await u1Page.close()
+
+      const u2Page = await contextA.newPage()
+      track(u2Page)
+      watchPage(u2Page, 'rem-U2')
+      await u2Page.addInitScript(() => {
+        try { Object.defineProperty(window, 'isSecureContext', { value: false, configurable: true }) } catch { /* reported below */ }
+        window.__bmAsked = 0
+        window.Notification = class {
+          static get permission() { return 'default' }
+          static requestPermission() { window.__bmAsked += 1; return Promise.resolve('default') }
+        }
+      })
+      let u2Patches = 0
+      u2Page.on('request', (request) => { if (new URL(request.url()).pathname === '/api/auth/profile' && request.method() === 'PATCH') u2Patches += 1 })
+      await u2Page.goto(`${base}/app/settings?section=preferences`)
+      await waitText(u2Page, 'Times are shown in', 20_000)
+      const u2Text = await u2Page.locator('body').innerText()
+      const u2Switch = u2Page.getByRole('switch', { name: 'Browser notifications' })
+      const u2Disabled = await u2Switch.isDisabled()
+      await u2Switch.click({ force: true, timeout: 800 }).catch(() => undefined)
+      await u2Page.waitForTimeout(300)
+      const u2Asked = await u2Page.evaluate(() => window.__bmAsked)
+      check(
+        'AC-R-11 U2: an insecure context disables the browser switch, explains HTTPS/localhost, sends no PATCH and asks no permission',
+        u2Text.includes('Browser notifications need an HTTPS address or localhost. Reminders still show in Activity.') && (await u2Switch.getAttribute('aria-checked')) === 'false' && u2Disabled && u2Patches === 0 && u2Asked === 0,
+        `disabled=${u2Disabled} patches=${u2Patches} asked=${u2Asked}`,
+      )
+      await u2Page.close()
+
+      /* --- AC-R-12: D2, D1, Check again, granted, D3 and D1′ --- */
+      await remPrefs()
+      const channelPage = await contextA.newPage()
+      track(channelPage)
+      watchPage(channelPage, 'rem-channel')
+      await channelPage.addInitScript(installNotificationStub, { permission: 'default', askResult: 'default' })
+      let channelPatches = 0
+      channelPage.on('request', (request) => { if (new URL(request.url()).pathname === '/api/auth/profile' && request.method() === 'PATCH') channelPatches += 1 })
+      await channelPage.goto(`${base}/app/settings?section=preferences`)
+      await waitText(channelPage, 'Times are shown in', 20_000)
+      const chSwitch = channelPage.getByRole('switch', { name: 'Browser notifications' })
+
+      await chSwitch.click()
+      await waitText(channelPage, "Notifications weren't allowed. Turn the switch on again to ask once more.", 8_000)
+      const afterDismiss = { checked: await chSwitch.getAttribute('aria-checked'), asked: await channelPage.evaluate(() => window.__bmNotify.asked), patches: channelPatches }
+      check('AC-R-12 D2: a dismissed permission prompt keeps the switch off, asks once and sends no PATCH', afterDismiss.checked === 'false' && afterDismiss.asked === 1 && afterDismiss.patches === 0, JSON.stringify(afterDismiss))
+
+      await channelPage.evaluate(() => { window.__bmNotify.askResult = 'denied' })
+      await chSwitch.click()
+      await waitText(channelPage, "This browser is blocking notifications for BiliMind. Allow them in your browser's site settings, then check again.", 8_000)
+      const recheckButton = channelPage.getByRole('button', { name: 'Check again' })
+      const afterDenied = { checked: await chSwitch.getAttribute('aria-checked'), asked: await channelPage.evaluate(() => window.__bmNotify.asked), patches: channelPatches, recheck: await recheckButton.count() }
+      check('AC-R-12 D1: a denied permission prompt leaves the switch off, shows the blocking copy and Check again, with no PATCH', afterDenied.checked === 'false' && afterDenied.asked === 2 && afterDenied.patches === 0 && afterDenied.recheck === 1, JSON.stringify(afterDenied))
+
+      await recheckButton.click()
+      await channelPage.waitForTimeout(300)
+      const afterRecheck = { text: (await channelPage.locator('body').innerText()).includes("This browser is blocking notifications for BiliMind."), asked: await channelPage.evaluate(() => window.__bmNotify.asked) }
+      check('AC-R-12 Check again re-reads a denied permission without asking again, changing the status or throwing', afterRecheck.text && afterRecheck.asked === 2, JSON.stringify(afterRecheck))
+
+      await chSwitch.click()
+      await channelPage.waitForTimeout(300)
+      const staticDeniedAsked = await channelPage.evaluate(() => window.__bmNotify.asked)
+      check('AC-R-12 with permission already denied, clicking the switch does not call requestPermission again or send a PATCH', staticDeniedAsked === 2 && channelPatches === 0 && (await chSwitch.getAttribute('aria-checked')) === 'false', `asked=${staticDeniedAsked} patches=${channelPatches}`)
+
+      await channelPage.evaluate(() => { window.__bmNotify.permission = 'default'; window.__bmNotify.askResult = 'granted' })
+      await recheckButton.click()
+      await channelPage.waitForTimeout(300)
+      const [grantResp] = await Promise.all([
+        channelPage.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/profile' && r.request().method() === 'PATCH', { timeout: 10_000 }),
+        chSwitch.click(),
+      ])
+      const grantBody = await grantResp.json().catch(() => null)
+      const grantReminders = grantBody?.user?.preferences?.companion?.reminders ?? grantBody?.data?.user?.preferences?.companion?.reminders
+      await waitText(channelPage, 'On for this browser. Notifications show while BiliMind is open in a tab.', 8_000)
+      check(
+        'AC-R-12 OK: a granted prompt saves browser:true with all four keys, turns the switch on and shows the honest copy',
+        grantResp.status() === 200 && grantReminders?.browser === true && grantReminders?.plan === true && grantReminders?.deadlines === true && grantReminders?.reviews === true &&
+          (await chSwitch.getAttribute('aria-checked')) === 'true' && (await channelPage.evaluate(() => window.__bmNotify.asked)) === 3,
+        `status=${grantResp.status()} reminders=${JSON.stringify(grantReminders)}`,
+      )
+      await channelPage.close()
+
+      await remPrefs({ browser: true })
+      const d3Page = await contextA.newPage()
+      track(d3Page)
+      watchPage(d3Page, 'rem-D3')
+      await d3Page.addInitScript(installNotificationStub, { permission: 'default', askResult: 'granted' })
+      let d3Patches = 0
+      d3Page.on('request', (request) => { if (new URL(request.url()).pathname === '/api/auth/profile' && request.method() === 'PATCH') d3Patches += 1 })
+      await d3Page.goto(`${base}/app/settings?section=preferences`)
+      await waitText(d3Page, 'Times are shown in', 20_000)
+      const d3Switch = d3Page.getByRole('switch', { name: 'Browser notifications' })
+      const d3Text = await d3Page.locator('body').innerText()
+      const allowButton = d3Page.getByRole('button', { name: 'Allow notifications' })
+      const d3Ok = d3Text.includes('Allow notifications when your browser asks, or allow them in site settings.') && (await allowButton.count()) === 1 && (await d3Switch.getAttribute('aria-checked')) === 'true'
+      check('AC-R-12 D3: a saved ON preference without local permission keeps the switch on, shows the copy and Allow notifications', d3Ok)
+      if (d3Ok) {
+        await allowButton.click()
+        await waitText(d3Page, 'On for this browser. Notifications show while BiliMind is open in a tab.', 8_000)
+        check('AC-R-12 Allow notifications asks once and moves D3 to OK without a PATCH', (await d3Page.evaluate(() => window.__bmNotify.asked)) === 1 && d3Patches === 0)
+      } else {
+        check('AC-R-12 Allow notifications asks once and moves D3 to OK without a PATCH', false, 'D3 state missing')
+      }
+      await d3Page.close()
+
+      const d1pPage = await contextA.newPage()
+      track(d1pPage)
+      watchPage(d1pPage, 'rem-D1p')
+      await d1pPage.addInitScript(installNotificationStub, { permission: 'denied', askResult: 'denied' })
+      await d1pPage.goto(`${base}/app/settings?section=preferences`)
+      await waitText(d1pPage, 'Times are shown in', 20_000)
+      const d1pText = await d1pPage.locator('body').innerText()
+      const d1pSwitch = d1pPage.getByRole('switch', { name: 'Browser notifications' })
+      check(
+        'AC-R-12 D1′: a saved ON preference whose permission was revoked keeps the switch on, explains the block and offers Check again',
+        d1pText.includes("This browser is blocking notifications for BiliMind. Allow them in your browser's site settings, then check again.") &&
+          (await d1pSwitch.getAttribute('aria-checked')) === 'true' &&
+          (await d1pPage.getByRole('button', { name: 'Check again' }).count()) === 1 &&
+          (await d1pPage.evaluate(() => window.__bmNotify.asked)) === 0,
+      )
+      await d1pPage.close()
+      await remPrefs()
+
+      /* --- AC-R-13: browser delivery only for new unread rows, when on and granted --- */
+      await remPrefs({ browser: true })
+      await readAllNotifications()
+      await soonDeadline('Delivery seed', 12.5)
+      await notifications()
+      const deliveryPage = await contextA.newPage()
+      track(deliveryPage)
+      watchPage(deliveryPage, 'rem-delivery')
+      await deliveryPage.addInitScript(installNotificationStub, { permission: 'granted', askResult: 'granted' })
+      await deliveryPage.addInitScript(accelerateActivityPoll)
+      const firstLoad = deliveryPage.waitForResponse((r) => new URL(r.url()).pathname === '/api/notifications' && r.request().method() === 'GET', { timeout: 20_000 })
+      await deliveryPage.goto(`${base}/app`)
+      await waitText(deliveryPage, 'Today', 25_000)
+      await firstLoad
+      await deliveryPage.waitForTimeout(500)
+      const initialCalls = await deliveryPage.evaluate(() => window.__bmNotify.calls.length)
+      check('AC-R-13 rows already there on the first load are never popped', initialCalls === 0, `calls=${initialCalls}`)
+
+      await soonDeadline('Delivery live', 13)
+      await deliveryPage.waitForFunction(() => window.__bmNotify.calls.length >= 1, null, { timeout: 8_000 })
+      const liveCalls = await deliveryPage.evaluate(() => window.__bmNotify.calls)
+      const liveRow = (await notifications()).find((n) => n.title.startsWith('Delivery live is due'))
+      const liveCall = liveCalls.find((c) => c.title.startsWith('Delivery live is due'))
+      check(
+        'AC-R-13 a new unread row found by a poll pops exactly once with its title, body and tag bilimind:<id>',
+        Boolean(liveRow) &&
+          liveCalls.filter((c) => c.title.startsWith('Delivery live is due')).length === 1 &&
+          liveCall?.options?.tag === `bilimind:${liveRow.id}` &&
+          liveCall?.options?.body === 'Italian to B1 · quiz',
+        `calls=${JSON.stringify(liveCalls.map((c) => ({ title: c.title.slice(0, 32), tag: c.options?.tag, body: c.options?.body })))}`,
+      )
+
+      await deliveryPage.evaluate(() => { window.__bmPaused = true })
+      const readRow = (await soonDeadline('Delivery read', 14), await notifications()).find((n) => n.title.startsWith('Delivery read is due'))
+      await api('POST', `/notifications/${readRow.id}/read`)
+      const beforeReadCalls = await deliveryPage.evaluate(() => window.__bmNotify.calls.length)
+      await deliveryPage.evaluate(() => { window.__bmPaused = false })
+      await deliveryPage.waitForTimeout(2_000)
+      const afterReadCalls = await deliveryPage.evaluate(() => window.__bmNotify.calls.length)
+      check('AC-R-13 a new row that is already read is not popped', afterReadCalls === beforeReadCalls, `before=${beforeReadCalls} after=${afterReadCalls}`)
+
+      await spaGo(deliveryPage, '/app/settings?section=preferences')
+      await waitText(deliveryPage, 'Times are shown in', 20_000)
+      const deliverySwitch = deliveryPage.getByRole('switch', { name: 'Browser notifications' })
+      const [offResp] = await Promise.all([
+        deliveryPage.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/profile' && r.request().method() === 'PATCH', { timeout: 10_000 }),
+        deliverySwitch.click(),
+      ])
+      await deliveryPage.waitForTimeout(200)
+      const beforeOffCalls = await deliveryPage.evaluate(() => window.__bmNotify.calls.length)
+      await soonDeadline('Delivery off', 15)
+      await deliveryPage.waitForTimeout(2_000)
+      const afterOffCalls = await deliveryPage.evaluate(() => window.__bmNotify.calls.length)
+      const offSaved = (await api('GET', '/auth/me')).json?.user?.preferences?.companion?.reminders?.browser
+      check('AC-R-13 with the browser preference off a new row is not popped', offResp.status() === 200 && offSaved === false && afterOffCalls === beforeOffCalls, `saved=${offSaved} before=${beforeOffCalls} after=${afterOffCalls}`)
+      await bellButton(deliveryPage).click()
+      let deliveryDialog = deliveryPage.getByRole('dialog')
+      await deliveryDialog.waitFor({ timeout: 10_000 })
+      const listText = await deliveryDialog.innerText()
+      check('AC-R-13 the new reminder still lands in the in-app Activity list while browser notifications are off', listText.includes('Delivery off is due') && listText.includes('Delivery live is due'), listText.replace(/\s+/g, ' ').slice(0, 160))
+      await deliveryPage.keyboard.press('Escape')
+      await deliveryDialog.waitFor({ state: 'hidden', timeout: 10_000 })
+
+      const [onResp] = await Promise.all([
+        deliveryPage.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/profile' && r.request().method() === 'PATCH', { timeout: 10_000 }),
+        deliverySwitch.click(),
+      ])
+      await deliveryPage.waitForTimeout(200)
+      await deliveryPage.evaluate(() => { window.__bmNotify.permission = 'denied' })
+      const beforeDeniedCalls = await deliveryPage.evaluate(() => window.__bmNotify.calls.length)
+      await soonDeadline('Delivery denied', 16)
+      await deliveryPage.waitForTimeout(2_000)
+      const afterDeniedCalls = await deliveryPage.evaluate(() => window.__bmNotify.calls.length)
+      check('AC-R-13 with the permission denied a new row is not popped and nothing throws', onResp.status() === 200 && afterDeniedCalls === beforeDeniedCalls, `before=${beforeDeniedCalls} after=${afterDeniedCalls}`)
+      await bellButton(deliveryPage).click()
+      deliveryDialog = deliveryPage.getByRole('dialog')
+      await deliveryDialog.waitFor({ timeout: 10_000 })
+      check('AC-R-13 a denied browser permission keeps the reminder visible in Activity', (await deliveryDialog.innerText()).includes('Delivery denied is due'))
+      await deliveryPage.keyboard.press('Escape')
+      await deliveryDialog.waitFor({ state: 'hidden', timeout: 10_000 })
+      await deliveryPage.close()
+
+      /* --- AC-R-14: seven locales show words, never raw keys; zero outbound (cross-cutting) --- */
+      const locales = ['en', 'es', 'fr', 'pt', 'ru', 'tr', 'uz']
+      const rawKey = /selfhosted\.(reminders|activity)|settings\.reminders|shell\.(remindersOff|openReminderSettings|activityError)/
+      await remPrefs({ plan: false, deadlines: false, reviews: false })
+      await pageA.route('**/api/notifications', notifyRoute)
+      const localeProblems = []
+      for (const code of locales) {
+        await api('PATCH', '/auth/profile', { body: { locale: code } })
+        mockMode = 'empty'
+        await pageA.goto(`${base}/app/settings?section=preferences`)
+        await pageA.getByRole('heading', { level: 1, name: 'Settings' }).waitFor({ timeout: 20_000 })
+        const localePrefsText = await pageA.locator('body').innerText()
+        if (rawKey.test(localePrefsText) || !localePrefsText.includes("Today's plan") || !localePrefsText.includes('Browser notifications')) localeProblems.push(`${code}:prefs`)
+        await bellButton(pageA).click()
+        const localeDialog = pageA.getByRole('dialog')
+        await localeDialog.waitFor({ timeout: 10_000 })
+        await localeDialog.getByRole('button', { name: 'Open reminder settings' }).waitFor({ timeout: 10_000 })
+        const emptyText = await localeDialog.innerText()
+        if (rawKey.test(emptyText) || !emptyText.includes('Reminders are off. Turn them on in Settings → Preferences.')) localeProblems.push(`${code}:empty`)
+        await pageA.keyboard.press('Escape')
+        await localeDialog.waitFor({ state: 'hidden', timeout: 10_000 })
+
+        mockMode = 'fail'
+        await pageA.reload()
+        await pageA.getByRole('heading', { level: 1, name: 'Settings' }).waitFor({ timeout: 20_000 })
+        await bellButton(pageA).click()
+        const errorDialog = pageA.getByRole('dialog')
+        await errorDialog.waitFor({ timeout: 10_000 })
+        await errorDialog.getByText("Couldn't load your notifications.").waitFor({ timeout: 10_000 })
+        const errorText = await errorDialog.innerText()
+        if (rawKey.test(errorText) || !errorText.includes("Couldn't load your notifications.") || !errorText.includes('Check that BiliMind is running, then try again.')) localeProblems.push(`${code}:error`)
+        await pageA.keyboard.press('Escape')
+        await errorDialog.waitFor({ state: 'hidden', timeout: 10_000 })
+      }
+      await pageA.unroute('**/api/notifications', notifyRoute)
+      await api('PATCH', '/auth/profile', { body: { locale: 'en' } })
+      await remPrefs()
+      check('AC-R-14 all seven locales render Preferences and Activity with real copy, never a raw i18n key', localeProblems.length === 0, localeProblems.join(', ') || `checked=${locales.join(',')}`)
     })
 
     /* ---------- M. viewports: phone and tablet ---------- */
@@ -1220,6 +1817,15 @@ try {
       const gradesPhone = await pp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
       check('AC-UI-03 Grades on a 390px phone: no horizontal scroll', gradesPhone === false)
       await shot(pp, '39-grades-phone-390')
+      await pp.goto(`${base}/app/settings?section=preferences`)
+      await waitText(pp, 'Times are shown in', 20_000)
+      const remindersPhone = await pp.evaluate(() => ({
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        reminders: /remind/i.test(document.body.innerText),
+        switches: [...document.querySelectorAll('button[role="switch"]')].filter((el) => /Today's plan|Deadlines and exams|Flashcards due|Browser notifications/i.test(el.getAttribute('aria-labelledby') ? document.getElementById(el.getAttribute('aria-labelledby'))?.textContent ?? '' : '')).length,
+      }))
+      check('AC-R-01 / AC-UI-03 Reminders in Preferences on a 390px phone: four switches, no horizontal scroll', remindersPhone.overflow === false && remindersPhone.reminders && remindersPhone.switches === 4, JSON.stringify(remindersPhone))
+      await shot(pp, '42-reminders-phone-390')
       await phone.close()
 
       const tablet = await browser.newContext({ viewport: { width: 768, height: 1024 }, locale: 'en-US', storageState })
