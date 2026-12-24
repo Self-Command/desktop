@@ -1,7 +1,7 @@
 // Browser end-to-end check of the M1 self-hosted web gate (DEV-44 acceptance): runs the built web host
 // (apps/web/dist/main.cjs) with the built SPA and drives a real Chromium-based browser through the flows
 // certified in docs/qa/m1-acceptance-report.md: sign-in gate and deep-link return, wrong-password error,
-// Local logs (list + export), Today first-run state, folder-unavailable explainer, self-hosted identity,
+// Local logs (list + export), Today first-run state, the Build from a folder dialog, self-hosted identity,
 // theme + language persistence, two devices on one data root, sign-out and back-button interception,
 // unauthenticated /api/* 401s and single-user refusals, phone viewport, and zero external requests.
 //
@@ -184,19 +184,23 @@ try {
     await pageA.getByRole('heading', { name: 'Get set up' }).waitFor({ timeout: 15_000 })
     check('theme switch applies and persists across a reload', themeBefore !== themeAfter && (await pageA.evaluate(() => document.documentElement.getAttribute('data-theme'))) === themeAfter, `${themeBefore} -> ${themeAfter}`)
 
-    // --- Folder-unavailable explainer (AC-UI-01 / M1 cut line) ---------------------------------
+    // --- Build from a folder (AC-CRT-04) ------------------------------------------------------
     await pageA.getByRole('button', { name: 'Add files, notes, links and more' }).click()
     const folderItem = pageA.getByRole('menuitem', { name: /Build from a folder/ })
     await folderItem.waitFor({ timeout: 10_000 })
-    check('attach menu marks Build from a folder as unavailable', /Not available in this self-hosted version/.test(await folderItem.innerText()) && /Unavailable/.test(await folderItem.innerText()))
+    check('attach menu offers Build from a folder (no unavailable badge)', /Upload a folder \.zip/.test(await folderItem.innerText()) && !/Unavailable/.test(await folderItem.innerText()))
     await folderItem.click()
     const dialog = pageA.getByRole('dialog')
-    await dialog.getByRole('heading', { name: "Build from a folder isn't available yet" }).waitFor({ timeout: 10_000 })
-    check('folder explainer names the limit and offers Upload files', /Upload files or paste text instead\./.test(await dialog.innerText()) && (await dialog.getByRole('button', { name: 'Upload files' }).isVisible()))
+    await dialog.getByRole('heading', { name: 'Build from a folder' }).waitFor({ timeout: 10_000 })
+    await dialog.getByText(/Server folders aren't available on this instance/).waitFor({ timeout: 10_000 })
+    const dialogText = (await dialog.innerText()).replace(/\s+/g, ' ')
+    check('folder dialog offers a .zip upload and states the limits', (await dialog.locator('input[type=file][accept*="zip"]').count()) === 1 && /Up to 50 MB, 500 files and 4 folder levels/.test(dialogText), dialogText.slice(0, 140))
+    const tabs = (await dialog.locator('[role="tab"]').allInnerTexts()).join(' ').replace(/\s+/g, ' ')
+    check('an unconfigured server import root is stated honestly, with no dead server control', /Upload a \.zip instead\./.test(dialogText) && !/Server folder/.test(tabs), tabs)
     await pageA.keyboard.press('Escape')
     await dialog.waitFor({ state: 'detached', timeout: 10_000 })
     const focusBack = await pageA.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '')
-    check('Esc closes the folder explainer and returns focus to +', focusBack === 'Add files, notes, links and more', focusBack)
+    check('Esc closes the folder dialog and returns focus to +', focusBack === 'Add files, notes, links and more', focusBack)
 
     // --- About this instance + language persistence (AC-UI-05/06, AC-SU-13) --------------------
     await pageA.goto(`${base}/app/settings?section=preferences`)
