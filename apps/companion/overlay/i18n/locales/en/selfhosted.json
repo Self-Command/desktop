@@ -1,5 +1,18 @@
 {
   "badge": "Self-hosted",
+  "check": {
+    "hint": {
+      "recall": "In your own words",
+      "apply": "Work it out",
+      "why": "Explain why",
+      "explain": "Explain it back"
+    },
+    "sure": {
+      "sure": "Sure",
+      "think": "Think so",
+      "guess": "Guessing"
+    }
+  },
   "login": {
     "continue": "Sign in to continue where you left off.",
     "singleUser": "This instance has one account, set by its operator.",

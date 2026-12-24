@@ -2,6 +2,7 @@
 // topic is a step on the line, what hangs under it follows it. A lesson already written keeps its own summary, archetype
 // and length, because they came with the lesson and the archetype decides what a rewrite must contain.
 import { plannedBlockTypes, type Archetype } from '@bilimind/core'
+import { decideAllowsCode } from '@bilimind/engine/outline'
 import { UUID } from '../rules.ts'
 import type { Rec, Row, Store } from '../store.ts'
 import { userLanguage } from './language.ts'
@@ -23,21 +24,23 @@ function minutesOf(store: Store, subject: Row): number {
 export function courseFor(store: Store, subject: Row): Rec {
   const linked = subject.generated_course_id ? store.rec('course', subject.generated_course_id) : null
   if (linked) return linked
+  const topics = store.live('topics').filter((t) => t.subject_id === subject.id)
+  const coding = decideAllowsCode(false, '', String(subject.title ?? ''), ...topics.flatMap((t) => [String(t.title ?? ''), String(t.summary ?? '')]))
   const course = store.add('course', null, {
     uuid: crypto.randomUUID(),
     slug: null,
     title: String(subject.title).slice(0, 90),
     topic: `${subject.title}${subject.code ? ` (${subject.code})` : ''}`,
     language: userLanguage(store),
-    allows_code: false,
-    code_language: null,
+    allows_code: true,
+    code_language: coding ? 'javascript' : null,
     level: null,
     goal: null,
     minutes_per_week: null,
     source_type: 'topic',
     status: 'outlined',
     further: [],
-    settings: { formats_preferred: [], depth: 'standard', include_code: false, [MARKER]: subject.id },
+    settings: { formats_preferred: [], depth: 'standard', include_code: coding, [MARKER]: subject.id },
   })
   store.put('subjects', { ...subject, generated_course_id: course.id })
   mirror(store, subject, course)

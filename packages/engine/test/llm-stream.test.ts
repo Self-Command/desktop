@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Ctx, EngineConfig } from '../src/contracts.ts';
+import { BilimindError } from '../src/contracts.ts';
 import { callJson, setEngineConfig, streamChat } from '../src/llm.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'bm-stream-'));
@@ -65,6 +66,41 @@ describe('streamChat', () => {
     const bodies = fetchOnce(new Response('unknown field thinking', { status: 400 }), sse('ok'));
     expect((await call({ fast: true }).run).text).toBe('ok');
     expect(bodies[1]!.thinking).toBeUndefined();
+  });
+
+  it('sends media content parts unchanged and categorises a refusal of them as unsupported capability', async () => {
+    const content = [
+      { type: 'text' as const, text: 'What is in the picture?' },
+      { type: 'image_url' as const, image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
+    ];
+    const bodies = fetchOnce(sse('A red square.'));
+    expect((await call({ messages: [{ role: 'user', content }] }).run).text).toBe('A red square.');
+    expect(bodies[0]!.messages).toEqual([{ role: 'user', content }]);
+
+    fetchOnce(new Response(JSON.stringify({ error: { message: 'messages[0].content[1].type: unsupported content type image_url' } }), { status: 400 }));
+    const error = await call({ messages: [{ role: 'user', content }] }).run.catch((e) => e);
+    expect(error).toBeInstanceOf(BilimindError);
+    expect(error.category).toBe('unsupported_capability');
+    expect(error.details).toMatchObject({
+      capability: 'image', capabilities: ['image'], retryable: true, provider: 'deepseek', model: 'deepseek-flash',
+      switch: { route: '/app/settings?section=keys', label: 'Switch AI model' },
+    });
+    expect(error.message).toMatch(/can't read images/);
+
+    fetchOnce(new Response(JSON.stringify({ error: { message: 'Failed to deserialize the JSON body into the target type: messages[0].content: data did not match any variant of untagged enum MessageContent' } }), { status: 400 }));
+    const shape = await call({ messages: [{ role: 'user', content }] }).run.catch((e) => e);
+    expect(shape.category).toBe('unsupported_capability');
+
+    fetchOnce(new Response(JSON.stringify({ error: { message: 'content policy violation: image blocked by moderation' } }), { status: 400 }));
+    const policy = await call({ messages: [{ role: 'user', content }] }).run.catch((e) => e);
+    expect(policy.category).toBe('content_refusal');
+  });
+
+  it('keeps a plain 400 as a content refusal, not a capability error', async () => {
+    fetchOnce(new Response(JSON.stringify({ error: { message: 'fake failure' } }), { status: 400 }));
+    const error = await call().run.catch((e) => e);
+    expect(error.category).toBe('content_refusal');
+    expect(error.message).toMatch(/refused the question/);
   });
 
   it('never retries once words are on screen', async () => {
