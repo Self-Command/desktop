@@ -2,8 +2,8 @@
 
 - **Status:** Draft（与 PRD 同步评审）
 - **Owner:** @wire
-- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76，见下）
-- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76
+- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76；2026-12-25：M4-A D-6 HTML 上传口径，R5，DEV-96；M4-B 页面 PDF 与自托管头像口径，R6，DEV-107，见下）
+- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76 · M4-A D-6 口径裁定 DEV-96 · M4-B 口径裁定 DEV-107
 - **配套 PRD:** [`bilimind-self-hosted-web-prd.md`](./bilimind-self-hosted-web-prd.md)
 
 ## 使用方式
@@ -35,7 +35,7 @@ M3-A 验收（PR #30 `docs/qa/m3a-acceptance-report.md` §2、§3 D-3、§4 O-1 
 | R1 | D-3 | AC-BRD-01 | **补齐**（增量工具，P1） | 新增 `[data-tool=highlighter]`（半透明宽笔迹）与 `[data-tool=line]`（无箭头 connector）；官方既有 11 个 `[data-tool]` 不变；可撤销/擦除/持久化/导出。规格与 12 条验收判据见 `m3a-ac-rulings.md` §7 | 待 @palette 实现后复验 |
 | R2 | O-1 | AC-NOTE-06 | **收窄 AC 措辞** | 经官方入口真实调模型，结果可保存为独立对象、可编辑、可再次生成；不要求原地改写或编辑器内 Undo | 现有证据满足，可即时转通过 |
 | R3a | O-3 归档 | AC-NOTE-01 | **收窄 AC 措辞**（Operator 待确认） | 不要求独立「归档」状态；移动/归入课程/My notes/置顶/嵌套/删除+Undo 即满足 | 现有证据满足，可即时转通过（备注待确认） |
-| R3b | O-3 导入 | AC-NOTE-09 / AC-NOTE-11 | **收窄 AC 措辞**（Operator 待确认） | 导入 = 附件项上传 + 「From Notion」入口；不要求文档→可编辑页面转换；HTML/SVG 422 拒绝属合规 | D-1 / D-2 修复后复验 |
+| R3b | O-3 导入 | AC-NOTE-09 / AC-NOTE-11 | **收窄 AC 措辞**（Operator 待确认；HTML 句由 R5 修订） | 导入 = 附件项上传 + 「From Notion」入口；不要求文档→可编辑页面转换；SVG 与仅含脚本/无可读正文的内容 422 拒绝属合规；HTML 经 items 上传以纯文本提取保存（见 R5），内联附件节点 HTML 仍 422 | D-1 / D-2 修复后复验 |
 | R3c | O-3 课程页 | AC-CRS-03 | **确认口径** | 固定 home tab + 文档 tab；home 视图 Path / Grades / Notes / Materials / Practice；不要求独立水平标签条 | 现有证据满足，可即时转通过 |
 
 ## AC-DATA-03 并发口径裁定（M3-A · DEV-76 · 2026-12-24）
@@ -45,6 +45,197 @@ DEV-67（PR #38）修复 D-5 后，AC-DATA-03 仅余「同一行同一字段并�
 | 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
 |---|---|---|---|---|---|
 | R4 | D-5 残余 / §8.4 | AC-DATA-03 | **确认口径**（定义策略；Operator 待确认） | 文档正文/白板经 Yjs CRDT 合并（双方编辑都保留）；行字段按字段级合并（不同字段互不覆盖）；同一行同一字段并发按到达顺序后写胜——两设备在下次同步或刷新后显示同一最终值，被替代字段经重新操作恢复（期限保留变更记录；卡片只接受较新复习；删除拒绝旧副本重建）。不要求版本校验/409/冲突提示/行历史 UI。判据见 `m3a-ac-rulings.md` §9.7 | PR #38 修复并复验；按 R4 口径可转「通过」（备注 Operator 待确认） |
+
+## M4-A D-6 HTML 上传口径裁定（DEV-96 · R5 · 2026-12-25）
+
+M4-A 首轮验收（DEV-86，PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-6）发现冲突：DEV-33 §9 与 `AC-SRC-04` 把 HTML 列为必需资料类型，而官方 `exported/` 上传守卫 `sniff()`（`overlay/shell/src/api/files.ts:18-41`）按字节嗅探拒绝可携带脚本的 SVG/HTML，返回 422；M3-A R3b 已把 §5.9 HTML 清单的裁定留到 `AC-SRC-04`（「HTML 上传放开需安全评估另立 RFC，默认不放开」，`m3a-ac-rulings.md` §4.2）。裁定 R5：**HTML 以服务端纯文本提取方式接受，原始 HTML 字节永不落盘、永不通过应用源提供、永不渲染；SVG 维持 422。**
+
+裁定原则同 M3-A：① 以 `exported/` 官方能力为判定基准（PRD §7）；② DEV-33 原文明确要求且仓库缺失的能力按 §2 补齐为安全增量。R5 同时满足两条：补齐 DEV-33 §9 明确列出的 HTML 资料类型，并保持官方 `sniff()` 的安全不变量（同源不承载脚本型文件）。
+
+| 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
+|---|---|---|---|---|---|
+| R5 | D-6 | AC-SRC-04（并同步 AC-NOTE-09 / AC-NOTE-11 的 HTML 句） | **补齐**（安全增量：HTML → 纯文本资料；Operator 已批准，2026-12-25，DEV-96） | 见 R5.1–R5.5 | 待 @valve 实现、@filter 复验 |
+
+**Operator 批准**：2026-12-25（DEV-96 线程）。R5 生效；R3b 其余口径的「Operator 待确认」标注保持不变。
+
+### R5.1 用户结果
+
+- 上传 `.html` / `.htm`，或字节为 HTML 文档的文本文件（不论扩展名，如 `.txt` 内含 `<!doctype html>`），到 `POST /api/companion/items/upload`（资料、Notes 文件项、对话附件共用）→ **201**，生成普通文件项：`title` 保留原文件名（来源可追溯），`meta.mime = 'text/plain'`，落盘 `.txt`，内容为提取的可见正文（`meta` 可记 `source_mime` / `extracted` 便于追溯）。该资料与 `.txt` 资料同权：可在资料/笔记中下载，被课程提案（`POST /api/companion/courses/propose`）与对话读材料读取。
+- 失败路径：SVG、`<script>` 开头的内容、仅含脚本/无可读正文的页面、无法解码的字节 → **422** + 明确原因，不产生条目（托盘/列表显示原因，与现行为一致）。
+
+### R5.2 安全不变量与提取范围
+
+- 应用源**不存储、不提供、不渲染**原始 HTML 字节；不提供 HTML 同源预览 / 内嵌 iframe / 脚本执行；`/api/companion-files/:id` 对该资料只回 `text/plain` 提取正文。
+- 提取取 `<body>` 可见正文；`<title>` 有内容时作为首行。丢弃 `<script>`、`<style>`、`<noscript>`、`<template>`、`<svg>`、`<iframe>`、`<object>`、`<embed>` 及注释；去掉全部标签、解码常见实体、块级元素保留换行。输出不含任何 HTML 标签、脚本/样式内容或事件属性。不提取 CSS、图片、媒体。
+- 编码：UTF-8（含 BOM）与 `<meta charset>` 声明的编码（如 GBK）须正确解码；无法解码或提取结果为空 → 422 + 明确原因，不写入乱码、不产生空条目、不静默截断（超出可接受上限须明确报错）。
+- 上限：复用现有 50 MB 上传上限（`MAX_UPLOAD_BYTES`，`files.ts:7`）。
+- `/api/nodes/:id/attachments`（笔记内联附件节点）**不变**：HTML/SVG 维持 422（R3b 的内联附件口径；`apps/companion/test/lessons.test.ts:417` 的 SVG 守卫不变）。
+
+### R5.3 非目标
+
+- 不渲染 HTML、不执行脚本、不开放 SVG；不把 HTML 转为可编辑页面/富文本节点（R3b 的转换口径不变）；不提取 HTML 内嵌媒体；不新增 `.mhtml`/`.webarchive` 等格式。
+
+### R5.4 成功指标与守卫
+
+- **成功指标**：`AC-SRC-04` 类型矩阵（10 类官方类型，含 HTML 提取路径）上传/下载/可读通过，解析在消费点取证（见 R5.5）。
+- **守卫**（自动化断言）：① HTML 上传返回 201 且 `meta.mime = 'text/plain'`；② 落盘字节与响应正文不含原始 HTML 标签/`<script>`/`<style>`；③ SVG、仅脚本、无可读正文仍 422；④ 下载得到 `text/plain`。任一守卫不能满足时，**回退选项 2**（保持 422 + 在 AC 中把 HTML 收窄为不支持），不得以开放 HTML 存储/预览替代。
+
+### R5.5 AC-SRC-04 通过标准（@filter 复核）
+
+- **上传**：逐类上传 PDF / Word(.docx) / PowerPoint(.pptx) / Excel(.xlsx) / 纯文本(.txt) / Markdown(.md) / HTML(.html，经 R5 提取) / 图片 / 音频 / 视频 → 均 201 并产生条目；不支持格式（`.exe`、SVG、仅脚本/无可读正文 HTML 等）→ 422 + 明确拒绝原因，不产生条目。
+- **解析**：不要求上传响应返回解析结果；在材料消费点取证——文本类（txt/md/csv 与 R5 提取后的 HTML 正文）内容可被课程提案/对话读材料读取；PDF/Word/PowerPoint/Excel 经引擎 ingest / 读材料路径读取（`apps/web/test/m2a-acceptance.test.ts` 的 propose 读文本路径为证）；图片/音频/视频按官方能力仅作为媒体资料保存，由对应能力读取（纯文本模型须给出明确拒绝原因与替代建议，见 AC-CRT-03）。
+- **预览/下载**：图片/音频/视频/PDF 以原字节 inline 取回；文档与文本类以 `attachment` 下载且字节一致；HTML 提取件为 `text/plain` 下载且正文可读。
+- **往返**：刷新/重启后条目与文件仍在（DEV-33 §8）。
+
+## 验收口径裁定（M4-B · DEV-107 · R6 · 2026-12-25）
+
+M4-B 验收（PR #69 `docs/qa/m4b-acceptance-report.md` §5 O-4、§3 D-M4B-8）暴露两条 AC 口径未定：① 页面 PDF 导出（`AC-EXP-01`）在 Web 构建经 `window.print()` 打开浏览器打印对话框，不产出应用内 PDF 文件；② 自托管头像（`AC-SET-01` / DEV-33 §5.11）无上传端点，设计基线（DEV-88 §5.2）显示姓名首字母 + 诚实说明，且 `PATCH /api/auth/profile {avatar_url}` 当前 200 但被静默忽略。
+
+裁定 R6：**① 页面 PDF 以官方 Web 行为为准（浏览器打印对话框「另存为 PDF」），不要求 Web 端页面生成应用内 PDF 文件；② 自托管头像 = 姓名首字母 + 诚实说明（不传头像图片），`avatar_url` 非空值明确 422 拒绝。** 依据：DEV-33 §5.10 要求「导出…等官方已有格式」、§5.5 分列「打印和 PDF 输出」；官方导出实现 `exported/app/companion/platform/web.ts:145` 明示 Web 无 `printToPdf`（由浏览器打印对话框「Save as PDF」完成），`exported/app/components/page/Workspace.vue:411-413` 在 Web 显示「Print or save as PDF」；官方 `exported/` 的账户头像只渲染姓名首字母（`AccountMenu.vue:74-79,158-165`），`avatar_url` 在导出的 UI 中无任何读取或写入（仅 `useAuth.ts:38`、`types/api.ts:217` 类型定义）。裁定原则同 M3-A：① 以 `exported/` 官方 Web UI 的实际能力为判定基准（PRD §7）；② AC 措辞不得高于 DEV-33 原文；③ 不新增非官方 UI（DEV-33 §2）；收窄涉及 DEV-33 原文列项（§5.11「头像」）时单列 Operator 确认。
+
+| 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
+|---|---|---|---|---|---|
+| R6a | O-4 | AC-EXP-01 | **确认口径**（页面 PDF = 官方 Web 打印对话框；不要求应用内 PDF 文件） | 见 R6.1 | 现有证据满足：页面 PDF 面按 R6.1 判「通过」；AC-EXP-01 余项随 D-M4B-7（DEV-104/105/106）复验后收敛 |
+| R6b | D-M4B-8 头像 | AC-SET-01 | **收窄 AC 措辞**（头像 = 首字母 + 诚实说明；不上传头像图片；Operator 待确认） | 见 R6.2 | DEV-93 补齐显示名控件后按 R6.2 复验；备注「Operator 待确认」 |
+| R6c | D-M4B-8 `avatar_url` | AC-SET-01 / AC-DATA-08 | **明确拒绝**（非空 `avatar_url` → 422；`null` 无操作） | 见 R6.3 | 待 @valve 服务端实现（@trigger 路由）后复验 |
+
+### R6.1 页面 PDF 口径（AC-EXP-01，@filter 复核）
+
+**裁定：** Web 页面的「PDF」= 官方 Web 行为：页面菜单项 **`Print or save as PDF`** → 打开浏览器打印对话框（调用 `window.print()`），用户经「另存为 PDF / Print to PDF」得到 PDF 文件。**不要求** Web 端页面生成应用内 PDF 文件（不新增客户端 PDF 生成器、不改官方 `use-export.ts` / `Workspace.vue`）。白板的「Download as PDF」保持应用内真实 PDF 文件（`boardToPdf`，`%PDF-` 文件）；两者均为 AC-EXP-01「PDF」的合规形态。
+
+**依据（verified）：**
+- `exported/app/companion/platform/web.ts:145`：`// exports: no printToPdf here; the page opens the print dialog, whose "Save as PDF" does it`；`platform/types.ts:159-162`：`printToPdf?()` 仅桌面有，「Absent elsewhere, where the browser's own print dialog ("Save as PDF") does it」。
+- `exported/app/companion/export/use-export.ts:77-110`：`savesPdf = Boolean(platform.printToPdf)`；`pagePdf()` 无 `printToPdf` 时调用 `window.print()`。
+- `exported/app/components/page/Workspace.vue:411-413,438-463`（overlay 同名文件 `overlay/app/components/page/Workspace.vue:413-415,440-465` 一致）：Web 菜单文案为 `Print or save as PDF`；`beforeprint` 把当前页面克隆到 `.pg-printroot`，`page.css:2373-2404` 的 `@media print` 仅打印页面正文并隐藏应用外壳与代码运行、批注按钮等交互控件；textarea/input 的当前值一并带入，`afterprint` 移除克隆。桌面端 `Save as PDF`（Electron `printToPdf`）不变。
+- DEV-33 §5.10 原文列「导出 Word、PDF、Markdown、离线课程页面、闪卡文件和日历文件等**官方已有格式**」；§5.5 原文列「文档导入、导出、打印和 PDF 输出」。官方 Web UI 的页面 PDF 即浏览器打印对话框，故本裁定不低于原文、不新增官方不存在的交互。
+
+**@filter 通过条件（AC-EXP-01 的 PDF 面）：**
+1. 桌面 1440×900 / 平板 768×1024 / 手机 390×844 打开任一笔记页（及课程内页面 tab）→「…」菜单含 `Print or save as PDF`；点击后 `window.print()` 被调用、打开浏览器打印对话框；不触发应用内下载、不出现错误 toast。
+2. 浏览器打印预览（或「另存为 PDF」产出的 PDF）只含该页面正文（标题、段落、列表、代码等与页面一致；应用侧栏/顶栏/工具条不出现）；含 textarea 的页面打印时 textarea 当前文字保留；取消打印后页面回到原状态（无 `.pg-printroot` 残留）。
+3. 白板菜单 `Download as PDF` 下载的应用内 PDF 文件可打开、内容与画板一致（已有证据）。
+4. 桌面端 `Save as PDF`（应用内 PDF）不回归（桌面 e2e）。
+
+**不要求 / 不得记为缺陷：** Web 端页面不提供应用内 PDF 下载；不要求新增「页面打印为 PDF 文件」按钮或服务端 PDF 渲染端点。
+**非目标：** 不改页面打印排版，不新增导出格式；离线单文件课程页（AC-EXP-03）与 `.ics` 导出仍归 DEV-104 / DEV-105 / DEV-106，不属本裁定。
+
+### R6.2 自托管头像口径（AC-SET-01，Operator 待确认）
+
+**裁定：** 自托管单用户实例的「头像」= **姓名首字母 + 诚实说明**：账户菜单 / 页头 / Team 等头像位显示当前账户姓名的首字母（官方 `exported/app/components/shell/AccountMenu.vue:74-79,158-165` 的 `initials` 做法），Account → Profile 顶部显示首字母头像并给出 `selfhosted.m4.account.avatarNote` = "Avatar pictures aren't supported on this self-hosted instance; your initials are shown."（DEV-88 基线 §5.2 / §12.4）。**不上传、不渲染头像图片**，不新增非官方头像上传入口（DEV-33 §2）。显示名（姓名）控件由 DEV-93 Account Profile 按 DEV-88 §5.2 补齐，属 AC-SET-01 的「姓名」部分。
+
+**依据：**
+- DEV-33 §5.11 原文列「个人资料、头像、名称、语言、时区和偏好设置」；§2 要求「不能修改、删减、隐藏或替换官方 Web UI 的页面、入口、流程和交互」。
+- 官方 `exported/` 参考实现的头像只渲染姓名首字母：`AccountMenu.vue:74-79` 由 `name`/`email` 计算 `initials`，`:158-165` 的按钮只渲染 `{{ initials }}`；全 `exported/app` 对 `avatar_url` 无任何读取、渲染或写入（`ProfilePayload` 仅 `name`/`email`/`locale`/`preferences`，`useAuth.ts:134-141`）；`exported/` 无头像上传组件或路由。
+- 官方托管站点登录后是否有头像上传：**unknown**（无 Operator 官方账号，PRD §7；官方托管设置页组件不在 `exported/`，DEV-88 §1.4）。在无实站证据时以 `exported/` 可读实现为准（PRD §7 ②），不臆造官方上传交互。
+- 单用户实例中头像不承担身份区分，官方 UI 的头像位本身以首字母兜底；新增上传端点需图片校验、存储、鉴权、备份、删除全部数据、UI 与多语言，成本与单用户收益不成比例。
+- `avatar_url` 保留在 `GET /api/auth/me` 的响应形状中（值恒为 `null`），与 `AuthUser` 类型兼容。
+
+**@filter 通过条件（AC-SET-01 的头像与姓名面）：**
+- DEV-93 落地后：Account → Profile 显示首字母头像 + `avatarNote` 诚实说明；显示名输入可保存（`PATCH /api/auth/profile { name }`）、刷新/重登/重启后保留；不出现头像上传按钮、文件选择器或死按钮（AC-UI-07）。
+- 语言、时区、日期格式、偏好按现行证据保持通过。
+- 不要求头像图片上传、裁剪或渲染；不得把「无头像上传」记为缺陷。
+- **Operator 待确认期间**：DEV-93 落地后可按上述口径将 AC-SET-01 记为「通过」，备注「头像口径见 R6b，Operator 待确认」。
+
+**若 Operator 改判「头像要真实图片」（备选最小规格，另立实现项，不在本轮范围）：**
+- 形态：**本地上传的单张头像图片**（不采用外部 URL：会引入第三方出站请求并绕过自托管数据边界；也不采用「接受并存储 URL 但不显示」）。
+- 服务端（@valve）：上传端点（multipart 单图，复用上传安全 `sniff()` 仅收 PNG/JPEG/WebP、≤2 MB、服务端解码校验并缩放居中为方形小图）→ 落已有文件存储；删除恢复首字母；`user.avatar_url` 指向本实例需鉴权的文件路径（不返回外网 URL）；`PATCH /api/auth/profile { avatar_url }` 仅接受 `null`（清除）；纳入完整备份与删除全部数据（AC-EXP-05 / AC-DATA-10）；`/api/auth/me` 返回该值。
+- 客户端（@palette）：按 @doop 更新的 DEV-88 §5.2 设计，在 Account → Profile 增加「上传头像 / 移除」；`AccountMenu` / `Masthead` / Team 在 `avatar_url` 存在时渲染图片（加载失败回退首字母），无头像时保持首字母，`avatarNote` 改为「未设置头像时显示首字母」。
+- 守卫：图片类型/大小/畸形图片 422；头像文件经鉴权访问；删除全部数据后文件无残留；0 外网请求。
+
+### R6.3 `avatar_url` 静默忽略的改正（AC-SET-01 / AC-DATA-08，无待确认）
+
+**裁定：明确拒绝**（不采用「接受并存储」）。`PATCH /api/auth/profile` 收到**非空 `avatar_url`** 时返回 **422**，不改变任何已保存字段（整请求原子拒绝），响应沿用现有错误形状（`handler.ts:633` 的 `{ message, errors }`），例如：
+
+```json
+{
+  "message": "Avatar pictures aren't supported on this self-hosted instance; your initials are shown.",
+  "errors": { "avatar_url": ["Avatar pictures aren't supported on this self-hosted instance."] }
+}
+```
+
+- `avatar_url: null`（或未携带该键）：视为无操作，按现行逻辑处理同请求的 `name` / `locale` / `preferences` 并返回 200（不报错）。
+- `GET /api/auth/me` 的 `user.avatar_url` 保持 `null`；不得写入、不得回显所提交的 URL。
+- 理由：当前 200 + 静默忽略是「虚假成功」（违反 AC-DATA-08「不返回虚假成功」与 AC-UI-07 无假控件的精神），调用方无法知道头像没有保存；「接受并存储 URL」既不渲染（无效果）又会引入外部图片出站与存储型输入风险，不采用。
+- **实现归属**：服务端单点改动，`overlay/shell/src/api/handler.ts` 的 `updateProfile`（`:93-121`）与 `PATCH /auth/profile` 分发（`:423`）；由 @trigger 路由 @valve。仅 `avatar_url` 的显式拒绝在本裁定范围；该端点对其它未支持字段的现状不在本单变更面。
+- **@filter 复验**：`PATCH /api/auth/profile { avatar_url: 'https://example.invalid/ada.png' }` → 422，`user.avatar_url` 仍为 `null`，同请求内的 `name` 变更不生效；`{ avatar_url: null, name: 'Ada Lovelace' }` → 200 且 `name` 生效；`GET /api/auth/me` 不含该 URL。PR #69 `m4b-acceptance.test.ts:513-518` 的 `it.fails`「accepts an avatar URL on the profile」按 R6.3 改写为断言 422 + 明确 message（守卫转正）；`e2e-m4b.mjs:597-601` 的 AC-SET-01 XFAIL 改为断言显示名控件 + 首字母头像 + `avatarNote`（不再要求头像上传控件）。
+
+### R6.4 影响、非目标与留档
+
+- **需改动代码**：仅 `avatar_url` 422 拒绝（@valve 小改动）；页面 PDF 无代码改动；头像 UI 由 DEV-93 按 DEV-88 §5.2 实现；AC-EXP-01 / AC-SET-01 判定与 PR #69 守卫更新由 @filter 复验时完成。不涉及 `exported/` 改动。
+- **Operator 待确认**：R6b（将 DEV-33 §5.11「头像」收窄为「首字母 + 诚实说明」）。确认则收口；改判则按 R6.2 备选规格另立实现项（@valve + @palette，@doop 更新基线）。R6a、R6c 无需 Operator 确认。
+- **非目标**：Web 端应用内页面 PDF 生成；外部头像 URL 存储；头像裁剪/多图/账号头像同步；其它 profile 字段校验；离线课程页与 `.ics`（DEV-104/105/106）。
+- **可逆性**：两向门。页面 PDF 若后续要应用内文件，改动面在 `overlay` 导出路径（不触碰官方）；头像若改判，按 R6.2 备选规格增量落地，首字母与 `avatarNote` 作为无头像回退保留。
+- **编号说明**：主分支已合入 R1–R5（DEV-96）与 R7（DEV-97）；本裁定取 R6，编号唯一。
+
+## M4-A O-1 搜索入口口径裁定（DEV-97 · R7 · 2026-12-25）
+
+M4-A 首轮验收（PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-1、§4 O-1）暴露 `/app` 全局搜索的入口与验收对象冲突：`exported/` 里官方 `ShellSearchPalette`（`components/shell/SearchPalette.vue`）+ `useSearch.ts` + `GET /api/search` 已完整实现全站搜索，但 `app.vue` 未挂载它（上游桌面裁剪 `71321df`「Cut … search … from the app」把 search 列为托管版独有，并把 `useSearchHotkey()` / `<ShellSearchPalette />` 从 `app.vue` 移除），`/app` 下 Ctrl+K 由 `layouts/companion.vue:149-152` 打开本地 `CompanionPalette`（`companion/palette.ts`，只按标题/名称匹配，不搜内容块/正文，无网络态与范围过滤）。
+
+裁定 R7：**以官方 `ShellSearchPalette` + `useSearch.ts` + `GET /api/search` 为 `/app` 官方全局搜索**（不扩展 `CompanionPalette` 替代）。依据：DEV-33 §5.9/§7 明确要求搜索课程、课时、内容块、笔记、文档、资料并跳转定位；官方托管 Web 版具备搜索（上游 README「Not here」列 search across everything 为托管独有）；AC-DEL-01/AC-DEL-09 要求沿用 `exported/` 官方实现、不得以自行替代品顶替；DEV-88 设计基线 §8 已按官方 SearchPalette 约束 `/api/search`。
+
+| 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
+|---|---|---|---|---|---|
+| R7 | D-1 / O-1 | AC-SRC-01 / AC-SRC-02 / AC-SRC-03 / AC-HOST-02 | **确认口径**（恢复官方全站搜索为 `/app` 官方入口） | 见下 R7.1–R7.5 | 待 @palette（DEV-99）实现后复验 |
+
+### R7.1 官方入口与快捷键
+
+- **搜索面板**：`exported/app/components/shell/SearchPalette.vue` + `exported/app/composables/useSearch.ts`，数据源 `GET /api/search`（DEV-89 契约，PR #67 `74de8e9`）。M4 不改 `SearchPalette.vue`；在 `overlay/` 挂载并接线（`overlay/app/app.vue` 渲染 `<ShellSearchPalette />` 并启用热键，等价于上游裁剪前的 `app.vue`）。
+- **入口（全部打开全局搜索并聚焦输入框）**：`⌘K` / `Ctrl+K`（`/app` 任意路由，含课程工作区）；侧栏 `Search` 行（`SidebarBody.vue:126-129`，键位标注 `Ctrl K`）；手机顶栏搜索按钮（`layouts/companion.vue:288-299`）；`ShellPageHead` 应用内搜索按钮（`PageHead.vue:113-118` 的 `inApp` 分支）。
+- **Ctrl+K 行为**：关闭时打开全局搜索并聚焦输入框；打开时关闭（与 `useSearchHotkey` 的 toggle 一致）；不再打开 `CompanionPalette`。`useSearchHotkey` 在 `/app` 不再整体退让（但 `/` 仍留给 `layouts/companion.vue` 的 CompanionPalette 绑定，不重复注册）；`layouts/companion.vue` 的 `Ctrl+K` 分支移除或改为调用全局搜索，避免双面板同时打开。
+- **`CompanionPalette` 保留**（`companion/palette.ts`、`components/companion/palette/Palette.vue`）：不删除其官方能力（Ask Bili、建议、新建页/板/文件/链接、最近会话、命令、`⌥Space` 与 `⌘J` 不变）。角色收窄为「快捷启动/命令面板」；入口保留其官方 `/` 绑定（`layouts/companion.vue:162-166`，未在输入时；全局搜索打开时不得触发）。`CompanionPalette` 不再承担全局搜索。
+- **基线说明**：`exported/app/layouts/companion.vue` 的 `Ctrl+K` → `CompanionPalette` 是桌面裁剪后的现状，不是本项验收基准；自托管 Web 还原官方托管 Web UI（PRD §7 ①）与 DEV-33 §5.9/§7。
+
+### R7.2 状态口径（AC-SRC-01）
+
+按 `useSearch.ts:59,162-174` 与 `SearchPalette.vue:370-482` 原样判定，七态 + `stale` + `degraded`，不新增 UI 态：
+
+| 状态 | 前端判定 | 面板呈现（官方 key） | 对 `/api/search` 的要求 |
+|---|---|---|---|
+| `idle` | 查询为空 | 最近搜索（最多 6 条，会话内）或 `shell.spHint` | 不请求 |
+| `short` | 无 ≥2 字符 token 且无引号短语；**或**服务端返回 `groups: []` | `shell.spShort` | 无可用 token 返回 `groups: []`（不是空组） |
+| `loading` | 请求在途（防抖 200ms） | 上次结果保留并 dim（`stale`）；无结果时 skeleton + 顶部脉冲线 | 正常返回 |
+| `slow` | 在途 ≥900ms | skeleton + `shell.spSlow` | 正常返回 |
+| `ready` | 有命中 | 分组（`group.label`，英文可接受）+ `SearchResultRow`；`has_more` → `shell.spMore`；`sr-only` 播报 `shell.spResults` | `groups[].results.length > 0` |
+| `empty` | 已应答且所有组无命中 | `shell.spNothing` + 查询词 + `spLimited`（有范围，含 `Search everywhere` 按钮）/`spUnwritten` | **不得**用 `groups: []` 表示无结果：返回分组（含空 `results`） |
+| `failed` | 请求抛错（非 abort） | `alert` + `failure`/`shell.spCouldNot` + `common.retry` 重试 | 非 2xx；401 由 `useApi` 跳登录 |
+| `degraded` | `degraded === true` | 底部 `shell.spRebuild` | 仅 FTS 降级扫描时 `true`（`retrieval: 'like'` 本身不提示） |
+
+- 渲染安全：`snippet` 为纯文本，`HL_OPEN`/`HL_CLOSE` 私用码位经 `splitHighlights()` 渲染 `<mark>`（`SearchResultRow.vue:26,99-109`），不得 `v-html`。
+- 键盘：↑/↓ 选择、Enter 打开、Ctrl/⌘+Enter 新标签打开、Esc 关闭、Tab 关闭、空查询且范围内 Backspace 放宽 —— 官方行为。
+- 最近搜索：会话内最多 6 条、可复用、点击重跑；跨刷新持久化不要求（v2 候选）。
+- 检索语料（DEV-89 契约 / PR #67）：课程（标题/代码/讲师）、主题/课时（标题/摘要）、内容块正文、资料/笔记（标题 + `preview`）。页面正文（ProseMirror 文档）全文检索不在 M4 范围（v2 候选）。
+
+### R7.3 范围与过滤口径（AC-SRC-03）
+
+- 官方 UI 的范围控件只有课程 chip（`within`）：在 `/app/courses/:id` 打开搜索默认收窄到当前课程并显示 `In <course>` chip（×、空查询 Backspace、空态 `Search everywhere` 放宽；放宽后 `Only <course>` 恢复）；请求带 `course_id`，响应 `scope` 回显；范围变化即重查。
+- 接线要求：导出的 `resolveRouteScope()` 只识别旧路由名 `user-course`（`useSearch.ts:342-358`），当前无 `setScope` 调用点；`overlay/app/pages/app/courses/[id].vue` 需在课程就绪时 `setScope({ id, title })`（或以 overlay 等价方式解析 companion 课程路由），离开课程清 `setScope(null)`。
+- 结果为空时显示官方空态（范围内为 `shell.spNothing` + `shell.spLimited` + `Search everywhere`）。
+- 类型/组过滤（`in=courses|lessons|content|materials`）：后端已具备，官方 UI 无控件；M4 不要求，v2 候选。
+
+### R7.4 跳转与定位口径（AC-SRC-02）
+
+- 跳转目标以 `/api/search` 返回的 `hit.url` 为准（`url` 为 null 才回退本地 `hitUrl()`）。原因（verified）：导出 `useSearch.ts:439-452` 的 `hitUrl()` 把 material 指向 `/materials?material=<id>`，被 `middleware/companion-home.global.ts:24` 重定向到 `/app/notes` 并丢掉目标；node/block 指向 `?node=<key>`（`utils/courseUrl.ts:31-39`），而 companion 课程页只识别 `?open=`（`overlay/app/pages/app/courses/[id].vue:539-550,615-641`）。在 `overlay/app/composables/useSearch.ts`（或等价接线）优先 `hit.url`，`SearchPalette.vue` 保持不改。
+- 逐类定位判据：
+  - **course** → `/app/courses/<subjectId>`：课程页打开、标题可见。
+  - **node（课时）** → `/app/courses/<subjectId>?open=lesson:<nodeId>`：课时标签打开且内容可读；未桥接主题 → `?open=topic:<topicId>` 打开该主题/简介。
+  - **block** → `/app/courses/<subjectId>?open=lesson:<nodeId>#block-<blockId>`：课时打开并滚动到该块，块可见高亮（官方 `anchorBlock`：滚动 + 闪烁，`useBlockAnchor.ts:82-109`；锚点 `BlockRenderer.vue:178` `id="block-{id}"`）；冷打开/刷新该 URL 与同路由重复选择均需定位。
+  - **material** → 课程内 page/board：`/app/courses/<subjectId>?open=note|board:<itemId>`；其余（file/link/recording/photo 及未归课程的 page/board）：`/app/notes/<itemId>`。
+- 不要求录音时间点/幻灯片页码定位：官方 `SearchHit`（`types/api.ts:1808-1827`）无该字段、`useSearch.ts` 无该逻辑；AC-SRC-02 括号内「幻灯片/录音时间点等」列 v2 候选，M4 判定以上述四类为限。
+
+### R7.5 AC-SRC-01..03 / AC-HOST-02 验收对象与判定标准
+
+| AC | 验收对象 | 通过标准 |
+|---|---|---|
+| AC-SRC-01 | 官方 `ShellSearchPalette` + `useSearch.ts` + `GET /api/search` | R7.1 入口清单均打开面板并聚焦；关键词命中课程/课时/内容块/资料笔记（含只出现在 `preview` 的词）；分组 + 高亮渲染；R7.2 七态 + stale + degraded 均按口径；最近搜索可复用；failed 可重试；键盘行为符合官方 |
+| AC-SRC-02 | 同上 + `hit.url` + 课程页 `?open=` / `#block-` | 四类命中按 R7.4 逐类定位通过；material 不得落到 `/materials` 重定向丢目标；block 冷/热打开均定位并高亮 |
+| AC-SRC-03 | 同上 + 课程页 `setScope` | 课程页打开默认收窄并显示 `In <course>`；×/Backspace/`Search everywhere` 放宽；`Only <course>` 恢复；结果随范围变化；范围内无结果显示官方空态与放宽按钮 |
+| AC-HOST-02 | 同 AC-SRC-01..03 | 同一构建上 AC-SRC-01、02、03 全部通过；面板在 `/app` 任意路由（Today/课程/笔记/任务/日历/设置）均可由入口与快捷键打开；桌面 1440×900 与手机 390×844 主路径（打开→搜索→选择→定位）各复现一次 |
+
+### R7.6 代价、非目标与留档
+
+- **需 ADR（由 @index 编号留档）**：① 以官方 `ShellSearchPalette` 为 `/app` 全局搜索、不以扩展 `CompanionPalette` 替代；② `⌘/Ctrl+K` 归全局搜索、`CompanionPalette` 保留 `/` 快捷启动入口；③ AC-SRC-02 定位粒度不含录音时间点/幻灯片页码（v2）。
+- **对既有守卫的影响**：`apps/web/test/e2e-m2-nonchat-ai.mjs:476-493` 以 `Control+K` 打开 `CompanionPalette` 的 Ask Bili 行；按本裁定改由 `/` 打开（或由 @filter 复验时更新该守卫）。PR #66 `m4a-acceptance.test.ts` 的 AC-SRC-03 `it.fails` 断言 `empty.json.groups` 为 `[]`，与 DEV-89 契约（无命中 = 空组、不可检索 = `[]`）不符，转正时按 R7.2 更新。
+- **非目标（v2 候选）**：页面正文全文检索；跨刷新最近搜索；组/类型过滤控件；录音时间点/幻灯片页码定位；服务端本地化分组名。
+- **可逆性**：入口与热键归属为双向门，按本裁定实现后如需改判（例如回到 `CompanionPalette` 为 ⌘K），改动面为 `overlay/app/app.vue`、`overlay/app/composables/useSearch.ts`、`overlay/app/layouts/companion.vue` 与课程页 `setScope` 接线。
 
 ## 追踪矩阵（DEV-33 → AC）
 
@@ -195,9 +386,9 @@ DEV-67（PR #38）修复 D-5 后，AC-DATA-03 仅余「同一行同一字段并�
 | M3 | AC-NOTE-06 | P0 | 通过官方入口对笔记执行 AI 生成、补全、改写、局部操作（助手快捷动作 Summarise / Continue writing 等、选区 Ask、BubbleBar「Make a card」、缺口分析「Add callout」、对话动作卡）：真实调用自配模型；结果可保存为独立对象（新页面/卡片/批注/白板）、可编辑、可再次生成（Ask again / Compare again / 重新运行）；不要求在原笔记正文内原地应用或编辑器内 Undo（口径见 R2） | E2E | `notes/actions.ts`、`proof/notes-ai.ts`、`doc/gap.ts`、`components/page/BubbleBar.vue` |
 | M3 | AC-NOTE-07 | P0 | 对笔记执行"对照课程资料分析遗漏/理解程度"：输出带引用依据且引用可定位到真实资料；资料不足时明确说明，不编造引用 | E2E + 走查 | `doc/gap.ts`、`ai/grounding.ts`；DEV-33 §5.5、§6 |
 | M3 | AC-NOTE-08 | P0 | 从笔记生成思维导图、闪卡、测验和复习内容：生成结果真实创建到对应模块并可打开使用 | E2E | `notes/actions.ts`、`ai/make.ts`、`companion/fsrs.ts` |
-| M3 | AC-NOTE-09 | P0 | 导入官方支持的文档：上传 md/docx/图片等作为附件项保存且可在笔记中打开/下载；官方文档导入入口「From Notion」可达并产生可打开的导入结果（不落 404/空白页）；HTML/SVG 按安全策略 422 拒绝并给出明确原因属合规，不要求 Word/Markdown/HTML → 可编辑页面的转换（口径见 R3b）。导出 Word（.docx）/Markdown/纯文本与打印/输出 PDF：导出文件可打开，内容与当前页面一致 | E2E + 走查 | `companion/export/{docx,formats,use-export}.ts`、`companion/imports/*`；DEV-33 §5.5 |
+| M3 | AC-NOTE-09 | P0 | 导入官方支持的文档：上传 md/docx/图片等作为附件项保存且可在笔记中打开/下载；官方文档导入入口「From Notion」可达并产生可打开的导入结果（不落 404/空白页）；SVG 与仅含脚本/无可读正文的内容按安全策略 422 拒绝并给出明确原因属合规，HTML 经 items 上传以纯文本提取后作为附件项保存、不提供 HTML 渲染（口径见 R3b / R5；R5 已获 Operator 批准，2026-12-25，DEV-96），不要求 Word/Markdown/HTML → 可编辑页面的转换。导出 Word（.docx）/Markdown/纯文本与打印/输出 PDF：导出文件可打开，内容与当前页面一致 | E2E + 走查 | `companion/export/{docx,formats,use-export}.ts`、`companion/imports/*`；DEV-33 §5.5 |
 | M3 | AC-NOTE-10 | P1 | 在手机浏览器执行文档导出/打印：按官方能力可用，或给出明确限制说明；不出现点击无反应 | 走查 | DEV-33 §3、§4 |
-| M3 | AC-NOTE-11 | P0 | 在笔记中粘贴/拖拽图片、文件、链接：按官方行为处理——图片/文件作为附件项上传并插入对应 image/file 节点（呈现与下载见 AC-NOTE-02/09），链接经 BubbleBar/斜杠菜单施加；HTML/SVG 按安全策略拒绝并给原因，不转为可编辑页面内容（口径见 R3b）；长文档（≥数万字/多节点）编辑、滚动与重开不丢内容、不卡死 | E2E | `doc/editor/*`、`components/editor/*` |
+| M3 | AC-NOTE-11 | P0 | 在笔记中粘贴/拖拽图片、文件、链接：按官方行为处理——图片/文件作为附件项上传并插入对应 image/file 节点（呈现与下载见 AC-NOTE-02/09），链接经 BubbleBar/斜杠菜单施加；内联附件节点（`/api/nodes/:id/attachments`）的 HTML/SVG 按安全策略 422 拒绝并给原因，HTML 经 items 上传则提取为纯文本保存，均不转为可编辑页面内容（口径见 R3b / R5；R5 已获 Operator 批准，2026-12-25，DEV-96）；长文档（≥数万字/多节点）编辑、滚动与重开不丢内容、不卡死 | E2E | `doc/editor/*`、`components/editor/*` |
 
 ---
 
@@ -260,7 +451,7 @@ DEV-67（PR #38）修复 D-5 后，AC-DATA-03 仅余「同一行同一字段并�
 | M4 | AC-SRC-01 | P0 | 用快捷键或入口打开全局搜索，输入关键词：搜索课程、课时、内容块、笔记、文档、资料等官方覆盖内容；结果分组显示；idle/short/loading/slow/ready/empty/failed 状态与官方行为一致；最近搜索可复用；失败可重试 | E2E | `components/shell/SearchPalette.vue`、`composables/useSearch.ts`；`/features` |
 | M4 | AC-SRC-02 | P0 | 点击搜索结果：跳转到原始内容并定位到相关位置（课程/页面/内容块/幻灯片/录音时间点等）；目标内容可读 | E2E | `components/shell/SearchResultRow.vue`、`useSearch.ts` |
 | M4 | AC-SRC-03 | P0 | 切换搜索范围/过滤条件：结果随范围变化与官方一致；无结果时显示官方空状态 | E2E | `useSearch.ts`、`SearchPalette.vue` |
-| M4 | AC-SRC-04 | P0 | 逐一上传官方支持的资料类型（PDF、Word、PowerPoint、Excel、纯文本、Markdown、HTML、图片、音频、视频）：可上传、解析、预览/下载；不支持的格式给出明确拒绝原因 | E2E | `components/materials/*`、`components/companion/create/PhotoImport.vue`、`companion/imports/*` |
+| M4 | AC-SRC-04 | P0 | 逐一上传官方支持的资料类型（PDF、Word、PowerPoint、Excel、纯文本、Markdown、HTML、图片、音频、视频）：可上传、解析、预览/下载；HTML 经服务端纯文本提取后作为 `text/plain` 资料保存（不提供同源 HTML 预览/脚本执行，口径见 R5）；SVG、仅脚本/无可读正文的文件与不支持的格式给出明确拒绝原因且不产生条目。解析在消费点取证（课程提案/对话读材料/引擎 ingest），不要求上传响应返回解析结果 | E2E | `components/materials/*`、`components/companion/create/PhotoImport.vue`、`companion/imports/*` |
 | M4 | AC-SRC-05 | P0 | 导入网页链接与链接内容：保存标题、图片、正文/摘要并可在界面打开；无效链接与私有/本地地址按官方安全规则拒绝并提示 | E2E + 抓包 | `companion/imports/links.ts`、`components/companion/links/*`；README L45 |
 | M4 | AC-SRC-06 | P0 | 从文件夹/多份资料导入：一次导入多份资料并正确归入课程或笔记，来源可追溯 | E2E | `components/materials/DropBar.vue`、`companion/create/AttachmentChip.vue` |
 | M4 | AC-SRC-07 | P0 | 打开 Integrations 设置页：按官方分组与清单显示全部集成的入口、名称与说明（Moodle、Google Classroom、Timetable link、Google Calendar/Drive/Docs、Notion、Obsidian、Dropbox、YouTube、Khan Academy、Coursera、Quizlet、ChatGPT/Claude、OpenRouter/自有 key、Telegram、WhatsApp、Gmail 等，以 `integrations.json` 为准）；无缺失条目 | 代码对照 + 走查 | `exported/i18n/locales/en/integrations.json`、`components/companion/settings/*` |
@@ -277,7 +468,7 @@ DEV-67（PR #38）修复 D-5 后，AC-DATA-03 仅余「同一行同一字段并�
 
 | 切片 | 编号 | 优先级 | 验收标准（操作/输入 → 预期结果） | 验证方式 | 基准/来源 |
 |---|---|---|---|---|---|
-| M4 | AC-EXP-01 | P0 | 逐一执行官方支持的导出格式：Word（.docx）、PDF、Markdown、离线课程页面（单文件可离线打开）、闪卡文件（CSV/Anki 文本）、日历文件（.ics）、表格（xlsx 等）；每种导出成功并可打开 | E2E + 走查 | `companion/export/{docx,formats,sheets,text,board,use-export}.ts`、`packages/player/`；`/features` |
+| M4 | AC-EXP-01 | P0 | 逐一执行官方支持的导出格式：Word（.docx）、PDF（口径见 R6a：白板「Download as PDF」产出应用内 PDF 文件；页面经官方「Print or save as PDF」打开浏览器打印对话框，由「另存为 PDF」产出 PDF 文件，不要求 Web 端页面生成应用内 PDF 文件）、Markdown、离线课程页面（单文件可离线打开）、闪卡文件（CSV/Anki 文本）、日历文件（.ics）、表格（xlsx 等）；每种导出成功并可打开 | E2E + 走查 | `companion/export/{docx,formats,sheets,text,board,use-export}.ts`、`packages/player/`；`/features` |
 | M4 | AC-EXP-02 | P0 | 分别导出课程、课时、笔记、闪卡、学习计划、日历、任务/成绩等：导出内容与页面当前数据一致，无截断或字段丢失 | E2E | 同上；DEV-33 §5.10 |
 | M4 | AC-EXP-03 | P0 | 导出离线课程页面后断开自托管服务：在浏览器直接打开该文件仍可阅读课程内容、导航与交互（按官方 player 能力） | 走查 | `packages/player/`；DEV-33 §5.10 |
 | M4 | AC-EXP-04 | P0 | 在设置中执行"Back up everything/Download everything"：生成并下载一个 zip，包含所有课程与 My notes（页面 Word+Markdown、白板图片、截止/任务/成绩表格、闪卡 CSV+文本）及软件设置 | E2E | `components/companion/settings/Backup.vue`、`companion/export/bundle.ts`、`settings.json` backup |
@@ -293,7 +484,7 @@ DEV-67（PR #38）修复 D-5 后，AC-DATA-03 仅余「同一行同一字段并�
 
 | 切片 | 编号 | 优先级 | 验收标准（操作/输入 → 预期结果） | 验证方式 | 基准/来源 |
 |---|---|---|---|---|---|
-| M4 | AC-SET-01 | P0 | 设置个人资料（头像、姓名、语言、时区、偏好）：保存后立即生效，刷新与换设备一致 | E2E | `components/companion/settings/Preferences.vue`；`/app/settings`（官方标签） |
+| M4 | AC-SET-01 | P0 | 设置个人资料（头像、姓名、语言、时区、偏好）：保存后立即生效，刷新与换设备一致。头像口径见 R6b（Operator 待确认）：以姓名首字母头像 + 诚实说明为准，不要求上传头像图片；显示名由 Account → Profile 设置；`avatar_url` 非空提交按 R6c 以 422 明确拒绝 | E2E | `components/companion/settings/Preferences.vue`；`/app/settings`（官方标签） |
 | M4 | AC-SET-02 | P0 | 外观、主题、显示与界面设置（亮/暗/系统、阅读设置、侧栏宽度/折叠等官方项）：修改生效并持久化 | E2E | `ThemeSwitch.vue`、`components/reading/ReadingSettings.vue`、`companion/sidebar.ts`、`panel-width.ts` |
 | M1 | AC-SET-03 | P0 | 在设置 → AI key 配置自配 AI provider 凭据：选择 provider（OpenRouter / DeepSeek，现有 preset）、录入并更新 key、查看当前生效 provider 与末四位；凭据保存后不回显完整明文、不写入日志；切换到另一已配置 provider 后后续请求使用新 provider；无效凭据报错明确。自定义 OpenAI 兼容端点/模型选择见 AC-SET-11（M4） | E2E + 抓包 + 日志检查 | `overlay/app/pages/app/settings.vue`（keys 节）、`components/account/ApiKeys.vue`、`overlay/shell/src/api/credentials.ts:15`、`:150-170`、`KeyStorage.vue` |
 | M1 | AC-SET-04 | P0 | 在设置 → Spending 查看 AI 真实费用：显示来自自配 provider 账本的真实今日费用、按课程费用、最近调用记录；修改单课程与单日消费上限并生效；达到上限阻止后续付费调用并给出明确提示，不静默超支；与 AC-AI-17 一致。托管式 Usage 页见 AC-SET-12（M4） | E2E | `overlay/app/components/companion/settings/Spending.vue`、`overlay/shell/src/api/spend.ts`、`handler.ts:364-366`、`packages/engine/src/llm.ts` `checkBudget` |
