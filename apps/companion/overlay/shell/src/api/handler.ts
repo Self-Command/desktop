@@ -528,6 +528,11 @@ export function createApi(options: ApiOptions) {
     // The calendar feed is the one route under /api a calendar client reads without a session: the token in the path is its only key.
     const feedToken = calendar.feedTokenPath(path)
     if (feedToken && (method === 'GET' || method === 'HEAD')) return calendar.feedResponse(feedToken)
+    // Calendar export: the same events as the feed, as a one-off attachment for a signed-in session.
+    if (path === '/companion/export/calendar.ics') {
+      if (method === 'GET' || method === 'HEAD') return calendar.exportResponse(params)
+      return json({ code: 'method_not_allowed', message: 'Method not allowed.', retryable: false }, 405)
+    }
 
     // The local user and the stubs that make the hosted app's account screens stand down.
     if (key === 'GET /auth/me') return json(me(store, name))
