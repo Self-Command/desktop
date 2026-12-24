@@ -533,12 +533,31 @@ describe('AC-PRC-08 readines and AC-PRC-12 grades', () => {
     expect(weighted.json.data.weight_pct).toBe(70)
   })
 
-  it.fails('DEFECT D-5 guard: the course aim (subjects.grade_target) the Grades view writes persists on the web host', async () => {
+  it('the course aim (subjects.grade_target) the Grades view writes persists on the web host', async () => {
     const { h, token } = await start()
     const { subjectId } = await seedCourse(h, token, ['Passato prossimo'])
+    // A course starts with no aim of its own: the view falls back to its 70% default.
+    expect((await api(h, token, 'GET', `/api/companion/subjects/${subjectId}`)).json.data.grade_target).toBeNull()
+
     const aim = await api(h, token, 'PATCH', `/api/companion/subjects/${subjectId}`, { grade_target: 85 })
     expect(aim.status).toBe(200)
     expect(aim.json.data.grade_target).toBe(85)
+
+    // A reload reads the stored aim back, alone and in the bootstrap the SPA loads.
+    expect((await api(h, token, 'GET', `/api/companion/subjects/${subjectId}`)).json.data.grade_target).toBe(85)
+    const boot = (await api(h, token, 'GET', '/api/companion/bootstrap')).json.data
+    expect(boot.subjects.find((s: any) => s.id === subjectId).grade_target).toBe(85)
+
+    // Out-of-range and non-numeric aims are refused, never silently stored or dropped.
+    for (const bad of [101, -1, 'eighty']) {
+      expect((await api(h, token, 'PATCH', `/api/companion/subjects/${subjectId}`, { grade_target: bad })).status).toBe(422)
+    }
+    expect((await api(h, token, 'GET', `/api/companion/subjects/${subjectId}`)).json.data.grade_target).toBe(85)
+
+    // Clearing it returns the course to the default aim.
+    const cleared = await api(h, token, 'PATCH', `/api/companion/subjects/${subjectId}`, { grade_target: null })
+    expect(cleared.status).toBe(200)
+    expect(cleared.json.data.grade_target).toBeNull()
   })
 })
 
