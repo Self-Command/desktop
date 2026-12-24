@@ -121,15 +121,62 @@ describe('payload aliases (engine-port §4 table) fold into the core shapes', ()
     const d = ok('dialogue', { scenario: 'Hawker stall', objective: 'Order', tutor_role: 'vendor', opener: 'Nak makan apa?', useful_phrases: ['Saya nak'] });
     expect(d).toMatchObject({ ai_role: 'vendor', learner_role: 'you', goal: 'Order', opening_line: 'Nak makan apa?', hints: ['Saya nak'], language: 'en' });
   });
-  it('code: javascript function mode only; tests need call + expect; names unique', () => {
+  it('code: javascript function/debug/script; function tests need call + expect; names unique', () => {
     const p = ok('code', { language: 'JavaScript (ES6)', mode: 'function', starter_code: 'function f(){}', instructions_markdown: 'Write f',
       tests: [{ name: 't', call: 'f(1)', expect: 2 }, { name: 't', call: 'f(2)', expect: null }, { name: 'no expect', call: 'f(3)' }], hints: ['try a loop'] });
     expect(p.language).toBe('javascript');
     expect(p.tests.map((t: { name: string }) => t.name)).toEqual(['t', 't (2)']);
     expect(p.tests[1].expect).toBeNull();
-    expect(normalisePayload('code', { language: 'python', instructions_markdown: 'x' }, ctx).why).toMatch(/python code block was dropped/);
     expect(normalisePayload('code', { language: 'rust', instructions_markdown: 'x' }, ctx).payload).toBeNull();
     expect(ok('code', { language: 'js', mode: 'debug', instructions_markdown: 'Fix it', tests: [] }).mode).toBe('function');   // debug without symptom
+    const script = ok('code', { language: 'js', mode: 'script', instructions_markdown: 'Print it', tests: [{ name: 'says hi', expect: 'hi' }] });
+    expect(script).toMatchObject({ mode: 'script', language: 'javascript', tests: [{ name: 'says hi', expect: 'hi' }] });
+  });
+  it('code: python function/script/debug reach the lesson (D-9)', () => {
+    const fn = ok('code', { mode: 'function', language: 'python', starter_code: 'def add(a, b):\n    return a + b\n', instructions_markdown: 'Return the sum.',
+      tests: [{ name: 'adds', call: 'add(1, 2)', expect: 3 }] });
+    expect(fn).toMatchObject({ mode: 'function', language: 'python', tests: [{ name: 'adds', call: 'add(1, 2)', expect: 3 }] });
+    const script = ok('code', { mode: 'script', language: 'Python 3', starter_code: 'n = int(input())', instructions_markdown: 'Print a triangle.',
+      tests: [{ name: 'three rows', stdin: '3', expect: '***' }, { name: 'no expect' }] });
+    expect(script.tests).toEqual([{ name: 'three rows', expect: '***', stdin: '3' }]);
+    const inferred = ok('code', { language: 'python', instructions_markdown: 'Print it.', tests: [{ name: 'prints', stdin: '2', expect: '2' }] });
+    expect(inferred.mode).toBe('script');
+    const debug = ok('code', { mode: 'debug', language: 'python', starter_code: 'def f(x):\n    return x + 1', symptom_markdown: 'f(1) gives 2, not 1.',
+      instructions_markdown: 'Fix it.', tests: [{ name: 'f', call: 'f(1)', expect: 1 }] });
+    expect(debug.mode).toBe('debug');
+  });
+  it('code: html build carries its selectors and requirements', () => {
+    const b = ok('code', { mode: 'build', language: 'html', starter_code: '<!doctype html><html></html>', instructions_markdown: 'Build the page.',
+      requirements: ['Every image has alt text'], tests: [
+        { name: 'two articles', selector: 'main > article', min_count: 2 },
+        { name: 'images are described', selector: 'img', attribute: { name: 'alt' } },
+        { name: 'no selector' },
+      ] });
+    expect(b.mode).toBe('build');
+    expect(b.tests).toEqual([
+      { name: 'two articles', selector: 'main > article', min_count: 2 },
+      { name: 'images are described', selector: 'img', attribute: { name: 'alt' } },
+    ]);
+    expect(b.requirements).toEqual(['Every image has alt text']);
+  });
+  it('code: sql query keeps setup_sql and expect_table; tables are read out of setup_sql', () => {
+    const setup = "CREATE TABLE IF NOT EXISTS \"orders\" (id INTEGER PRIMARY KEY, customer TEXT, total REAL);\nCREATE TABLE customers (id INTEGER, name TEXT, PRIMARY KEY (id));\nINSERT INTO orders VALUES (1, 'Ada', 120.0);";
+    const q = ok('code', { mode: 'query', language: 'sqlite', setup_sql: setup, starter_code: 'SELECT ...', instructions_markdown: 'Customers over 100.',
+      tests: [{ name: 'customers over 100', expect_table: { columns: ['customer'], rows: [['Ada']] } }, { name: 'ordered', expect_table: { rows: [['Ada']], ordered: true } }, { name: 'no table' }] });
+    expect(q.mode).toBe('query');
+    expect(q.setup_sql).toBe(setup);
+    expect(q.tests).toEqual([
+      { name: 'customers over 100', expect_table: { rows: [['Ada']], columns: ['customer'] } },
+      { name: 'ordered', expect_table: { rows: [['Ada']], ordered: true } },
+    ]);
+    expect(q.tables).toEqual([{ name: 'orders', columns: ['id', 'customer', 'total'] }, { name: 'customers', columns: ['id', 'name'] }]);
+  });
+  it('code: a mode that does not fit its language, or a sql query without setup_sql, is dropped with a reason', () => {
+    expect(normalisePayload('code', { language: 'sql', mode: 'function', instructions_markdown: 'x' }, ctx).why).toMatch(/sql function exercise was dropped/);
+    expect(normalisePayload('code', { language: 'html', mode: 'function', instructions_markdown: 'x' }, ctx).why).toMatch(/html function exercise was dropped/);
+    expect(normalisePayload('code', { language: 'python', mode: 'query', instructions_markdown: 'x' }, ctx).why).toMatch(/python query exercise was dropped/);
+    expect(normalisePayload('code', { language: 'sql', mode: 'query', instructions_markdown: 'x' }, ctx).why).toMatch(/no setup_sql/);
+    expect(normalisePayload('code', { language: 'python', instructions_markdown: 'x' }, ctx).payload).not.toBeNull();
   });
 });
 
@@ -181,6 +228,16 @@ describe('lesson rules', () => {
     expect(c.content.blocks.map(x => x.type)).toEqual(['quiz']);
     expect(c.content.blocks[0]!.assessments.map(x => x.kind)).toEqual(['mcq']);
     expect(c.repairs).toContain('stripped 2 code exercises (this is not a coding subject)');
+  });
+  it('a Python code block survives normaliseLesson and validates against the player contract', () => {
+    const py = { type: 'code', payload: { mode: 'function', language: 'python', starter_code: 'def add(a, b):\n    return a + b\n', instructions_markdown: 'Return the sum.', tests: [{ name: 'adds', call: 'add(1, 2)', expect: 3 }] },
+      assessments: [{ kind: 'code', prompt: 'Return the sum.', bloom: 'apply', grader: 'deterministic', answer_key: {}, max_score: 100 }] };
+    const { content, repairs } = normaliseLesson({ blocks: [py] }, opts);
+    expect(repairs).toEqual([]);
+    expect(content.blocks[0]!.type).toBe('code');
+    expect(content.blocks[0]!.payload).toMatchObject({ mode: 'function', language: 'python', tests: [{ name: 'adds' }] });
+    expect(content.blocks[0]!.assessments[0]).toMatchObject({ kind: 'code', grader: 'deterministic', answer_key: { tests: ['adds'] } });
+    expect(valid(content)).toEqual([]);
   });
   it('MCQ cap: 3 mcq of 5 items -> 2 allowed, the last demoted', () => {
     const { content } = normaliseLesson({ blocks: [quiz([mcq('q one'), mcq('q two'), short('q three'), mcq('q four'), short('q five')])] }, opts);
