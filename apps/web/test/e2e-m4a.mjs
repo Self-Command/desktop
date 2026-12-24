@@ -435,14 +435,14 @@ try {
       await shot(page, '32-folder-built.png')
       await sourceLink.click()
       await page.waitForURL((url) => url.pathname.startsWith('/app/courses/') && url.searchParams.get('tab') === 'materials', { timeout: 15_000 })
-      // Known defect: the build lands on the server but the SPA store is not synced afterwards, so the course page says
-      // "This course isn't here" until the next focus/timer sync. A forced window focus makes both rows appear.
+      // DEV-118: the folder build syncs the SPA store before its answer settles, so the Materials tab opens with
+      // both source rows at once — no focus or 60 s timer needed.
       const materialsShown = await until(async () => {
         if (!(await page.getByRole('heading', { name: 'Materials' }).isVisible().catch(() => false))) return null
         const text = (await page.locator('main').innerText()).replace(/\s+/g, ' ')
         return /From uploaded \.zip · week1\/folder-notes-1\.md/.test(text) && /From uploaded \.zip · week1\/folder-notes-2\.md/.test(text) ? text : null
       }, 4000)
-      xfail('AC-CRT-04 after the build, the source-files link opens the Materials tab with both uploaded .zip source rows', Boolean(materialsShown), materialsShown ? materialsShown.slice(0, 160) : (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 140))
+      check('AC-CRT-04 after the build, the source-files link opens the Materials tab with both uploaded .zip source rows', Boolean(materialsShown), materialsShown ? materialsShown.slice(0, 160) : (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 140))
       await shot(page, '33-folder-materials.png')
     })
 
