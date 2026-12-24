@@ -123,5 +123,59 @@
     "offline": "Похоже, нет подключения к интернету. Подключитесь и повторите попытку.",
     "retry": "Повторить",
     "unsupported": "Этот браузер не может запустить песочницу: Web Workers недоступны."
+  },
+  "confidence": {
+    "own": "Set by you",
+    "heard": "Heard in class, not official",
+    "shared": "Shared in a chat, not official"
+  },
+  "deadline": {
+    "actions": "More for {title}",
+    "add": "Add a deadline",
+    "cancel": "Cancel",
+    "course": "Course",
+    "create": "Add deadline",
+    "created": "Added {title}",
+    "date": "Date",
+    "dateHint": "Leave empty if the date is not set yet.",
+    "delete": "Delete deadline",
+    "deleteBody": "It is removed from Today, Due, the calendar and this course's deadlines.",
+    "deleteConfirm": "Delete {title}",
+    "deleted": "Deleted {title}",
+    "deleteTitle": "Delete {title}?",
+    "edit": "Edit deadline",
+    "errDelete": "That deadline wasn't deleted. Try again.",
+    "errRequired": "Add a title and pick a course.",
+    "errWeight": "Enter a weight between 0 and 100.",
+    "keep": "Keep it",
+    "kind": "Type",
+    "location": "Where",
+    "locationPlaceholder": "Room, link, or place",
+    "new": "New deadline",
+    "pickCourse": "Pick a course",
+    "save": "Save changes",
+    "saved": "Saved {title}",
+    "time": "Time",
+    "timeHint": "Leave empty for all day.",
+    "title": "Title",
+    "titlePlaceholder": "What is due",
+    "weight": "Weight, %",
+    "weightHint": "Optional. How much it counts towards the grade."
+  },
+  "settings": {
+    "prefs": {
+      "dateFormat": "Date format",
+      "dateFormatHint": "How dates are written across BiliMind.",
+      "errFormat": "That date format didn't save. Try again.",
+      "errZone": "That time zone didn't save. Try again.",
+      "fmt": {
+        "dmy": "Day month (29 Oct)",
+        "mdy": "Month day (Oct 29)",
+        "ymd": "Year month day (2026-10-29)"
+      },
+      "formatSaved": "Date format updated",
+      "timezoneSub": "Today, deadlines and classes are shown in this zone.",
+      "zoneSaved": "Time zone updated"
+    }
   }
 }
