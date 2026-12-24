@@ -8,7 +8,7 @@
 - **复验对象（D-1 / DEV-66）**：PR #40（分支 `agent/valve/dev-66-file-url-auth`，head `acacec8` = main `d753621` + 修复提交 `7656f52`，链接 DEV-66 / DEV-53）；集成验证树 `verify/dev-66-integration` = 本 PR `53318a8` + PR #40 `acacec8` + PR #38 `2079429` + PR #39 `76fb997`（均以 main `d753621` 为基，本地合并无冲突）。**以上 PR 均未合入 main；本轮结论基于本地构建与本地运行，无新 CI 证据。**
 - **交付 PR**：https://github.com/Self-Command/desktop/pull/30（draft，仅测试、证据与本报告；无产品代码、无 `exported/`、无 CI 改动）。
 - **复验更新（D-4 / DEV-69，2026-12-24）**：在 `agent/filter/dev-53-m3a-acceptance` 合入 `origin/agent/palette/dev-69-gap-entry-topic-notes`（`4c8cca6`，PR #39）的本地验证树上复验：`defects` D-4 转 **FIXED**（`buttons=2 apiStatus=200 reason=null compared="Your notes, compared with Reading: memory."`）；`e2e-m3a` strict **111/111 PASS**；`m3a-acceptance.test.ts` **71 passed · 6 expected fail**；`@bilimind/companion test` **219 passed**（含 `gap-entry.test.ts` 5 例）。**AC-NOTE-07 / AC-AI-09 去掉 D-4 入口限制，判定为「通过」**；PR #39 由 Operator 决定合并，合并前 main 仍含 D-4。
-- **复验更新（R1 / DEV-73，2026-12-24）**：本地验证树 `verify/dev-73` = main `51b0ab1` + **PR #44** `agent/palette/647a2d9745bd`（`1f5ac03`，14 个新增文件全在 `apps/companion/overlay/`）+ **PR #38** `6dd30cc` + **PR #39** `4c8cca6`（本地合并；**未含 PR #40**）+ 本 PR 更新（扩展 `e2e-m3a.mjs` 25 项并更新本报告）。结果：`defects` **D-3 → FIXED**；`e2e-m3a` strict **137/137 PASS**；`typecheck` 6 包 Done；`@bilimind/companion test` 9 files · 227 passed；`@bilimind/web test` 7 files · 86 passed | 1 expected fail。**依据 DEV-68 R1 裁定（`docs/product/m3a-ac-rulings.md` §7），AC-BRD-01 由「部分通过（D-3）」改为「通过」**；PR #44 尚未合入 main（CI 4/4 SUCCESS，`1f5ac03`；该 head 基点 `0ed4e8d`，当前 main 已前进到 `bd13968`，合并前需 @merge update-branch），合并后生效。详见 §9。
+- **复验更新（R1 / DEV-73，2026-12-24）**：本地验证树 `verify/dev-73` = main `51b0ab1` + **PR #44** `agent/palette/647a2d9745bd`（验证提交 `1f5ac03`，14 个新增文件全在 `apps/companion/overlay/`）+ **PR #38** `6dd30cc` + **PR #39** `4c8cca6`（本地合并；**未含 PR #40**）+ 本 PR 更新（扩展 `e2e-m3a.mjs` 25 项并更新本报告）。结果：`defects` **D-3 → FIXED**；`e2e-m3a` strict **137/137 PASS**；`typecheck` 6 包 Done；`@bilimind/companion test` 9 files · 227 passed；`@bilimind/web test` 7 files · 86 passed | 1 expected fail。**依据 DEV-68 R1 裁定（`docs/product/m3a-ac-rulings.md` §7），AC-BRD-01 由「部分通过（D-3）」改为「通过」**；PR #44 尚未合入 main：其现 head `459ba4d` = `1f5ac03` + main `d753621` 合并，14 个 overlay 文件与 `1f5ac03` 逐字节相同，CI 4/4 SUCCESS 于 `459ba4d`，当前相对 main `bd13968` 为 BEHIND，合并前需 @merge update-branch，合并后生效。详见 §9。
 - **环境**：Windows 11 Pro for Workstations 10.0.26200 · Node v24.22.2 · pnpm 10.18.1 · Chrome（playwright-core 1.64.1，headless）· 本地 OpenAI 兼容 fake provider（`apps/companion/test/fake-provider.ts`，零花费、零外网）· 无 Operator 真实 provider key。
 - **构建对象**：`apps/web/dist/main.cjs`（首轮 4786 KB；D-1 集成验证树构建 4796 KB）+ `pnpm --filter @bilimind/web spa` 生成的 SPA。
 
@@ -85,7 +85,7 @@ pnpm --filter @bilimind/web test                        # 7 files · 86 passed |
 
 - 日志：`docs/qa/m3a-evidence/dev-73/e2e-m3a-run.txt`、`docs/qa/m3a-evidence/dev-73/defects-run.txt`；新增截图 98–100；逐条判据见 §9。
 - 依赖隔离跑（早一轮脚本：main `51b0ab1` + PR #44 + 本 PR，无 PR #38/#39）：135 PASS / 1 FAIL，唯一 FAIL 为依赖 PR #38 的 AC-DATA-03 行级检查（`subject_id=true pinned=false`）；该轮 23 项 R1 检查 0 失败，随后新增的 1280×800 与旧文档 2 项在验证树上 PASS。PR #30 的依赖顺序见 §7。
-- PR #44 本身：`git diff --name-status origin/main...1f5ac03` 14 个文件全部新增且全部在 `apps/companion/overlay/`；`git diff origin/main -- apps/companion/exported` 为空；CI 4/4 SUCCESS（读取，未等待）。
+- PR #44 本身：验证提交 `1f5ac03` 的 `git diff --name-status origin/main...1f5ac03` 14 个文件全部新增且全部在 `apps/companion/overlay/`；`git diff origin/main -- apps/companion/exported` 为空；现 head `459ba4d`（= `1f5ac03` + main `d753621` 合并）中上述 overlay 文件与 `1f5ac03` 的 diff 为空，CI 4/4 SUCCESS 于 `459ba4d`（读取，未等待）。
 
 ## 2. 24 条 AC 判定矩阵
 
@@ -250,7 +250,7 @@ pnpm --filter @bilimind/web test                        # 7 files · 86 passed |
 
 ### 9.1 复验对象与验证树
 
-- **PR #44**：https://github.com/Self-Command/desktop/pull/44，分支 `agent/palette/647a2d9745bd`，head `1f5ac03`（基 `0ed4e8d`）。`git diff --name-status origin/main...1f5ac03`：14 个文件全部为新增（`A`），全部位于 `apps/companion/overlay/`；`git diff origin/main -- apps/companion/exported` 为空。PR #44 的 CI（`1f5ac03`）：PR title lint / web smoke (ubuntu) / test (ubuntu) / test (windows) 4/4 SUCCESS（读取，未等待）。**注意**：该 head 基点 `0ed4e8d`，当前 main 已前进到 `bd13968`；合并前由 @merge update-branch 并重跑 required checks。
+- **PR #44**：https://github.com/Self-Command/desktop/pull/44，分支 `agent/palette/647a2d9745bd`。**验证提交 `1f5ac03`**（基 `0ed4e8d`）：`git diff --name-status origin/main...1f5ac03` 14 个文件全部为新增（`A`），全部位于 `apps/companion/overlay/`；`git diff origin/main -- apps/companion/exported` 为空。**复验期间 head 前进到 `459ba4d`**（= `1f5ac03` + `Merge branch 'main'` `d753621`）：`git diff 1f5ac03 459ba4d -- apps/companion/overlay/app/companion/board apps/companion/overlay/app/companion/export apps/companion/overlay/app/components/board apps/companion/overlay/i18n` 为空（受审产品代码逐字节相同）；CI（`459ba4d`）PR title lint / web smoke (ubuntu) / test (ubuntu) / test (windows) 4/4 SUCCESS（读取，未等待）。**当前 main 已到 `bd13968`，PR #44 为 BEHIND，合并前由 @merge update-branch 并重跑 required checks。**
 - **验证树（本地，未推送）**：main `51b0ab1` + PR #44 `1f5ac03` + PR #38 `6dd30cc` + PR #39 `4c8cca6` + 本 PR（扩展后的 `e2e-m3a.mjs`、本报告与证据）；未含 PR #40 及之后的 main 提交。`pnpm --filter @bilimind/web spa && pnpm --filter @bilimind/web build`（`dist/main.cjs` 4793 KB）后实跑。
 - **只读/测试边界**：本轮未改 `apps/companion/overlay/**` 或任何产品代码；改动仅为 `apps/web/test/e2e-m3a.mjs`（在 PR #30 最新版基础上新增 25 项；保留 D-1 轮次加入的 `ownOrigins` 修复）与本报告/证据。`e2e-m3a-defects.mjs` 未改，其 D-3 断言原样由 DEFECT 转 FIXED。
 
@@ -287,5 +287,5 @@ pnpm --filter @bilimind/web test                        # 7 files · 86 passed |
 ### 9.4 结论与遗留
 
 - **R1 结论**：§7.7 十二条判据全部满足，PR #44 的 D-3 修复成立；**AC-BRD-01 判定由「部分通过」改为「通过」**，矩阵计数 **20 通过 / 4 部分通过 / 0 失败 / 0 unknown**。M3-A 门槛仍未达成，剩余 4 条部分通过为 AC-NOTE-06（O-1）、AC-NOTE-09（D-2）、AC-BRD-07（D-7）、AC-DATA-03（D-5 残余）。
-- **待合并顺序**：PR #44 合并入 main 后，PR #30 再 update-branch 并跑 strict 门禁（需 PR #38/#39/#40 已入 main，见 §7）。PR #44 的 CI 4/4 SUCCESS 为读取结果（未等待）；其 head 基点 `0ed4e8d`，当前 main 已前进到 `bd13968`，合并前需 update-branch 并重跑 checks。
+- **待合并顺序**：PR #44 合并入 main 后，PR #30 再 update-branch 并跑 strict 门禁（需 PR #38/#39/#40 已入 main，见 §7）。PR #44 的 CI 4/4 SUCCESS 为读取结果（未等待）；现 head `459ba4d` 含 main `d753621`，相对当前 main `bd13968` 为 BEHIND，合并前需 update-branch 并重跑 checks。
 - **未覆盖/边界（unknown）**：真机触控笔压力下的高亮笔宽度（本轮以鼠标/合成指针验证；代码与 Pen 共用 `pressureOf`）；暗色主题的视觉对比度仅代码对照（`paint()` 不改变高亮 hex、alpha 0.34 同值），未做像素级可读性判定；U-1/U-3/U-4 同 §5。
