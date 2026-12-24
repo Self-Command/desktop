@@ -362,6 +362,7 @@ export function createApi(options: ApiOptions) {
       }
       const subject = refOf('subject_id', 'subjects')
       const session = refOf('session_id', 'sessions')
+      const topic = refOf('topic_id', 'topics')
       const id = crypto.randomUUID()
       const stored = `${id}.${kind.extension}`
       // Written before the row, so a failed write leaves no row pointing at nothing.
@@ -372,6 +373,7 @@ export function createApi(options: ApiOptions) {
         id,
         subject_id: subject?.id ?? null,
         session_id: session?.id ?? null,
+        topic_id: topic?.id ?? null,
         kind: kind.mime.startsWith('image/') ? 'photo' : 'file',
         title: cleanName(file.name, kind.extension),
         meta: { path: stored, mime: kind.mime, size: bytes.length, ...(suggested ? { suggested_subject_id: suggested } : {}) },
