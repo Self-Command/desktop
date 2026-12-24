@@ -382,7 +382,16 @@ async function askViaApi(body) {
 
 /* ---------- state shared across sections ---------- */
 
-const seeded = { db: '', cook: '', joins: '', pasta: '', topic: '' }
+const seeded = { db: '', cook: '', joins: '', pasta: '', topic: '', quizThread: '', quizMessage: '' }
+
+/** The quiz action on a stored thread, as the server sends it (marks, score, answered_at). */
+async function quizActionOf(threadId, messageId = '') {
+  if (!threadId) return { message: null, action: null }
+  const thread = data(await api('GET', `/companion/ask/threads/${threadId}`))
+  const messages = thread?.messages ?? []
+  const message = messages.find((m) => m.id === messageId) ?? messages.find((m) => (m.actions ?? []).some((a) => a.type === 'quiz')) ?? null
+  return { message, action: (message?.actions ?? []).find((a) => a.type === 'quiz') ?? null }
+}
 
 async function seedData() {
   const db = data(await api('POST', '/companion/subjects', { body: { id: uuid(), title: 'Databases' } }))
@@ -776,21 +785,99 @@ try {
       await quiz.getByText('What does a left join keep?', { exact: true }).waitFor({ timeout: 10_000 })
       await quiz.getByRole('button', { name: 'Show the answer', exact: true }).click()
       await quiz.getByRole('button', { name: 'Missed it', exact: true }).click()
-      await pageA.waitForTimeout(600)
+      const urlBefore = pageA.url()
+      const quizId = urlBefore.match(/chat\/([0-9a-f-]{36})$/)?.[1] ?? ''
+      // Marks are saved to the server asynchronously: wait for the save before reloading.
+      const savedQuiz = await until(async () => {
+        const { action } = await quizActionOf(quizId)
+        return action?.marks?.length === 2 ? action : null
+      }, 10_000, 150).catch(() => null)
+      check('AC-CHAT-08 marks and score are saved on the server', JSON.stringify(savedQuiz?.marks) === JSON.stringify(['got', 'missed']) && savedQuiz?.score?.got === 1 && savedQuiz?.score?.total === 2 && typeof savedQuiz?.answered_at === 'string' && !Number.isNaN(Date.parse(savedQuiz.answered_at)), `marks=${JSON.stringify(savedQuiz?.marks)} score=${JSON.stringify(savedQuiz?.score)} answered_at=${savedQuiz?.answered_at ?? null}`)
       const quizTextEnd = await quiz.innerText()
       const quizButtons = await quiz.locator('button').allInnerTexts()
       check('AC-CHAT-08 quiz can be answered, marked and shows a score/feedback', quizTextEnd.includes('1 of 2') && quizButtons.some((b) => b.includes('Make cards of the one I missed')) && quizButtons.some((b) => b.trim() === 'Again'), `score=${quizTextEnd.includes('1 of 2')} buttons=${quizButtons.join('|')}`)
       await shot(pageA, '09-chat-quiz')
-      const urlBefore = pageA.url()
       await pageA.reload()
-      await waitText(pageA, 'What does an inner join keep?')
-      const quizAfter = await pageA.getByRole('region', { name: 'Quiz' }).first().innerText()
-      const quizAfterButtons = await pageA.getByRole('region', { name: 'Quiz' }).first().locator('button').allInnerTexts()
-      const quizId = urlBefore.match(/chat\/([0-9a-f-]{36})$/)?.[1] ?? ''
+      const quizAfterEl = pageA.getByRole('region', { name: 'Quiz' }).first()
+      await quizAfterEl.getByRole('button', { name: 'Again', exact: true }).waitFor({ timeout: 20_000 })
+      const quizAfter = await quizAfterEl.innerText()
+      const quizAfterButtons = await quizAfterEl.locator('button').allInnerTexts()
       const stored = quizId ? data(await api('GET', `/companion/ask/threads/${quizId}`)) : null
       const storedMsg = (stored?.messages ?? []).find((m) => (m.actions ?? []).some((a) => a.type === 'quiz'))
       check('AC-CHAT-08 the thread keeps the quiz action after reload', Boolean(storedMsg))
       check('AC-CHAT-08 the learner\'s answers and score survive a reload', quizAfterButtons.some((b) => /Show the answer/.test(b)) === false && quizAfterButtons.some((b) => /Again|Make cards/.test(b)), `after reload: ${quizAfter.replace(/\s+/g, ' ').slice(0, 70)} · buttons=${quizAfterButtons.join('|')}`)
+      seeded.quizThread = quizId
+      seeded.quizMessage = storedMsg?.id ?? ''
+    })
+
+    // -------- AC-CHAT-08 / AC-CHAT-10: quiz marks on the server and across devices --------
+    await runSection('quiz-server', async () => {
+      const threadId = seeded.quizThread
+      const messageId = seeded.quizMessage
+      const quizPath = `/app/chat/${threadId}`
+      const serverAction = async () => (await quizActionOf(threadId, messageId)).action
+      const quizState = async (expected) => until(async () => {
+        const action = await serverAction()
+        return expected(action) ? action : null
+      }, 10_000, 150).catch(() => null)
+
+      // A fresh browser context starts with empty localStorage: the saved score can only come from the server.
+      const contextD = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US' })
+      const pageD = await contextD.newPage()
+      track(pageD)
+      watchPage(pageD, 'D')
+      await pageD.goto(`${base}${quizPath}`)
+      await pageD.waitForURL((url) => url.pathname === '/login', { timeout: 15_000 })
+      await login(pageD)
+      await pageD.waitForURL((url) => url.pathname === quizPath, { timeout: 15_000 })
+      const quizD = pageD.getByRole('region', { name: 'Quiz' }).first()
+      await quizD.getByRole('button', { name: 'Again', exact: true }).waitFor({ timeout: 20_000 })
+      const quizDText = await quizD.innerText()
+      const quizDButtons = await quizD.locator('button').allInnerTexts()
+      const localQuiz = await pageD.evaluate(() => localStorage.getItem('bm:ai-quiz'))
+      check('AC-CHAT-08 / AC-CHAT-10 a new device with no local data opens the quiz on the saved score', quizDText.includes('1 of 2') && quizDText.includes('Half held') && quizDButtons.some((b) => b.includes('Make cards of the one I missed')) && !quizDButtons.some((b) => /Show the answer/.test(b)) && localQuiz === null, `new device: ${quizDText.replace(/\s+/g, ' ').slice(0, 80)} · buttons=${quizDButtons.join('|')} · localStorage=${localQuiz ?? 'empty'}`)
+      await shot(pageD, '09b-chat-quiz-new-device')
+
+      // Again clears the sheet on the server and restarts the quiz at question 1.
+      await quizD.getByRole('button', { name: 'Again', exact: true }).click()
+      const cleared = await quizState((a) => Array.isArray(a?.marks) && a.marks.length === 0)
+      check('AC-CHAT-08 Again clears the saved marks on the server', Boolean(cleared) && cleared.score?.got === 0 && cleared.score?.total === 2 && cleared.answered_at === null, `marks=${JSON.stringify(cleared?.marks)} score=${JSON.stringify(cleared?.score)} answered_at=${cleared?.answered_at ?? null}`)
+      await quizD.getByRole('button', { name: 'Show the answer', exact: true }).waitFor({ timeout: 10_000 })
+      const quizDRestartButtons = await quizD.locator('button').allInnerTexts()
+      check('AC-CHAT-08 after Again the quiz restarts at its first question', (await quizD.innerText()).includes('1 of 2') && quizDRestartButtons.some((b) => /Show the answer/.test(b)) && !quizDRestartButtons.some((b) => /Again|Make cards/.test(b)), `buttons=${quizDRestartButtons.join('|')}`)
+
+      // The original device picks up the cleared sheet from the server.
+      await pageA.goto(`${base}${quizPath}`)
+      const quizA = pageA.getByRole('region', { name: 'Quiz' }).first()
+      await quizA.getByRole('button', { name: 'Show the answer', exact: true }).waitFor({ timeout: 20_000 })
+      const quizAButtons = await quizA.locator('button').allInnerTexts()
+      check('AC-CHAT-08 / AC-CHAT-10 the original device opens the cleared quiz from the server', (await quizA.innerText()).includes('1 of 2') && quizAButtons.some((b) => /Show the answer/.test(b)) && !quizAButtons.some((b) => /Again|Make cards/.test(b)), `buttons=${quizAButtons.join('|')}`)
+
+      // Answer question 1 on the new device: the server keeps the prefix; the original device resumes at question 2.
+      await quizD.getByRole('button', { name: 'Show the answer', exact: true }).click()
+      await quizD.getByRole('button', { name: 'Got it', exact: true }).click()
+      const prefix = await quizState((a) => Array.isArray(a?.marks) && a.marks.length === 1)
+      check('AC-CHAT-10 a mark on the new device is saved on the server as a prefix', JSON.stringify(prefix?.marks) === JSON.stringify(['got']) && prefix?.score?.got === 1 && prefix?.score?.total === 2 && typeof prefix?.answered_at === 'string', `marks=${JSON.stringify(prefix?.marks)} score=${JSON.stringify(prefix?.score)}`)
+      await pageA.reload()
+      const quizA2 = pageA.getByRole('region', { name: 'Quiz' }).first()
+      await quizA2.getByRole('button', { name: 'Show the answer', exact: true }).waitFor({ timeout: 20_000 })
+      const quizA2Text = await quizA2.innerText()
+      const quizA2Buttons = await quizA2.locator('button').allInnerTexts()
+      check('AC-CHAT-10 the original device resumes at the next question after a reload', quizA2Text.includes('2 of 2') && quizA2Text.includes('What does a left join keep?') && quizA2Buttons.some((b) => /Show the answer/.test(b)), `original device: ${quizA2Text.replace(/\s+/g, ' ').slice(0, 60)} · buttons=${quizA2Buttons.join('|')}`)
+
+      // Finish on the original device: the new device reloads into the finished score.
+      await quizA2.getByRole('button', { name: 'Show the answer', exact: true }).click()
+      await quizA2.getByRole('button', { name: 'Missed it', exact: true }).click()
+      const finished = await quizState((a) => Array.isArray(a?.marks) && a.marks.length === 2)
+      check('AC-CHAT-10 finishing on the original device saves the full marks on the server', JSON.stringify(finished?.marks) === JSON.stringify(['got', 'missed']) && finished?.score?.got === 1 && finished?.score?.total === 2, `marks=${JSON.stringify(finished?.marks)} score=${JSON.stringify(finished?.score)}`)
+      await pageD.reload()
+      const quizD2 = pageD.getByRole('region', { name: 'Quiz' }).first()
+      await quizD2.getByRole('button', { name: 'Again', exact: true }).waitFor({ timeout: 20_000 })
+      const quizD2Text = await quizD2.innerText()
+      const quizD2Buttons = await quizD2.locator('button').allInnerTexts()
+      check('AC-CHAT-10 the new device reloads into the finished score saved from the other device', quizD2Text.includes('1 of 2') && quizD2Buttons.some((b) => b.includes('Make cards of the one I missed')) && !quizD2Buttons.some((b) => /Show the answer/.test(b)), `new device: ${quizD2Text.replace(/\s+/g, ' ').slice(0, 60)} · buttons=${quizD2Buttons.join('|')}`)
+      await shot(pageD, '09c-chat-quiz-cross-device')
+      await contextD.close()
     })
 
     // -------- AC-CHAT-09 / AC-AI-10 / AC-AI-11: visuals, 2D + 3D, save & reopen --------
