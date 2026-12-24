@@ -595,10 +595,10 @@ describe('M2-A materials, extraction and Today (CRT-03, AI-04, HOME-02)', () => 
       expect(docx.status).toBe(201)
     } catch { /* fixture absent in a trimmed checkout */ }
 
-    // HTML is rejected at upload with a clear reason (active content never enters the origin).
-    const html = await upload(Buffer.from('<!doctype html><html><body>Hello</body></html>'), 'page.html', 'text/html')
-    expect(html.status).toBe(422)
-    expect(html.json.errors.file[0]).toMatch(/cannot attach that kind of file/i)
+    // HTML is accepted through server-side text extraction: stored as plain text, never as markup (R5).
+    const html = await upload(Buffer.from('<!doctype html><html><body><script>alert(1)</script><p>Graphs connect nodes with edges.</p></body></html>'), 'page.html', 'text/html')
+    expect(html.status).toBe(201)
+    expect(html.json.data).toMatchObject({ kind: 'file', title: 'page.html', meta: { mime: 'text/plain', source_mime: 'text/html', extracted: true } })
     // Images, audio, video and unsupported office sheets upload as attachments but cannot be read by a text model.
     const png = await upload(PNG, 'photo.png', 'image/png')
     expect(png.status).toBe(201)
@@ -610,13 +610,15 @@ describe('M2-A materials, extraction and Today (CRT-03, AI-04, HOME-02)', () => 
     expect(xlsx.status).toBe(201)
 
     // Proposing from readable material reads the text; the source list records what was read.
-    const readable = [pdf, md, txt, pptx, ...(docx ? [docx] : [])].map((r: any) => r.json.data.id as string)
+    const readable = [pdf, md, txt, pptx, ...(docx ? [docx] : []), html].map((r: any) => r.json.data.id as string)
     const proposed = await call(h.base, 'POST', '/api/companion/courses/propose', { token, body: { text: 'Make a course from these notes', item_ids: readable } })
     expect(proposed.status).toBe(200)
     const userPrompt = String(provider.requests.filter((r) => String(r.body.messages[0].content).includes('You turn what a learner gives you')).at(-1)!.body.messages.at(-1).content)
     expect(userPrompt).toContain('Hash tables resolve collisions')
     expect(userPrompt).toContain('binary search tree')
     expect(userPrompt).toContain('Stacks are last in first out')
+    expect(userPrompt).toContain('Graphs connect nodes with edges')
+    expect(userPrompt).not.toContain('alert(1)')
     expect(userPrompt).toContain('Hash functions')
     if (docx) expect(userPrompt).toContain('Mutiara')
     const sources = proposed.json.data.sources
