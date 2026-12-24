@@ -113,6 +113,12 @@ function mergeReminders(previous: unknown, patch: Record<string, any>): unknown 
 
 /** `reading`, `companion` and `companion.reminders` merge key by key, so turning one switch never resets another; the rest replaces. */
 function updateProfile(store: Store, name: string, input: Record<string, any>, note?: NonNullable<ApiOptions['observe']>) {
+  // Avatar pictures are not supported on this self-hosted instance: only `null` (no avatar) is a no-op. Anything
+  // else is refused before any field is written, so a request never gets a false 200.
+  if (input.avatar_url !== undefined && input.avatar_url !== null) {
+    note?.({ kind: 'prefs', action: 'profile.avatar_url', outcome: 'blocked' })
+    throw new Invalid({ avatar_url: ['The avatar_url field is invalid.'] })
+  }
   const user = userOf(store, name)
   if (!isPlain(user.preferences)) user.preferences = {}
   if (typeof input.name === 'string' && input.name.trim() && input.name.length <= 120) user.name = input.name.trim()
