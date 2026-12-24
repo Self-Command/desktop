@@ -1,0 +1,26 @@
+﻿PASS GET /companion/imports/notion reports no picker configured  {"available":false,"connected":false,"workspace":null}
+PASS picker routes answer 503 with an explicit message  connect=503 pages=503
+PASS Notes From Notion lands on /app/notion with the real import screen  url=http://127.0.0.1:54574/app/notion
+PASS the page declares the official title and hides the picker door  title="Bring in your Notion · BiliMind"
+PASS the export steps and Choose the .zip control are present
+PASS Goes in defaults to My notes
+PASS zip import reports the imported pages and pending deadlines  text="2 pages are in My notes. 2 deadlines are waiting on Today. Open My notes Check the deadlines"
+PASS two real page rows are stored (root + nested child) in My notes  items=Child page:page:parent=root,Root page:page:parent=none
+PASS one pending import signal waits (no deadline on the calendar yet)  signals=1 facts=2
+PASS nothing was added to the calendar before confirmation  deadlines=0
+PASS imported pages appear in the Notes list  Root page visible
+PASS the imported page renders its Markdown content (bold, list, heading)  text="Root page Intro with bold and <script>window.__xss=1</script>. one two "
+PASS raw HTML in the export is escaped, not executed  {"script":false,"ran":false}
+PASS the imported page survives a reload
+PASS the nested child page opens with its content and link  title ok
+PASS Today shows the pending import signal with its deadlines
+PASS a course exists to file the deadlines into  course="Learning how to learn"
+PASS choosing a course on Today applies the deadlines into that course  deadline=Lab 4: joins kind=lab subject=true
+PASS course From Notion opens /app/notion?subject=<course> with the course preselected  url=http://127.0.0.1:54574/app/notion?subject=69cc3143-69ae-42c8-a551-9a104dd1a88e selected=69cc3143-69ae-42c8-a551-9a104dd1a88e
+PASS course zip import files pages into the course and reports them  text="1 page is in Learning how to learn. 1 deadline is waiting on Today. Open Learning how to learn Check the deadlines"
+PASS the course page row carries subject_id = course  items=3 subject_ok=true
+PASS the course-imported page opens and renders its content
+PASS re-importing the same zip adds nothing  text="Those pages were already here. Open My notes"
+PASS no console errors or uncaught page errors  console= page=
+PASS no external HTTP(S) requests beyond the local host  external=0
+d2 verify: 25 passed, 0 failed
