@@ -1,0 +1,48 @@
+PASS AC-SRC-01 Ctrl+K opens the global search palette with the field focused
+PASS AC-SRC-01 idle state shows predictions (New chat, Suggested) before anything is typed  esc New chat Ask, plan a course, or hand it your files Start ↵ Suggested Continue How memory works L
+PASS AC-SRC-01 keyword search finds the seeded note and groups results  Ask,Notes,Create
+PASS AC-SRC-01 an Ask Bili row is offered beside the results
+SHOT 10-search-results.png
+PASS AC-SRC-01 a query that matches nothing shows the empty state and keeps Ask/make rows
+XFAIL AC-SRC-01 content search: a phrase that exists only in the note body finds the note  hits=0
+XFAIL AC-SRC-01/AC-HOST-02 GET /api/search (the shell SearchPalette contract) is served  status=404
+PASS AC-SRC-02 choosing a search result opens the note it names
+PASS AC-SRC-01 a search that led somewhere is kept under Recent searches  esc New chat Ask, plan a course, or hand it your files Start ↵ Suggested Continue How memory works Learning how to learn
+PASS AC-SRC-01 a recent search re-runs in place
+PASS AC-SRC-01 Escape clears then closes the palette
+XFAIL AC-SRC-03 the global search can be narrowed to the course on screen (scope/filter)  scopeChips=0
+PASS AC-SET-05 main Settings offers only the self-hosted tabs (AI key, Spending, Preferences, Local logs)  AI key | Spending | Preferences | Local logs
+XFAIL AC-SRC-07 + AC-SET-05 Settings shows the official tabs including Integrations  AI key | Spending | Preferences | Local logs
+SHOT 20-settings-tabs.png
+PASS AC-SET-05 /app/settings?section=integrations falls back to the AI key tab (the section value is not handled)
+XFAIL AC-SRC-07 + AC-SET-05 /app/settings?section=integrations shows the integrations list with entries  Settings · BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Every chat is k
+SHOT 21-settings-integrations-fallback.png
+PASS AC-SRC-07 /app/connect still redirects to Settings → Integrations  /app/settings?section=integrations
+XFAIL AC-SRC-07 the Settings → Integrations destination lists the connected apps
+PASS AC-CRT-04 the folder row opens an honest unavailable dialog instead of a dead button  Build from a folder isn't available yet This self-hosted build cannot build a course from a folder yet. Upload files or paste text instead. 
+SHOT 30-folder-unavailable.png
+XFAIL AC-CRT-04 a folder zip picker is offered for building a course
+PASS AC-SRC-04 an unsupported format (HTML) stays in the tray with the refusal reason
+PASS AC-SRC-06 several files chosen together upload in one gesture and both land in My notes  lecture-1.md,diagram.png
+PASS AC-SRC-04 the refused HTML file created no item
+SHOT 40-composer-tray.png
+PASS AC-SRC-06 uploaded materials are listed in Notes with their original file names
+SHOT 41-notes-uploads.png
+PASS AC-SRC-05 the page saves an added link with a readable title  titleRows=3
+PASS AC-SRC-05 the UI asks POST /companion/links/unfurl for the preview  status=404
+PASS AC-SRC-05 the link is stored on the page with its URL
+XFAIL AC-SRC-05 the server unfurl fills in the link title and picture  unfurl=404
+SHOT 50-link-added-to-page.png
+PASS AC-SRC-05 a local address is stored without a preview (no fetch from the client)
+PASS AC-SRC-09 the Notion page keeps its export-zip entry when the Notion picker is not configured
+INFO Notion picker entry hidden when the instance has no Notion app (connect buttons: 0)
+SHOT 60-notion-page.png
+PASS AC-SRC-11 a Notion export zip imports its page into My notes
+PASS AC-SRC-11 the imported page carries its source marker and stable reference  count=1 ref=notion:12345678901234567890123456789012
+SHOT 61-notion-imported.png
+PASS AC-SRC-11 importing the same export again adds no duplicate page  count=1
+SHOT 62-notion-repeat-import.png
+PASS the browser made zero requests to outside origins (no bilimind.com, no CDN)
+PASS no uncaught page errors across the M4-A pass
+INFO http errors seen: 422 /api/companion/items/upload | 404 /api/companion/links/unfurl
+e2e-m4a: all checks passed · 8 known-defect guard(s) XFAIL
