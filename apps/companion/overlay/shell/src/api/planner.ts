@@ -54,7 +54,7 @@ interface Candidate {
 
 const at = (iso: string) => Date.parse(iso)
 const needsRecall = (d: Row) => RECALL.includes(d.kind)
-const reviewMinutes = (cards: number) => Math.min(MAX_REVIEW_MINUTES, Math.max(1, Math.ceil((cards * SECONDS_PER_REVIEW) / 60)))
+export const reviewMinutes = (cards: number) => Math.min(MAX_REVIEW_MINUTES, Math.max(1, Math.ceil((cards * SECONDS_PER_REVIEW) / 60)))
 const flashcards = (n: number) => (n === 1 ? 'flashcard' : 'flashcards')
 const planKey = (t: Row | Candidate) =>
   [t.kind, t.deadline_id ?? '', t.topic_id ?? '', t.subject_id ?? ''].join('|')
@@ -66,7 +66,7 @@ function detail(parts: (string | null | undefined)[]): string | null {
 }
 
 /** "today 23:59", "tomorrow 09:00", "Thu 09:00" within the week, "Wed 4 Nov 14:00" beyond it. */
-function when(d: Row, day: string): string {
+export function when(d: Row, day: string): string {
   const due = dayKey(d.due_at)
   const days = daysBetween(day, due)
   const word = days === 0 ? 'today' : days === 1 ? 'tomorrow' : days > 1 && days < 7 ? weekdayShort(due) : dayLabel(due)
