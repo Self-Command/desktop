@@ -189,13 +189,26 @@ describe('stable on re-run', () => {
     expect(t.store.find('plan-tasks', dropped.id)!.deleted_at).toBeTruthy()
   })
 
-  it('ensure builds a day once, and leaves it alone even when emptied', async () => {
+  it('ensure leaves a day with live tasks alone, and builds it again once every task was tombstoned', async () => {
     const s = await course()
     await rows('deadlines', { subject_id: s.id, kind: 'lab', title: 'Lab', due_at: days(2) })
     const [only] = ensure(t.store, DATE, NOW)
+    expect(ensure(t.store, DATE, NOW).map((t) => t.id)).toEqual([only!.id])
     await t.del(`/companion/plan-tasks/${only!.id}`)
-    expect(ensure(t.store, DATE, NOW)).toEqual([])
+    expect(ensure(t.store, DATE, NOW).map((t) => t.title)).toEqual(['Work on Lab'])
     expect(plan()).toHaveLength(1)
+  })
+
+  it('a block moved to another day is not planned again on the day it left, and stays where it was put', async () => {
+    const s = await course()
+    await rows('deadlines', { subject_id: s.id, kind: 'lab', title: 'Lab', due_at: days(2) })
+    const [block] = plan()
+    const next = '2026-11-05'
+    const moved = await t.patch(`/companion/plan-tasks/${block!.id}`, { date: next })
+    expect(moved.status).toBe(200)
+    expect(moved.data).toMatchObject({ date: next, moved_from: DATE })
+    expect(titles()).toEqual([])
+    expect(rebuild(t.store, next, NOW).map((p) => [p.id, p.title, p.moved_from])).toEqual([[block!.id, 'Work on Lab', DATE]])
   })
 })
 

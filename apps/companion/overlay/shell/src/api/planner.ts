@@ -291,11 +291,15 @@ export function rebuild(store: Store, date: string, now = Date.now()): Row[] {
   const done = existing.filter((t) => t.done_at)
   // A task the learner wrote is neither the plan's to replace nor to delete; it only takes its minutes out of the day.
   const own = existing.filter((t) => t.kind === 'own' && !t.done_at)
-  const pending = new Map(existing.filter((t) => !t.done_at && t.kind !== 'own').map((t) => [planKey(t), t]))
-  const satisfied = new Set(done.map(planKey))
+  // A planned block the learner moved here is pinned: it keeps its minutes and satisfies its key, untouched.
+  const pinned = existing.filter((t) => t.kind !== 'own' && t.moved_from && !t.done_at)
+  const pending = new Map(existing.filter((t) => t.kind !== 'own' && !t.moved_from && !t.done_at).map((t) => [planKey(t), t]))
+  // Work the learner moved off this day is planned around here, not again on top of itself.
+  const movedAway = store.live('plan-tasks').filter((t) => t.kind !== 'own' && t.moved_from === date && t.date !== date)
+  const satisfied = new Set([...done, ...pinned, ...movedAway].map(planKey))
 
   const sum = (rows: Row[]) => rows.reduce((total, t) => total + t.minutes, 0)
-  let left = dailyMinutes(store) - sum(done) - sum(own)
+  let left = dailyMinutes(store) - sum(done) - sum(own) - sum(pinned)
   const chosen = new Map<string, Candidate>()
   for (const candidate of candidates(store, date, now)) {
     const key = planKey(candidate)
@@ -340,8 +344,9 @@ export function rebuild(store: Store, date: string, now = Date.now()): Row[] {
   return tasksFor(store, date)
 }
 
-/** A day's plan, built on first sight of the day. A day already written, even one since emptied, is left as it is. */
+/** A day's plan, built on first sight of the day. A day with live tasks is left as it is. */
 export function ensure(store: Store, date: string, now = Date.now()): Row[] {
-  const written = store.db.prepare(`SELECT 1 FROM rows WHERE collection = 'plan-tasks' AND json_extract(body, '$.date') = ? LIMIT 1`).get(date)
+  // Tombstones do not count: deleting the starter samples buries their plan, and the first real day must still be planned.
+  const written = store.db.prepare(`SELECT 1 FROM rows WHERE collection = 'plan-tasks' AND deleted = 0 AND json_extract(body, '$.date') = ? LIMIT 1`).get(date)
   return written ? tasksFor(store, date) : rebuild(store, date, now)
 }

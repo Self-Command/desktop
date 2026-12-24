@@ -210,6 +210,13 @@ export function updateRow(store: Store, collection: Writable, row: Row, data: Re
   if (collection === 'deadlines') return updateDeadline(store, row, data)
   const { snapshot, merged_through: mergedThrough, ...fields } = data
   if (collection === 'items' && snapshot !== undefined) compact(store, row.id, snapshot, mergedThrough)
+  if (collection === 'plan-tasks') {
+    // moved_from is the server's: a planned block moved to another day is pinned there for good, and a stale
+    // whole-row PATCH from another screen must not clear the pin.
+    if (row.kind === 'own') fields.moved_from = null
+    else if (row.date && 'date' in fields && fields.date !== row.date) fields.moved_from = row.moved_from ?? row.date
+    else if ('moved_from' in fields) fields.moved_from = row.moved_from ?? null
+  }
   const next: Row = { ...row, ...fields }
   notNull(collection, next, fields)
   assertCoherent(collection, next)

@@ -589,7 +589,7 @@ describe('AC-PLN-01 / PLN-06 / PLN-08 today plan and rebuild', () => {
     expect(list.find((d) => d.id === deadlineSoon.json.data.id)).toBeTruthy()
   })
 
-  it.fails('DEFECT D-3 guard: rebuild after moving a planned block does not plan a second copy on the day it was moved from', async () => {
+  it('AC-PLN-06 rebuild after moving a planned block does not plan a second copy on the day it was moved from', async () => {
     const { h, token } = await start()
     const { subjectId } = await seedCourse(h, token, ['Passato prossimo'])
     // A deadline 5 days out gets one "Prepare for Quiz 1" block on today's plan.
@@ -599,10 +599,13 @@ describe('AC-PLN-01 / PLN-06 / PLN-08 today plan and rebuild', () => {
     expect(block).toBeTruthy()
     const moved = await api(h, token, 'PATCH', `/api/companion/plan-tasks/${block.id}`, { date: day(1) })
     expect(moved.status).toBe(200)
+    expect(moved.json.data).toMatchObject({ date: day(1), moved_from: day() })
     await api(h, token, 'POST', `/api/companion/plan/rebuild?date=${day()}`)
     const after = (await api(h, token, 'GET', `/api/companion/today?date=${day()}`)).json.data
     const dupes = after.plan.tasks.filter((t: any) => t.title.includes('Quiz 1'))
     expect(dupes).toHaveLength(0)
+    const tomorrow = (await api(h, token, 'GET', `/api/companion/today?date=${day(1)}`)).json.data
+    expect(tomorrow.plan.tasks.find((t: any) => t.id === block.id)).toMatchObject({ date: day(1), moved_from: day() })
   })
 })
 
@@ -621,7 +624,7 @@ describe('AC-PLN-04 / AC-PLN-05 / AC-PLN-07 task fields, deadlines and timezone'
     expect((await api(h, token, 'DELETE', `/api/companion/plan-tasks/${created.json.data.id}`)).status).toBe(204)
   })
 
-  it.fails('DEFECT D-4 guard: task fields the board writes (priority, started_at, checklist, starts_at) persist on the web host', async () => {
+  it('AC-PLN-04 task fields the board writes (priority, started_at, checklist, starts_at) persist on the web host', async () => {
     const { h, token } = await start()
     const created = await api(h, token, 'POST', '/api/companion/plan-tasks', { id: uuid(), date: day(), kind: 'own', title: 'Write outline', minutes: 30, position: 0, priority: 3, started_at: new Date().toISOString(), starts_at: '14:00', checklist: [{ id: 'a1', text: 'Draft', done: false }] })
     expect(created.status).toBe(201)
@@ -694,10 +697,11 @@ describe('AC-PLN-04 / AC-PLN-05 / AC-PLN-07 task fields, deadlines and timezone'
 })
 
 describe('AC-PLN-02 defect guard: a goal made from a course proposal can be adjusted', () => {
-  it.fails('DEFECT D-13 guard: the PaceCard "Move to ..." patch of a goal created with finish.kind none is accepted', async () => {
+  it('AC-PLN-02 the PaceCard "Move to ..." patch of a goal created with finish.kind none is accepted', async () => {
     const { h, token } = await start()
     await api(h, token, 'POST', '/api/companion/courses', { proposal: PROPOSAL([{ title: 'Passato prossimo' }]) })
     const goal = (await api(h, token, 'GET', '/api/companion/goals')).json.data.find((g: any) => g.status === 'active')
+    expect(goal.finish_kind).toBeNull()
     // The client upserts the whole row (getGoal then PATCH the changed ends_on).
     const patched = await api(h, token, 'PATCH', `/api/companion/goals/${goal.id}`, { ...goal, ends_on: day(30) })
     expect(patched.status).toBe(200)
@@ -706,7 +710,7 @@ describe('AC-PLN-02 defect guard: a goal made from a course proposal can be adju
 })
 
 describe('AC-PLN-01 defect guard: removing the starter samples must not freeze today empty', () => {
-  it.fails('DEFECT D-10 guard: after DELETE /companion/samples, Today builds the new day plan from real data', async () => {
+  it('AC-PLN-01 after DELETE /companion/samples, Today builds the new day plan from real data', async () => {
     const { h, token } = await start({}, { seedStarter: true })
     const cleared = await api(h, token, 'DELETE', '/api/companion/samples')
     expect(cleared.status).toBe(204)
