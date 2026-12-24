@@ -71,6 +71,10 @@ export function costOf(provider: ProviderId, model: string, u: RawUsage, at: Dat
     const p = OPENROUTER_PRICES[model] ?? UNKNOWN_PRICE;
     return (pt * p.in + ct * p.out) / 1e6;
   }
+  if (provider === 'custom') {
+    if (typeof u.cost === 'number') return u.cost;
+    return (pt * UNKNOWN_PRICE.in + ct * UNKNOWN_PRICE.out) / 1e6;
+  }
   const p = DEEPSEEK_PRICES[model];
   if (!p) return (pt * UNKNOWN_PRICE.in + ct * UNKNOWN_PRICE.out) / 1e6;
   const factor = at && !isDeepseekPeak(at) ? 0.5 : 1;
@@ -370,6 +374,10 @@ function requestBody(cfg: EngineConfig, model: string, messages: Msg[], req: Llm
     else body.temperature = temperature;   // thinking mode ignores temperature
     return body;
   }
+  if (cfg.provider === 'custom') {
+    // Plain OpenAI-compatible fields only: no OpenRouter extras, no price pin. response_format is dropped on a 400.
+    return { model, messages, temperature, max_tokens: maxTokens, response_format: { type: 'json_object' }, stream: false, ...stream };
+  }
   const body: Record<string, unknown> = {
     model, messages, temperature, max_tokens: maxTokens,
     response_format: { type: 'json_object' },
@@ -422,6 +430,10 @@ export function freeServiceFailure(status: number, detail: string): BilimindErro
 function httpFailure(cfg: EngineConfig, status: number, detail: string): BilimindError {
   if (cfg.provider === 'bilimind') return freeServiceFailure(status, detail);
   const who = providerLabel(cfg.provider);
+  if (cfg.provider === 'custom') {
+    if (status === 401 || status === 403) return new BilimindError(`Your custom provider key was rejected (${status}).`, keyHint(cfg.provider));
+    if (status === 402) return new BilimindError('Your custom provider balance is empty (402).', 'Top up your provider, or switch provider in Settings.');
+  }
   if (status === 401 || status === 403) return new BilimindError(`Your ${who} key was rejected (${status}).`, keyHint(cfg.provider));
   if (status === 402) return new BilimindError(`The ${who} balance is empty (402).`, cfg.provider === 'deepseek'
     ? 'Top up DeepSeek, or switch pools with BILIMIND_PROVIDER=openrouter.' : 'Top up OpenRouter, or switch back with BILIMIND_PROVIDER=deepseek.');
@@ -430,6 +442,7 @@ function httpFailure(cfg: EngineConfig, status: number, detail: string): Bilimin
 }
 
 function guardExpensive(cfg: EngineConfig, model: string): void {
+  if (cfg.provider === 'custom') return;   // the learner chose the model on their own endpoint
   const expensive = model === cfg.models.reasoning || /(^|\/)deepseek-v4-pro\b/.test(model);
   if (expensive && process.env.BILIMIND_ALLOW_EXPENSIVE !== '1') {
     throw new BilimindError(`${model} is the expensive model and is off by default (PLAN §6.3).`,
@@ -690,7 +703,7 @@ function streamBody(cfg: EngineConfig, model: string, req: StreamRequest, drop: 
   };
   if (cfg.provider === 'deepseek') {
     if (req.fast) body.thinking = { type: 'disabled' };
-  } else {
+  } else if (cfg.provider !== 'custom') {
     body.usage = { include: true };
     if (req.fast) body.reasoning = { enabled: false };
     // the price pin (requestBody above)

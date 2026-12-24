@@ -41,7 +41,7 @@ export function setCaps(configDir: string, input: Record<string, any>) {
 
 const money = (n: number) => Math.round(n * 1e6) / 1e6
 
-export function spendView(store: Store, key: KeyState, configDir: string) {
+export function spendView(store: Store, key: KeyState, configDir: string, now = Date.now()) {
   const caps = capsOf(configDir)
   const ledgerPath = join(configDir, 'ledger.jsonl')
   const config = { ledgerPath } as never
@@ -62,9 +62,9 @@ export function spendView(store: Store, key: KeyState, configDir: string) {
     const lessons = store.recs('node', course.id).filter((n) => n.cost_usd > 0).map((n) => ({ id: n.id, title: n.title, cost_usd: money(n.cost_usd) }))
     return spent > 0 || lessons.length ? [{ id: course.id, title: course.title, spent_usd: money(spent), lessons }] : []
   })
-  const today = new Date().toISOString().slice(0, 10)
+  const today = new Date(now).toISOString().slice(0, 10)
   return {
-    today_usd: spentToday(config),
+    today_usd: spentToday(config, new Date(now)),
     caps: { run_usd: caps.runUsd, day_usd: caps.dayUsd },
     day_resets: 'midnight UTC',
     courses,

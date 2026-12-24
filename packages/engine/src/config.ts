@@ -40,11 +40,16 @@ export const PRESETS: Record<ProviderId, ProviderPreset> = {
     id: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', keyEnv: 'OPENROUTER_API_KEY',
     fast: 'deepseek/deepseek-v4-flash', smart: 'deepseek/deepseek-v4-pro', balancePath: '/credits',
   },
+  // No preset values: the endpoint and both models come from the saved credential (web/desktop custom provider).
+  custom: {
+    id: 'custom', baseUrl: '', keyEnv: '',
+    fast: '', smart: '', balancePath: '',
+  },
 };
 
 /** Balance floor per pool: no floor unless the user sets reserve_usd (the hackathon build kept $3 and $4 for its demo).
  * BiliMind free: no balance, 0. */
-export const DEFAULT_RESERVE_USD: Record<ProviderId, number> = { deepseek: 0, openrouter: 0, bilimind: 0 };
+export const DEFAULT_RESERVE_USD: Record<ProviderId, number> = { deepseek: 0, openrouter: 0, bilimind: 0, custom: 0 };
 
 /** BiliMind free switch. While it is paused (false), nothing picks the free service by default: a fresh install
  * resolves to DeepSeek and asks for a key, and the desktop hides the option. BILIMIND_PROVIDER=bilimind still reaches
@@ -65,7 +70,7 @@ export const ENGINE_VERSION = '1.0.0';
 
 /** Providers that need the user's own key ('bilimind' never does). */
 export function needsKey(p: ProviderId): boolean {
-  return PRESETS[p].keyEnv !== '';
+  return p === 'custom' || PRESETS[p].keyEnv !== '';
 }
 
 /** Base URL of the free service: BILIMIND_FREE_URL > config.json free_base_url > FREE_BASE_URL. No trailing slash. */
@@ -151,6 +156,7 @@ function num(v: string | number | undefined | null): number | undefined {
 
 /** A model id fits a provider: DeepSeek direct ids have no slash, OpenRouter (and BiliMind free) ids always do. */
 export function modelFitsProvider(model: string, provider: ProviderId): boolean {
+  if (provider === 'custom') return true;
   return provider === 'deepseek' ? !model.includes('/') : model.includes('/');
 }
 
@@ -204,6 +210,7 @@ export const loadConfig: LoadConfig = (opts = {}) => {
     deepseek: reserveAll ?? (typeof userReserve === 'number' ? userReserve : num(userReserve?.deepseek)) ?? DEFAULT_RESERVE_USD.deepseek,
     openrouter: reserveAll ?? (typeof userReserve === 'number' ? userReserve : num(userReserve?.openrouter)) ?? DEFAULT_RESERVE_USD.openrouter,
     bilimind: 0,   // no balance to protect: the free service has its own limits server-side
+    custom: 0,     // the learner's own endpoint: no balance API to protect
   };
 
   const demoFlag = pick('BILIMIND_DEMO_DAY');
@@ -226,9 +233,9 @@ export const loadConfig: LoadConfig = (opts = {}) => {
   };
 };
 
-/** Human label for messages: "DeepSeek" / "OpenRouter" / "BiliMind free". */
+/** Human label for messages: "DeepSeek" / "OpenRouter" / "BiliMind free" / "Custom provider". */
 export function providerLabel(p: ProviderId): string {
-  return p === 'deepseek' ? 'DeepSeek' : p === 'openrouter' ? 'OpenRouter' : 'BiliMind free';
+  return p === 'deepseek' ? 'DeepSeek' : p === 'openrouter' ? 'OpenRouter' : p === 'custom' ? 'Custom provider' : 'BiliMind free';
 }
 
 /** The config file as the user would type it on this OS, for hints. */
@@ -238,6 +245,7 @@ export function configPathHint(platform: string = process.platform): string {
 
 /** Where the key should go, for hints (never the key itself). */
 export function keyHint(p: ProviderId): string {
+  if (p === 'custom') return 'Check the base URL and models in Settings, and save the key again.';
   if (!needsKey(p)) return `BiliMind free needs no key. To use your own, put it in ${configPathHint()} as {"provider":"deepseek","keys":{"deepseek":"..."}}.`;
   return `Put the key in ${configPathHint()} as {"provider":"${p}","keys":{"${p}":"..."}} (or set ${PRESETS[p].keyEnv}).`;
 }

@@ -175,6 +175,7 @@ export function openStore(path: string, opts: StoreOptions = {}) {
   }
 
   const parse = (rows: unknown[]) => rows.map((r) => JSON.parse((r as { body: string }).body) as Row)
+  let mutations = 0
   const liveRows = db.prepare('SELECT body FROM rows WHERE collection = ? AND deleted = 0')
   const oneRow = db.prepare('SELECT body FROM rows WHERE collection = ? AND id = ?')
   const changedRows = db.prepare('SELECT body FROM rows WHERE collection = ? AND updated_ms > ? ORDER BY updated_ms, id')
@@ -208,6 +209,7 @@ export function openStore(path: string, opts: StoreOptions = {}) {
       const now = Date.now()
       const next: Row = { ...row, created_at: row.created_at ?? wireTime(now), updated_at: wireTime(now), deleted_at: row.deleted_at ?? null }
       upsert.run(c, next.id, JSON.stringify(next), now, next.deleted_at ? 1 : 0)
+      mutations++
       return next
     },
 
@@ -221,6 +223,7 @@ export function openStore(path: string, opts: StoreOptions = {}) {
       const id = Number(db.prepare('INSERT INTO records (kind, parent, uuid, body) VALUES (?, ?, ?, ?)').run(kind, parent, uuid, JSON.stringify(row)).lastInsertRowid)
       const whole = { ...row, id } as Rec
       db.prepare('UPDATE records SET body = ? WHERE id = ?').run(JSON.stringify(whole), id)
+      mutations++
       return whole
     },
 
@@ -245,11 +248,13 @@ export function openStore(path: string, opts: StoreOptions = {}) {
     save(kind: RecordKind, row: Rec, touch = true): Rec {
       const next = touch ? { ...row, updated_at: wireTime(Date.now()) } : row
       db.prepare('UPDATE records SET body = ? WHERE id = ? AND kind = ?').run(JSON.stringify(next), row.id, kind)
+      mutations++
       return next
     },
 
     drop(kind: RecordKind, id: number): void {
       db.prepare('DELETE FROM records WHERE id = ? AND kind = ?').run(id, kind)
+      mutations++
     },
 
     getMeta<T>(key: string): T | null {
@@ -273,6 +278,9 @@ export function openStore(path: string, opts: StoreOptions = {}) {
         throw error
       }
     },
+
+    /** Bumped on every row or record write; the search index rebuilds when it moves. */
+    mutations: () => mutations,
 
     /** Where uploaded files live, beside the database. */
     filesDir: join(dirname(path), 'files'),
