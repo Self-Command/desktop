@@ -137,7 +137,7 @@ describe('M4-A material uploads and imports (AC-SRC-04/05/06)', () => {
     expect(html.status).toBe(201)
   })
 
-  it.fails('AC-SRC-05: POST /companion/links/unfurl exists and refuses private/local addresses per the SSRF rule', async () => {
+  it('AC-SRC-05: POST /companion/links/unfurl exists and refuses private/local addresses per the SSRF rule', async () => {
     const { h, token } = await start()
     for (const url of ['http://127.0.0.1:9/secret', 'http://169.254.169.254/latest/meta-data', 'file:///etc/passwd']) {
       const res = await api(h, token, 'POST', '/api/companion/links/unfurl', { url })
