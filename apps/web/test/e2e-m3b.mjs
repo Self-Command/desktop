@@ -13,6 +13,9 @@
 //   pnpm --filter @bilimind/web spa && pnpm --filter @bilimind/web build
 // Run: node apps/web/test/e2e-m3b.mjs
 // Env: M3B_EVIDENCE_DIR (default docs/qa/m3-b-evidence) for screenshots; M3B_SCREENSHOTS=0 to skip them.
+// Needs a Chrome/Edge binary (or a Playwright-managed Chromium); when none is found the run reports SKIP and
+// exits 0, so the script can sit next to the node-only suites without failing a browserless machine.
+// Under CI (CI=true) or with BILIMIND_E2E_STRICT=1, a skipped browser run fails instead of passing silently.
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -36,6 +39,7 @@ const hostsLog = join(dir, 'hosts.log')
 let failed = 0
 let xfailed = 0
 let skipped = false
+const strict = process.env.BILIMIND_E2E_STRICT === '1' || process.env.CI === 'true'
 function check(name, ok, extra = '') {
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? `  ${extra}` : ''}`)
@@ -1260,5 +1264,13 @@ try {
   try { rmSync(dir, { recursive: true, force: true }) } catch { /* temp dir */ }
 }
 
-if (!skipped) console.log(`e2e-m3b: ${failed === 0 ? 'all checks passed' : `${failed} check(s) failed`} · ${xfailed} known-defect guard(s) XFAIL`)
-process.exit(skipped ? 0 : failed === 0 ? 0 : 1)
+if (skipped) {
+  if (strict) {
+    console.log('e2e-m3b: FAIL browser run was skipped in strict mode (CI / BILIMIND_E2E_STRICT=1)')
+    process.exit(1)
+  }
+  console.log('e2e-m3b: skipped (no browser run; set BILIMIND_E2E_STRICT=1 to make a skip fail)')
+  process.exit(0)
+}
+console.log(`e2e-m3b: ${failed === 0 ? 'all checks passed' : `${failed} check(s) failed`} · ${xfailed} known-defect guard(s) XFAIL`)
+process.exit(failed === 0 ? 0 : 1)
