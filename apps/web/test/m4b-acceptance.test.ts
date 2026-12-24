@@ -552,11 +552,33 @@ describe('AC-SET-01 profile and preferences', () => {
     }
   })
 
-  it('ignores avatar_url and keeps the initials-only profile (DEV-107 R6b)', async () => {
+  it('refuses a non-null avatar_url with 422 and keeps the initials-only profile (DEV-107 R6b/R6c)', async () => {
     const { h, token } = await withProvider(() => ({ pieces: ['ok'] }))
-    const patched = await api(h, token, 'PATCH', '/api/auth/profile', { avatar_url: 'https://example.invalid/ada.png' })
-    expect(patched.status).toBe(200)
-    expect(patched.json.user.avatar_url).toBeNull()
+    const before = (await api(h, token, 'GET', '/api/auth/me')).json.user
+
+    // R6c: a self-hosted instance has no avatar pictures, so any non-null value is refused before any field is written.
+    for (const avatar_url of ['https://example.invalid/ada.png', '', 42]) {
+      const refused = await api(h, token, 'PATCH', '/api/auth/profile', {
+        name: 'Grace Hopper', locale: 'es', preferences: { companion: { try_first: true } }, avatar_url,
+      })
+      expect(refused.status).toBe(422)
+      expect(refused.json).toEqual({
+        message: 'The avatar_url field is invalid.',
+        errors: { avatar_url: ['The avatar_url field is invalid.'] },
+      })
+    }
+    expect((await api(h, token, 'GET', '/api/auth/me')).json.user).toEqual(before)
+
+    // `null` (no avatar) is a no-op on that field; the rest of the request still applies.
+    const withNull = await api(h, token, 'PATCH', '/api/auth/profile', {
+      name: 'Ada Lovelace', locale: 'es', preferences: { companion: { try_first: true } }, avatar_url: null,
+    })
+    expect(withNull.status).toBe(200)
+    expect(withNull.json.user).toMatchObject({ name: 'Ada Lovelace', locale: 'es', avatar_url: null })
+    expect(withNull.json.user.preferences.companion).toEqual({ try_first: true })
+    const bare = await api(h, token, 'PATCH', '/api/auth/profile', { avatar_url: null })
+    expect(bare.status).toBe(200)
+    expect(bare.json.user).toMatchObject({ name: 'Ada Lovelace', locale: 'es', avatar_url: null })
   })
 })
 
