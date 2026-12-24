@@ -13,6 +13,7 @@ import { proofApi } from './proof/routes.ts'
 import { folderBuilds, type FolderDeps } from './lessons/folder.ts'
 import { chunksForCourse } from './lessons/grounding.ts'
 import { ACCEPTED, cleanName, MAX_UPLOAD_BYTES, serveFile, sniff } from './files.ts'
+import { extractHtml } from './html.ts'
 import { lessonApi } from './lessons/routes.ts'
 import { createWriter } from './lessons/writer.ts'
 import { NOTION_PICKER_UNAVAILABLE, importNotionZip, notionStatus } from './imports/notion.ts'
@@ -381,6 +382,12 @@ export function createApi(options: ApiOptions) {
     const bytes = Buffer.from(await file.arrayBuffer())
     const kind = sniff(bytes, file.name)
     if (!kind) throw new Invalid({ file: [ACCEPTED] })
+    // HTML is stored only as its extracted text: the raw page never reaches disk or a response.
+    const html = kind.mime === 'text/html'
+    const extracted = html ? extractHtml(bytes) : null
+    if (extracted && !extracted.ok) throw new Invalid({ file: [extracted.reason] })
+    const body = extracted?.ok ? Buffer.from(extracted.text, 'utf8') : bytes
+    const storedAs = html ? { mime: 'text/plain', extension: 'txt' } : kind
 
     return store.tx(() => {
       const refOf = (field: string, collection: Collection) => {
@@ -394,9 +401,9 @@ export function createApi(options: ApiOptions) {
       const session = refOf('session_id', 'sessions')
       const topic = refOf('topic_id', 'topics')
       const id = crypto.randomUUID()
-      const stored = `${id}.${kind.extension}`
+      const stored = `${id}.${storedAs.extension}`
       // Written before the row, so a failed write leaves no row pointing at nothing.
-      writeFileSync(join(filesDir, stored), bytes)
+      writeFileSync(join(filesDir, stored), body)
       // Filed only where the learner said; a class without a course is a suggestion, never a filing.
       const suggested = !subject && session ? session.subject_id : null
       const item = createRow(store, 'items', {
@@ -404,9 +411,15 @@ export function createApi(options: ApiOptions) {
         subject_id: subject?.id ?? null,
         session_id: session?.id ?? null,
         topic_id: topic?.id ?? null,
-        kind: kind.mime.startsWith('image/') ? 'photo' : 'file',
+        kind: storedAs.mime.startsWith('image/') ? 'photo' : 'file',
         title: cleanName(file.name, kind.extension),
-        meta: { path: stored, mime: kind.mime, size: bytes.length, ...(suggested ? { suggested_subject_id: suggested } : {}) },
+        meta: {
+          path: stored,
+          mime: storedAs.mime,
+          size: body.length,
+          ...(html ? { source_mime: kind.mime, extracted: true } : {}),
+          ...(suggested ? { suggested_subject_id: suggested } : {}),
+        },
         source: 'made',
       })
       return ok(wire('items', item, origin), 201)
