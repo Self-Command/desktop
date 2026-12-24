@@ -56,11 +56,35 @@ import { computed, effectScope, nextTick, reactive, ref, toRaw, watch } from 'vu
 import { useToast } from '~/composables/useToast'
 import { nowIso } from '../time'
 import { useAi, type AiRequest } from './state'
-import type { AiAskBody, AiAttachment, AiContext, AiMessage, AiProposal, AiScope, AiStep, AiThread } from './types'
+import type { AiAction, AiAskBody, AiAttachment, AiContext, AiMessage, AiProposal, AiScope, AiStep, AiThread } from './types'
 import { AiAskError, askStream, deleteThread, getThread, listThreads, renameThread as renameRemote } from './client'
 import { useAiAttachments } from './attach'
 import { ATTEMPT_WORDS, COURSE_WORDS, withWords, type AiMode, type MakeTile } from './make'
 import { useUsage } from '../usage'
+import { cancelFolderBuild, folderBuildFailure } from '../folder'
+
+const FOLDER_TOKEN = 'folder:'
+
+function hasFolderAttachment(attachments?: AiAttachment[]): boolean {
+  return Boolean(attachments?.some((a) => a.kind === 'moodle' && String(a.subject_id ?? '').startsWith(FOLDER_TOKEN)))
+}
+
+/**
+ * A folder build answers as plain text when the pipeline fails (`I couldn't finish building…`); the
+ * chat draws a failed answer with its retry. A built course gets a second way in that lists the
+ * source files and where each came from.
+ */
+function folderAnswer(message: AiMessage): AiMessage {
+  if (message.error) return message
+  const failure = folderBuildFailure(message.text)
+  if (failure) return { ...message, text: '', error: failure }
+  const actions = message.actions ?? []
+  const course = actions.find((a): a is Extract<AiAction, { type: 'open' }> => a.type === 'open' && a.to.startsWith('/app/courses/'))
+  if (!course) return message
+  const to = `${course.to.split('?')[0]}?tab=materials`
+  if (actions.some((a) => a.type === 'open' && a.to === to)) return message
+  return { ...message, actions: [...actions, { type: 'open', to, label: 'See the source files' }] }
+}
 
 /** The server reads at most this much of what is on screen. */
 export const EXCERPT_LIMIT = 16_000
@@ -125,6 +149,8 @@ export const draftsCreating = reactive(new Set<string>())
 const answering = ref<string[]>([])
 
 let controller: AbortController | null = null
+/** The live request is a folder build, so Stop also stops the server-side pipeline. */
+let controllerFolder = false
 /**
  * Which conversation is on screen. A new chat (or opening another) moves it
  * on, and an answer still streaming for the one before keeps going into its
@@ -305,6 +331,8 @@ async function run(body: AiAskBody, replyId: string, subjectId: string | null): 
   controller?.abort()
   const mine = new AbortController()
   controller = mine
+  const folder = hasFolderAttachment(body.attachments)
+  controllerFolder = folder
   live = { id: replyId, raw: '', shown: 0, final: null }
   const title = titleFrom(body.message)
   const era = epoch
@@ -351,9 +379,10 @@ async function run(body: AiAskBody, replyId: string, subjectId: string | null): 
           if (here() && tid) threadId.value = tid
           if (tid) touchThread(tid, title, subjectId, Boolean(event.message?.proposal))
           if (!live || live.id !== replyId) return
-          live.final = event.message
-          // A JSON answer (or a stream that sent no deltas) still types itself out.
-          if (!live.raw.trim()) live.raw = event.message?.text ?? ''
+          const message = event.message ? (folder ? folderAnswer(event.message) : event.message) : null
+          live.final = message
+          // A JSON answer (or a stream that sent no deltas) still types itself out; a failed folder build goes straight to its error.
+          if (!live.raw.trim() && !message?.error) live.raw = message?.text ?? ''
           kick()
         },
       },
@@ -384,7 +413,10 @@ async function run(body: AiAskBody, replyId: string, subjectId: string | null): 
       errorInfo: error instanceof AiAskError ? error.details : null,
     })
   } finally {
-    if (controller === mine) controller = null
+    if (controller === mine) {
+      controller = null
+      controllerFolder = false
+    }
     void useUsage().load()
     if (tid) answering.value = answering.value.filter((x) => x !== tid)
   }
@@ -489,7 +521,16 @@ function send(text: string, opts: SendOptions = {}): void {
 }
 
 function stop(): void {
-  controller?.abort()
+  const current = controller
+  const folder = current !== null && controllerFolder
+  current?.abort()
+  if (!folder) return
+  // The folder pipeline runs to the end on the server unless it is told to stop.
+  void cancelFolderBuild()
+    .then((stopped) => {
+      if (stopped) useToast().push({ title: 'Build cancelled', body: 'The course from the folder was stopped.' })
+    })
+    .catch(() => undefined)
 }
 
 /**
@@ -501,6 +542,7 @@ function stop(): void {
 function detach(): void {
   epoch += 1
   controller = null
+  controllerFolder = false
   live = null
 }
 
@@ -565,7 +607,17 @@ async function load(id: string): Promise<void> {
     const thread = await getThread(id)
     if (opening.value !== id) return
     threadId.value = thread.id
-    messages.value = (thread.messages ?? []).map((m) => ({ ...m, pending: false, status: null }))
+    let folderTurn = false
+    messages.value = (thread.messages ?? []).map((m) => {
+      if (m.role === 'user') {
+        folderTurn = hasFolderAttachment(m.attachments)
+        return { ...m, pending: false, status: null }
+      }
+      const next: AiMessage = { ...m, pending: false, status: null }
+      const out = folderTurn ? folderAnswer(next) : next
+      folderTurn = false
+      return out
+    })
     quote.value = null
   } catch (error) {
     useToast().error({ title: 'That chat didn\'t open', body: (error as Error).message || 'Try again in a moment.' })

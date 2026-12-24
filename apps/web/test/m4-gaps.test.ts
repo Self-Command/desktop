@@ -202,6 +202,37 @@ describe('global search', () => {
     expect(res.json.data.groups.find((g: any) => g.key === 'materials').results[0].snippet).toContain(`${HL_OPEN}Posterior${HL_CLOSE}`)
   })
 
+  it('finds mid-run CJK substrings in FTS mode with the same hits as the scan path', async () => {
+    const pageId = uuid()
+    const spacedId = uuid()
+    const seen: Record<string, { retrieval: string; ids: string[]; snippet: string }> = {}
+    for (const disableFts of [false, true]) {
+      const h = await host({ disableFts })
+      const token = await login(h.base)
+      expect((await call(h.base, 'POST', '/api/companion/items', { token, body: { id: pageId, kind: 'page', title: '线性代数基础', preview: '特征值与特征向量' } })).status).toBe(201)
+      expect((await call(h.base, 'POST', '/api/companion/items', { token, body: { id: spacedId, kind: 'page', title: '线 性 代 数', preview: '风格化排版' } })).status).toBe(201)
+      for (const q of ['代数', '特征值', '值与特征']) {
+        const res = await call(h.base, 'GET', `/api/search?q=${encodeURIComponent(q)}&in=materials`, { token })
+        expect(res.status, q).toBe(200)
+        const group = res.json.data.groups[0]
+        seen[`${disableFts ? 'like' : 'fts'}:${q}`] = {
+          retrieval: res.json.data.retrieval,
+          ids: group.results.map((hit: any) => hit.id).sort(),
+          snippet: group.results[0]?.snippet ?? '',
+        }
+      }
+    }
+    for (const q of ['代数', '特征值', '值与特征']) {
+      const fts = seen[`fts:${q}`]!
+      const like = seen[`like:${q}`]!
+      expect(fts.retrieval, q).toBe('fts')
+      expect(like.retrieval, q).toBe('like')
+      expect(fts.ids, q).toEqual(like.ids)
+      expect(fts.ids, q).toHaveLength(1)
+    }
+    expect(seen['fts:代数']!.snippet).toContain(`${HL_OPEN}代数${HL_CLOSE}`)
+  })
+
   it('never lets user text counterfeit highlight markers, and the telemetry carries no query text', async () => {
     const h = await host()
     const token = await login(h.base)
@@ -274,6 +305,22 @@ describe('POST /api/companion/links/unfurl', () => {
     const logs = await call(h.base, 'GET', '/api/logs?limit=200', { token })
     expect(logs.text).not.toContain('supersecret')
     expect(logs.json.data.events.some((e: any) => e.kind === 'links' && e.action === 'unfurl' && e.outcome === 'ok' && e.host === 'example.com')).toBe(true)
+  })
+
+  it('keeps the final URL when the page declares a <base href>, and resolves relative assets against it', async () => {
+    const target = 'https://example.com/articles/42'
+    const unfurlFetch = (async () => new Response(`<!doctype html><html><head>
+      <base href="https://cdn.example.com/assets/">
+      <meta property="og:title" content="Base test">
+      <meta property="og:image" content="pic.png">
+    </head><body><p>First paragraph long enough to be taken as the excerpt.</p></body></html>`, { status: 200, headers: { 'content-type': 'text/html' } })) as typeof fetch
+    const h = await host({ unfurlFetch })
+    const token = await login(h.base)
+    const res = await call(h.base, 'POST', '/api/companion/links/unfurl', { token, body: { url: target } })
+    expect(res.status).toBe(200)
+    expect(res.json.data.url).toBe(target)
+    expect(res.json.data.thumbnail).toBe('https://cdn.example.com/assets/pic.png')
+    expect(res.json.data.title).toBe('Base test')
   })
 
   it('recognises YouTube and derives an embed URL and thumbnail on the allow-listed hosts', async () => {
@@ -389,6 +436,20 @@ describe('GET /api/companion/usage', () => {
       { stage: 'companion_ask', usd: 0.5, percent: 67 },
       { stage: 'expand', usd: 0.25, percent: 33 },
     ])
+  })
+
+  it('stops this week at now, excluding entries dated later in the week', async () => {
+    const h = await host({ now: () => NOW })
+    const token = await login(h.base)
+    const ledger = join(h.dataDir, 'config', 'ledger.jsonl')
+    appendFileSync(ledger, [
+      entry(NOW, 'companion_ask', 0.25),
+      entry(NOW + DAY, 'future_stage', 5),
+    ].map((e) => JSON.stringify(e)).join('\n') + '\n')
+    const res = await call(h.base, 'GET', '/api/companion/usage', { token })
+    expect(res.status).toBe(200)
+    expect(res.json.data.week_usd).toBeCloseTo(0.25, 9)
+    expect(res.json.data.on).toEqual([{ stage: 'companion_ask', usd: 0.25, percent: 100 }])
   })
 
   it('returns honest zeros with no ledger and a local plan (no fake credits or packs)', async () => {
@@ -876,6 +937,47 @@ describe('calendar subscription and ICS import', () => {
     expect(sessions.filter((s) => s.title === 'Seminar').map((s) => s.starts_at.slice(0, 10)).sort()).toEqual(['2026-12-28', '2027-01-11', '2027-01-18'])
     expect(sessions.some((s) => s.title === 'Monthly review')).toBe(false)
     expect(sessions.filter((s) => s.title !== 'Seminar').every((s) => s.slot_id === null)).toBe(true)
+  })
+
+  it('bounds COUNT before EXDATE on weekly slots and on other recurrences (RFC 5545)', async () => {
+    const h = await host({ now: () => NOW })
+    const token = await login(h.base)
+    await utcZone(h, token)
+    const ics = [
+      'BEGIN:VCALENDAR', 'VERSION:2.0',
+      'BEGIN:VEVENT', 'UID:count-exdate', 'SUMMARY:Maths', 'CATEGORIES:Maths', 'LOCATION:R1',
+      'DTSTART:20270104T090000Z', 'DTEND:20270104T100000Z',
+      'RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=4', 'EXDATE:20270106T090000Z', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:count-exdate-daily', 'SUMMARY:Drills', 'CATEGORIES:Maths',
+      'DTSTART:20261228T080000Z', 'DTEND:20261228T083000Z',
+      'RRULE:FREQ=DAILY;INTERVAL=2;COUNT=4', 'EXDATE:20261230T080000Z', 'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n')
+    const res = await call(h.base, 'POST', '/api/companion/ingest/ics', { token, body: { ics_text: ics } })
+    expect(res.status).toBe(200)
+    expect(res.json.data.created).toEqual({ slots: 2, sessions: 6, deadlines: 0 })
+    const store = h.host.api.store
+    const dates = (title: string) => store.live('sessions').filter((s) => s.title === title).map((s) => String(s.starts_at).slice(0, 10)).sort()
+    expect(dates('Maths')).toEqual(['2027-01-04', '2027-01-11', '2027-01-13'])
+    expect(dates('Drills')).toEqual(['2026-12-28', '2027-01-01', '2027-01-03'])
+    expect(store.live('slots').every((s) => s.valid_until === '2027-01-13')).toBe(true)
+  })
+
+  it('refuses content that merely mentions BEGIN:VCALENDAR instead of opening with it', async () => {
+    const article = '<html><body><p>A wiki article about the BEGIN:VCALENDAR format.</p></body></html>'
+    const h = await host({ now: () => NOW })
+    const token = await login(h.base)
+    const ingest = (body: unknown) => call(h.base, 'POST', '/api/companion/ingest/ics', { token, body })
+    expect((await ingest({ ics_text: article })).status).toBe(422)
+    expect((await ingest({ ics_text: 'Notes\nBEGIN:VCALENDAR\nEND:VCALENDAR' })).status).toBe(422)
+    const valid = '\uFEFF\r\nBEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:ok-1\r\nSUMMARY:Still fine\r\nDTSTART:20270112T090000Z\r\nDTEND:20270112T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n'
+    expect((await ingest({ ics_text: valid })).status).toBe(200)
+
+    const unfurlFetch = (async () => new Response(article, { status: 200, headers: { 'content-type': 'text/html' } })) as typeof fetch
+    const h2 = await host({ now: () => NOW, unfurlFetch })
+    const token2 = await login(h2.base)
+    const res = await call(h2.base, 'POST', '/api/companion/ingest/ics', { token: token2, body: { url: 'https://calendar.example.edu/wiki' } })
+    expect(res.status).toBe(422)
   })
 
   it('files everything under a given course when subject_id is sent', async () => {
