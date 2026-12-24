@@ -274,11 +274,14 @@ try {
     await composer.fill('I am a beginner and want Italian to B1 in 3 months, 150 minutes a week')
     await composer.press('Enter')
     const createCourse = pageA.getByRole('button', { name: /^Create course/ })
+    // The card shows the pace with the product's own wording: under an hour "45 min a week", otherwise
+    // hours and minutes ("2 h 30 a week" for 150). The drafting step's "6 × 25 min a week" goes when the card is ready.
+    const draft = pageA.getByRole('region', { name: 'Course draft: Italian to B1' }).first()
+    await draft.waitFor({ timeout: 30_000 })
     await createCourse.waitFor({ timeout: 30_000 })
-    await pageA.getByText(/min a week/).first().waitFor({ timeout: 30_000 })
-    const chatText = await pageA.locator('body').innerText()
-    const chatMissing = ['Italian to B1', 'Passato prossimo with essere', 'Ordering food', 'Giving directions'].filter((m) => !chatText.includes(m))
-    check('AC-CRT-01/CRT-02 chat drafts a course with path, topics and pace from the sentence', chatMissing.length === 0 && /min a week/.test(chatText), `missing=${chatMissing.join('|')} pace=${/min a week/.test(chatText)}`)
+    const draftText = await draft.innerText()
+    const chatMissing = ['Italian to B1', 'Passato prossimo with essere', 'Ordering food', 'Giving directions'].filter((m) => !draftText.includes(m))
+    check('AC-CRT-01/CRT-02 chat drafts a course with path, topics and pace from the sentence', chatMissing.length === 0 && draftText.includes('2 h 30 a week'), `missing=${chatMissing.join('|')} pace=${draftText.includes('2 h 30 a week')}`)
     check('AC-CRT-01 the draft is not a course until confirmed (library still has only the sample)', (await api('GET', '/companion/subjects')).json.data.length === 1)
     await shot(pageA, '03-course-proposal-chat.png')
     await pageA.getByRole('button', { name: 'Edit', exact: true }).click()
