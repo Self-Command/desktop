@@ -83,6 +83,24 @@
     },
     "blocked": "Blocked"
   },
+  "aiError": {
+    "category": {
+      "unsupported_capability": "Unsupported capability",
+      "auth": "Authentication",
+      "balance": "Balance",
+      "rate_limit": "Rate limit",
+      "provider_error": "Provider error",
+      "content_refusal": "Content refused",
+      "timeout": "Timeout",
+      "network": "Network",
+      "empty_answer": "Empty answer",
+      "interrupted": "Interrupted",
+      "budget": "Spending limit",
+      "attachment_too_large": "Attachment too large",
+      "unsupported_media_format": "Unsupported media format",
+      "internal": "Internal error"
+    }
+  },
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
   }
