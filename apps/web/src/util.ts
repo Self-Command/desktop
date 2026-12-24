@@ -29,12 +29,24 @@ export const BACKUP_ID = /^bilimind-backup-\d{8}T\d{6}Z(?:-\d+)?\.zip$/
 
 export const isBackupId = (value: unknown): value is string => typeof value === 'string' && BACKUP_ID.test(value)
 
-const BACKUP_NAME = /^bilimind-backup-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z(?:-\d+)?\.zip$/
+const BACKUP_NAME = /^bilimind-backup-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z(?:-(\d+))?\.zip$/
+
+export interface BackupOrder {
+  /** Milliseconds since the epoch encoded in the name. */
+  at: number
+  /** Same-second sequence: the unsuffixed name is 0, `-2` is 2, `-10` is 10, so numbers sort by value not text. */
+  seq: number
+}
+
+export function backupOrderOf(filename: string): BackupOrder | null {
+  const match = BACKUP_NAME.exec(filename)
+  if (!match) return null
+  const [, y, mo, d, h, mi, s, seq] = match
+  return { at: Date.parse(`${y}-${mo}-${d}T${h}:${mi}:${s}Z`), seq: seq ? Number(seq) : 0 }
+}
 
 /** The creation time encoded in a backup file name, or null when the name is not one. */
 export function backupTimeOf(filename: string): Date | null {
-  const match = BACKUP_NAME.exec(filename)
-  if (!match) return null
-  const [, y, mo, d, h, mi, s] = match
-  return new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}Z`)
+  const order = backupOrderOf(filename)
+  return order ? new Date(order.at) : null
 }

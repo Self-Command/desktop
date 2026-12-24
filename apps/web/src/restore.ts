@@ -1,7 +1,7 @@
 // Restore from a bilimind-backup/1 zip: validate and migrate everything in a staging folder first; only then
 // snapshot the live data and install. Any failure before the swap leaves live data untouched; an install failure
 // puts the snapshot back.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { dirname, join, resolve } from 'node:path'
 import { spaceAt, StorageError } from '../../companion/merged/shell/src/api/storage.ts'
@@ -185,6 +185,13 @@ function movePath(from: string, to: string): void {
   }
 }
 
+/** Copy a secret back into the data root while keeping the snapshot's copy, so a rollback can still restore it. */
+function restoreSecretCopy(from: string, to: string): void {
+  mkdirSync(dirname(to), { recursive: true, mode: 0o700 })
+  copyFileSync(from, to)
+  try { chmodSync(to, 0o600) } catch { /* Windows */ }
+}
+
 function snapshotConfigDir(dataDir: string, configDir: string): 'in-data' | 'is-data' | 'outside' {
   if (configDir === join(dataDir, 'config')) return 'in-data'
   if (configDir === dataDir) return 'is-data'
@@ -296,7 +303,9 @@ export function installStaged(
       const fromArchive = join(payload, secret)
       const saved = join(snapshot.dir, secret)
       if (existsSync(fromArchive)) movePath(fromArchive, join(dataDir, secret))
-      else if (existsSync(saved)) movePath(saved, join(dataDir, secret))
+      // The archive keeps the snapshot's copy of an original secret (not move it): if the install or reopen
+      // fails, rollback must be able to put that exact file back instead of leaving the data root without it.
+      else if (existsSync(saved)) restoreSecretCopy(saved, join(dataDir, secret))
     }
     return { pre_restore_snapshot: snapshot.name }
   } catch (error) {
@@ -361,7 +370,8 @@ export function rollbackSnapshot(snapshot: CurrentSnapshot, opts: { dataDir: str
       if (existsSync(saved)) {
         rmSync(current, { force: true })
         movePath(saved, current)
-      } else if (opts.installed) {
+      } else if (opts.installed && !snapshot.movedSecrets.includes(secret)) {
+        // Only a secret that did not exist before the restore (fresh environment) and came from the archive is removed.
         rmSync(current, { force: true })
       }
     }

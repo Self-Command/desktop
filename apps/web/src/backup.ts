@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path'
 import { requireSpace, StorageError } from '../../companion/merged/shell/src/api/storage.ts'
 import { isAlreadyCompressed, ZipWriter } from './archive.ts'
 import { HttpError } from './errors.ts'
-import { backupTimeOf, isBackupId, sha256File, tick, utcStamp } from './util.ts'
+import { backupOrderOf, isBackupId, sha256File, tick, utcStamp } from './util.ts'
 
 export const BACKUP_FORMAT = 'bilimind-backup/1'
 export const DEFAULT_KEEP = 7
@@ -135,7 +135,7 @@ function inspectDatabase(path: string): { userVersion: number; rows: number; rec
 
 export function listBackups(backupsDir: string): BackupEntry[] {
   if (!existsSync(backupsDir)) return []
-  const out: BackupEntry[] = []
+  const rows: { entry: BackupEntry; at: number; seq: number }[] = []
   for (const filename of readdirSync(backupsDir).filter(isBackupId)) {
     let info: ReturnType<typeof statSync>
     try { info = statSync(join(backupsDir, filename)) } catch { continue }
@@ -145,9 +145,15 @@ export function listBackups(backupsDir: string): BackupEntry[] {
     if (existsSync(sidecar)) {
       try { sha256 = /^([0-9a-f]{64})\b/.exec(readFileSync(sidecar, 'utf8'))?.[1] ?? null } catch { sha256 = null }
     }
-    out.push({ backup_id: filename, filename, size_bytes: info.size, created_at: (backupTimeOf(filename) ?? info.mtime).toISOString(), sha256 })
+    const order = backupOrderOf(filename)
+    rows.push({
+      entry: { backup_id: filename, filename, size_bytes: info.size, created_at: (order ? new Date(order.at) : info.mtime).toISOString(), sha256 },
+      at: order?.at ?? info.mtimeMs,
+      seq: order?.seq ?? 0,
+    })
   }
-  return out.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.filename.localeCompare(a.filename))
+  // Newest first, including several backups in the same UTC second: -10 is newer than -2, and both are newer than the unsuffixed name.
+  return rows.sort((a, b) => b.at - a.at || b.seq - a.seq).map((row) => row.entry)
 }
 
 function pruneBackups(backupsDir: string, keep: number): void {

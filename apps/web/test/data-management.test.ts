@@ -134,6 +134,8 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     expect((await call(h.base, 'PATCH', '/api/auth/profile', { token, body: { name: 'Ada Backup', preferences: { reading: { size: 18 } } } })).status).toBe(200)
     expect((await call(h.base, 'POST', '/api/credentials', { token, body: { provider: 'deepseek', key: `sk-${'b'.repeat(24)}` } })).status).toBe(201)
     expect((await call(h.base, 'PUT', '/api/companion/spending/caps', { token, body: { run_usd: 2, day_usd: 5 } })).status).toBe(200)
+    const authBefore = readFileSync(join(h.dataDir, 'auth.json'))
+    const keysBefore = readFileSync(join(h.dataDir, 'keys.json'))
 
     const started = await call(h.base, 'POST', '/api/data/backup', { token, body: {} })
     expect(started.status, started.text).toBe(202)
@@ -212,9 +214,13 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     expect(spending.json.data.caps).toEqual({ run_usd: 2, day_usd: 5 })
     expect((await call(h.base, 'GET', '/api/credentials', { token })).json.data).toHaveLength(1)
 
-    // Pre-restore snapshot kept for manual rollback.
+    // Pre-restore snapshot kept for manual rollback, including the original secrets (the live ones stay in place).
     const snapshotDir = join(h.dataDir, 'backups', restoreJob.result.pre_restore_snapshot)
     expect(existsSync(join(snapshotDir, 'companion.db'))).toBe(true)
+    expect(readFileSync(join(snapshotDir, 'auth.json')).equals(authBefore)).toBe(true)
+    expect(readFileSync(join(snapshotDir, 'keys.json')).equals(keysBefore)).toBe(true)
+    expect(readFileSync(join(h.dataDir, 'auth.json')).equals(authBefore)).toBe(true)
+    expect(readFileSync(join(h.dataDir, 'keys.json')).equals(keysBefore)).toBe(true)
     // Acceptance log records both operations.
     const logs = await call(h.base, 'GET', '/api/logs?limit=1000', { token })
     const tags = (logs.json.data.events as any[]).map((e) => `${e.kind}:${e.action}:${e.outcome}`)
@@ -374,6 +380,25 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     expect(monotonic).toBe(true)
     expect(result.manifest.stats.files).toBe(2)
     expect(result.manifest.stats.files_bytes).toBe(PNG.length + 1024 * 1024)
+  })
+
+  it('orders and prunes same-second backups by sequence, keeping the truly newest (F2)', async () => {
+    const h = await host()
+    const token = await login(h.base)
+    await createSubject(h.base, token, 'Prune')
+    const backupsDir = join(h.dataDir, 'backups')
+    // Ten backups made in the same UTC second: the unsuffixed name is the oldest, -10 the newest (-9 .. -2 in between).
+    const oldNames = ['bilimind-backup-20200101T000000Z.zip', ...Array.from({ length: 9 }, (_, i) => `bilimind-backup-20200101T000000Z-${i + 2}.zip`)]
+    for (const name of oldNames) writeFileSync(join(backupsDir, name), 'old placeholder archive')
+
+    const listed = await call(h.base, 'GET', '/api/data/backups', { token })
+    const oldOrder = (listed.json.data as any[]).map((entry) => entry.backup_id as string).filter((id) => id.startsWith('bilimind-backup-20200101T000000Z'))
+    expect(oldOrder).toEqual([...oldNames].reverse())
+
+    // Keeping 3 after a new backup keeps the new one plus -10 and -9; base and -2 .. -8 are pruned.
+    const fresh = await createBackup({ dataDir: h.dataDir, configDir: join(h.dataDir, 'config'), version: '1.1.0', keep: 3 })
+    const remaining = readdirSync(backupsDir).filter((name) => name.endsWith('.zip')).sort()
+    expect(remaining).toEqual([fresh.filename, 'bilimind-backup-20200101T000000Z-10.zip', 'bilimind-backup-20200101T000000Z-9.zip'].sort())
   })
 })
 
@@ -824,11 +849,15 @@ describe('restore failure paths never damage live data (AC-EXP-06, AC-EXP-08)', 
     await assertStillLive()
   })
 
-  it('a failure during install rolls back to the pre-restore state and the host keeps serving', async () => {
+  it('a failure during install rolls back to the pre-restore state, including auth.json and keys.json (F1)', async () => {
     const h = await host({ faults: { restoreInstall: true } })
     const token = await login(h.base)
     await createSubject(h.base, token, 'Before Backup')
+    expect((await call(h.base, 'POST', '/api/credentials', { token, body: { provider: 'deepseek', key: `sk-${'e'.repeat(24)}` } })).status).toBe(201)
+    const authBefore = readFileSync(join(h.dataDir, 'auth.json'))
+    const keysBefore = readFileSync(join(h.dataDir, 'keys.json'))
     const backup = await startBackup(h.base, token)
+    expect(backup.result.manifest.secrets_included).toBe(false)
     const zip = await downloadBackup(h.base, token, backup.result.backup_id)
     // State recorded in the backup is only "Before Backup"; the live state has one more subject.
     await createSubject(h.base, token, 'Created After Backup')
@@ -842,6 +871,12 @@ describe('restore failure paths never damage live data (AC-EXP-06, AC-EXP-08)', 
     expect(state.subjects.map((s: any) => s.title).sort()).toEqual(['Before Backup', 'Created After Backup'])
     const me = await call(h.base, 'GET', '/api/auth/me', { token })
     expect(me.status).toBe(200)
+    // The rollback must put the original secrets back, byte for byte: sign-in and AI keys still work.
+    expect(existsSync(join(h.dataDir, 'auth.json')), 'auth.json must survive a failed restore').toBe(true)
+    expect(existsSync(join(h.dataDir, 'keys.json')), 'keys.json must survive a failed restore').toBe(true)
+    expect(readFileSync(join(h.dataDir, 'auth.json')).equals(authBefore)).toBe(true)
+    expect(readFileSync(join(h.dataDir, 'keys.json')).equals(keysBefore)).toBe(true)
+    expect((await call(h.base, 'GET', '/api/credentials', { token })).json.data).toHaveLength(1)
     const backupsDir = join(h.dataDir, 'backups')
     expect(readdirSync(backupsDir).some((name) => name.startsWith('pre-restore-'))).toBe(true)
     expect(readdirSync(backupsDir).filter((name) => name.startsWith('.restore-'))).toEqual([])
@@ -849,5 +884,15 @@ describe('restore failure paths never damage live data (AC-EXP-06, AC-EXP-08)', 
     await createSubject(h.base, token, 'After Rollback')
     const again = await startBackup(h.base, token)
     expect(again.state).toBe('ready')
+
+    // Restart without a password in the environment: auth.json alone must still let the operator sign in (no 503).
+    await h.close()
+    running.splice(running.indexOf(h), 1)
+    const reopened = await host({ dir: h.dir, password: undefined })
+    expect(reopened.host.passwordSource).toBe('file')
+    const reopenedToken = await login(reopened.base)
+    const afterRestart = await bootstrap(reopened.base, reopenedToken)
+    expect(afterRestart.subjects.map((s: any) => s.title).sort()).toEqual(['After Rollback', 'Before Backup', 'Created After Backup'])
+    expect((await call(reopened.base, 'GET', '/api/credentials', { token: reopenedToken })).json.data).toHaveLength(1)
   })
 })
