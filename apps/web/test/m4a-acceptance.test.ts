@@ -5,7 +5,7 @@
 // turns XPASS the day the gap closes (DEV-89 / DEV-90), so flip it to `it` then.
 import { afterEach, describe, expect, it } from 'vitest'
 import { createRequire } from 'node:module'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -131,10 +131,74 @@ describe('M4-A material uploads and imports (AC-SRC-04/05/06)', () => {
     expect(exe.json.errors.file[0]).toMatch(/cannot attach that kind of file/i)
   })
 
-  it.fails('AC-SRC-04: HTML materials are accepted (the official type list includes HTML; main refuses them as script-bearing)', async () => {
+  it('AC-SRC-04: HTML materials upload as extracted plain text, never as stored or served markup; SVG, script-only and empty pages are refused', async () => {
     const { h, token } = await start()
-    const html = await upload(h, token, Buffer.from('<!doctype html><html><body><h1>Lecture</h1></body></html>'), 'lecture.html', 'text/html')
+    const page = [
+      '<!doctype html><html><head><title>Lecture 1 &mdash; Trees</title>',
+      '<style>body { color: red }</style><script>window.secret = "no"</script></head>',
+      '<body onload="evil()"><h1>Binary trees</h1>',
+      '<p>Each node has <b>at most two</b> children &amp; a parent.</p>',
+      '<script>alert(1)</script></body></html>',
+    ].join('\n')
+    const html = await upload(h, token, Buffer.from(page), 'lecture.html', 'text/html')
     expect(html.status).toBe(201)
+    expect(html.json.data).toMatchObject({ kind: 'file', title: 'lecture.html', meta: { mime: 'text/plain', source_mime: 'text/html', extracted: true } })
+    expect(html.json.data.meta.path).toMatch(/\.txt$/)
+
+    // R5.4 guards: the stored bytes are the extracted text — no tags, script or style content — and no raw HTML file exists.
+    const stored = readFileSync(join(h.dataDir, 'files', html.json.data.meta.path), 'utf8')
+    expect(stored.startsWith('Lecture 1 — Trees\n')).toBe(true)
+    expect(stored).toContain('Each node has at most two children & a parent.')
+    for (const gone of ['<', '>', 'window.secret', 'alert(1)', 'color: red', 'onload']) expect(stored, gone).not.toContain(gone)
+    expect(readdirSync(join(h.dataDir, 'files')).filter((name) => /\.html?$/i.test(name))).toEqual([])
+
+    // The download is the extracted text as a text/plain attachment, never the original page.
+    const served = await call(h.base, 'GET', `/api/companion-files/${html.json.data.id}`, { token })
+    expect(served.status).toBe(200)
+    expect(served.headers.get('content-type')).toBe('text/plain')
+    expect(served.headers.get('content-disposition')).toMatch(/^attachment;/)
+    expect(served.text).toBe(stored)
+
+    // HTML bytes are recognised whatever the extension says; a fragment without <body> is read too.
+    const disguised = await upload(h, token, Buffer.from('<!doctype html><html><body><p>Disguised as text</p></body></html>'), 'notes.txt', 'text/plain')
+    expect(disguised.status).toBe(201)
+    expect(disguised.json.data).toMatchObject({ title: 'notes.txt', meta: { mime: 'text/plain', source_mime: 'text/html', extracted: true } })
+    const htm = await upload(h, token, Buffer.from('<h1>Fragment</h1><p>Still readable</p>'), 'notes.htm', 'text/html')
+    expect(htm.status).toBe(201)
+    expect(readFileSync(join(h.dataDir, 'files', htm.json.data.meta.path), 'utf8')).toBe('Fragment\n\nStill readable')
+
+    // R5.4 refusals: SVG, script-led, script-only, empty and undecodable input give a reason and create no item.
+    const before = (await api(h, token, 'GET', '/api/companion/items')).json.data.length
+    const broken = Buffer.concat([
+      Buffer.from('<!doctype html><html><head><meta charset="utf-8"></head><body>'),
+      Buffer.from([0xff, 0xfe, 0xfd]),
+      Buffer.from('</body></html>'),
+    ])
+    const refused: [string, string, Buffer, RegExp][] = [
+      ['pic.svg', 'image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), /cannot attach that kind of file/i],
+      ['pic.txt', 'text/plain', Buffer.from('<svg onload="x()"/>'), /cannot attach that kind of file/i],
+      ['script.html', 'text/html', Buffer.from('<script>alert(1)</script><p>hi</p>'), /cannot attach that kind of file/i],
+      ['script-only.html', 'text/html', Buffer.from('<!doctype html><html><body><script>alert(1)</script></body></html>'), /no readable text/i],
+      ['empty.html', 'text/html', Buffer.from('<html><body> </body></html>'), /no readable text/i],
+      ['broken.html', 'text/html', broken, /could not be decoded/i],
+    ]
+    for (const [name, type, bytes, reason] of refused) {
+      const res = await upload(h, token, bytes, name, type)
+      expect(res.status, name).toBe(422)
+      expect(res.json.errors.file[0], name).toMatch(reason)
+    }
+    expect((await api(h, token, 'GET', '/api/companion/items')).json.data).toHaveLength(before)
+
+    // R5.5 round trip: the item and its plain-text file survive a restart and still download as text/plain.
+    const again = await restart(h)
+    const tok = await login(again.base)
+    const row = await api(again, tok, 'GET', `/api/companion/items/${html.json.data.id}`)
+    expect(row.status).toBe(200)
+    expect(row.json.data).toMatchObject({ title: 'lecture.html', meta: { mime: 'text/plain', extracted: true } })
+    const after = await call(again.base, 'GET', `/api/companion-files/${html.json.data.id}`, { token: tok })
+    expect(after.status).toBe(200)
+    expect(after.headers.get('content-type')).toBe('text/plain')
+    expect(after.text).toBe(stored)
   })
 
   it('AC-SRC-05: POST /companion/links/unfurl exists and refuses private/local addresses per the SSRF rule', async () => {
@@ -181,7 +245,7 @@ describe('M4-A material uploads and imports (AC-SRC-04/05/06)', () => {
     expect(listed.json.data.map((i: any) => i.title).sort()).toEqual([...names].sort())
   })
 
-  it.fails('AC-CRT-04: the folder pick route offers a configured server-side folder (BILIMIND_IMPORT_ROOT)', async () => {
+  it('AC-CRT-04: the folder pick route offers a configured server-side folder (BILIMIND_IMPORT_ROOT)', async () => {
     const root = mkdtempSync(join(tmpdir(), 'bm-m4a-import-root-'))
     writeFileSync(join(root, 'lecture.md'), '# Lecture\n\nChlorophyll absorbs light.\n')
     const previous = process.env.BILIMIND_IMPORT_ROOT

@@ -13,6 +13,7 @@ import { proofApi } from './proof/routes.ts'
 import { folderBuilds, type FolderDeps } from './lessons/folder.ts'
 import { chunksForCourse } from './lessons/grounding.ts'
 import { ACCEPTED, cleanName, MAX_UPLOAD_BYTES, serveFile, sniff } from './files.ts'
+import { extractHtml } from './html.ts'
 import { lessonApi } from './lessons/routes.ts'
 import { createWriter } from './lessons/writer.ts'
 import { NOTION_PICKER_UNAVAILABLE, importNotionZip, notionStatus } from './imports/notion.ts'
@@ -221,7 +222,7 @@ export function createApi(options: ApiOptions) {
   })
   const name = options.userName
   const reader = materialReader(store, filesDir)
-  const folders = folderBuilds(store, { dataDir: options.dataDir, filesDir, zone: () => zoneFor(store), ...(options.folders ? { host: options.folders } : {}) })
+  const folders = folderBuilds(store, { dataDir: options.dataDir, filesDir, zone: () => zoneFor(store), uploadsDir: join(options.dataDir, 'imports'), observe: note, ...(options.folders ? { host: options.folders } : {}) })
   const asker = createAsker(store, reader, {
     key: () => keys.keyState(),
     zone: () => {
@@ -267,7 +268,9 @@ export function createApi(options: ApiOptions) {
     if (method === 'POST' && path === '/companion/ask') return ask(req)
     if (method === 'POST' && path === '/companion/links/unfurl') return unfurl(req)
     if (method === 'POST' && path === '/companion/ingest/ics') return calendar.ingest(req)
-    if (method === 'POST' && path === '/companion/folders/pick') return ok(await folders.pick())
+    if (method === 'POST' && path === '/companion/folders/pick') return pickFolder(req)
+    if (method === 'POST' && path === '/companion/folders/upload') return uploadFolder(req)
+    if (method === 'GET' && path === '/companion/folders/server') return ok(await folders.browse(params.get('path') ?? ''))
     const proved = await proof.early(req, method, path)
     if (proved) return proved
     const early = await lessons.early(req, method, path, origin)
@@ -381,6 +384,12 @@ export function createApi(options: ApiOptions) {
     const bytes = Buffer.from(await file.arrayBuffer())
     const kind = sniff(bytes, file.name)
     if (!kind) throw new Invalid({ file: [ACCEPTED] })
+    // HTML is stored only as its extracted text: the raw page never reaches disk or a response.
+    const html = kind.mime === 'text/html'
+    const extracted = html ? extractHtml(bytes) : null
+    if (extracted && !extracted.ok) throw new Invalid({ file: [extracted.reason] })
+    const body = extracted?.ok ? Buffer.from(extracted.text, 'utf8') : bytes
+    const storedAs = html ? { mime: 'text/plain', extension: 'txt' } : kind
 
     return store.tx(() => {
       const refOf = (field: string, collection: Collection) => {
@@ -394,9 +403,9 @@ export function createApi(options: ApiOptions) {
       const session = refOf('session_id', 'sessions')
       const topic = refOf('topic_id', 'topics')
       const id = crypto.randomUUID()
-      const stored = `${id}.${kind.extension}`
+      const stored = `${id}.${storedAs.extension}`
       // Written before the row, so a failed write leaves no row pointing at nothing.
-      writeFileSync(join(filesDir, stored), bytes)
+      writeFileSync(join(filesDir, stored), body)
       // Filed only where the learner said; a class without a course is a suggestion, never a filing.
       const suggested = !subject && session ? session.subject_id : null
       const item = createRow(store, 'items', {
@@ -404,9 +413,15 @@ export function createApi(options: ApiOptions) {
         subject_id: subject?.id ?? null,
         session_id: session?.id ?? null,
         topic_id: topic?.id ?? null,
-        kind: kind.mime.startsWith('image/') ? 'photo' : 'file',
+        kind: storedAs.mime.startsWith('image/') ? 'photo' : 'file',
         title: cleanName(file.name, kind.extension),
-        meta: { path: stored, mime: kind.mime, size: bytes.length, ...(suggested ? { suggested_subject_id: suggested } : {}) },
+        meta: {
+          path: stored,
+          mime: storedAs.mime,
+          size: body.length,
+          ...(html ? { source_mime: kind.mime, extracted: true } : {}),
+          ...(suggested ? { suggested_subject_id: suggested } : {}),
+        },
         source: 'made',
       })
       return ok(wire('items', item, origin), 201)
@@ -450,6 +465,37 @@ export function createApi(options: ApiOptions) {
     const subjectId = typeof subjectField === 'string' && subjectField ? subjectField : null
     const bytes = new Uint8Array(await file.arrayBuffer())
     return store.tx(() => ok(importNotionZip(store, bytes, subjectId)))
+  }
+
+  /** Pick a folder: the desktop dialog, or the server import root by relative path on the web host. */
+  async function pickFolder(req: Request): Promise<Response> {
+    let input: Record<string, any> = {}
+    try {
+      const text = await req.text()
+      if (text) {
+        const parsed = JSON.parse(text) as unknown
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return message('That request could not be read.', 400)
+        input = parsed as Record<string, any>
+      }
+    } catch {
+      return message('That request could not be read.', 400)
+    }
+    if ('path' in input && typeof input.path !== 'string') throw new Invalid({ path: ['The path field is invalid.'] }, 'path_invalid')
+    return ok(await folders.pick(typeof input.path === 'string' ? input.path : undefined))
+  }
+
+  /** Upload a folder as a zip: validated and unpacked into the imports folder, then handed back as a folder token. */
+  async function uploadFolder(req: Request): Promise<Response> {
+    let form: FormData
+    try {
+      form = await req.formData()
+    } catch {
+      throw new Invalid({ file: ['The file field is required.'] }, 'file_required')
+    }
+    const file = form.get('file')
+    if (!(file instanceof File)) throw new Invalid({ file: ['The file field is required.'] }, 'file_required')
+    const title = form.get('title')
+    return ok(await folders.upload(file, typeof title === 'string' ? title : undefined), 201)
   }
 
   function answer(method: string, path: string, params: URLSearchParams, input: Record<string, any>, origin = ORIGIN): Response {
@@ -519,6 +565,7 @@ export function createApi(options: ApiOptions) {
       return empty()
     }
     if (key === 'GET /companion/spending') return ok({ ...spendView(store, keys.keyState(), options.configDir, options.now ? options.now() : Date.now()), building_from_folder: folders.running() })
+    if (key === 'GET /companion/folders/status') return ok(folders.status())
     if (key === 'DELETE /companion/folders/build') return folders.stop() ? empty() : notFound('Nothing is being built.')
     if (key === 'PUT /companion/spending/caps') {
       const caps = setCaps(options.configDir, input)
@@ -683,7 +730,7 @@ export function createApi(options: ApiOptions) {
       try {
         return await route(req, url, path, requestOrigin(req))
       } catch (error) {
-        if (error instanceof Invalid) return json({ message: error.message, errors: error.errors }, 422)
+        if (error instanceof Invalid) return json({ message: error.message, errors: error.errors, ...(error.code ? { code: error.code } : {}) }, 422)
         if (error instanceof UpstreamError) return message(error.message, error.status)
         console.error('api', req.method, path, error)
         return message('Something went wrong on this computer.', 500)
@@ -694,6 +741,6 @@ export function createApi(options: ApiOptions) {
     /** Let lessons being written finish, for tests. */
     settled: () => writer.settled(),
 
-    close: () => store.close(),
+    close: () => { folders.stop(); store.close() },
   }
 }
