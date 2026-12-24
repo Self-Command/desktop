@@ -31,6 +31,10 @@ export interface WebHostOptions {
   seedStarter?: boolean
   /** Tests only: an OpenAI-compatible provider on localhost. Never read from the environment. */
   providerBaseUrl?: string
+  /** Tests only: stand in for the SSRF-guarded fetcher used by link previews and calendar imports. */
+  unfurlFetch?: typeof fetch
+  /** Tests only: force the search scan path to exercise the degraded ladder. */
+  disableFts?: boolean
   /** One JSON access line per request on stdout. Off in tests. */
   accessLog?: boolean
   warn?: (message: string) => void
@@ -64,7 +68,15 @@ const SINGLE_USER_REFUSALS: Record<string, string> = {
 const AUTH_COOKIE = 'bilimind_token'
 /** File routes a browser loads directly (img, video, iframe, a[download]): a cookie session may read these only. */
 const MEDIA_PATH = /^\/(?:companion-files\/[^/]+|attachments\/[^/]+\/file)$/
+/** The read-only calendar feed: a calendar client has no session, the random token in the path is its only key. */
+const FEED_PATH = /^\/companion\/feed\/[^/]{1,200}\.ics$/
+const FEED_PATH_REDACT = /(\/api\/companion\/feed\/)[^/]+(\.ics)$/
 const HOST_HEADER = /^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/
+
+/** Never write a feed token to a log line. */
+function redactFeedPath(pathname: string): string {
+  return pathname.replace(FEED_PATH_REDACT, '$1<redacted>$2')
+}
 
 function forwardedFirst(value: string | string[] | undefined): string | null {
   const raw = Array.isArray(value) ? value[0] : value
@@ -188,6 +200,9 @@ export function createWebHost(options: WebHostOptions): WebHost {
     observe: (event) => { log.record(event) },
     ...(options.seedStarter !== undefined ? { seedStarter: options.seedStarter } : {}),
     ...(options.providerBaseUrl ? { baseUrl: options.providerBaseUrl } : {}),
+    ...(options.unfurlFetch ? { unfurlFetch: options.unfurlFetch } : {}),
+    ...(options.disableFts ? { disableFts: true } : {}),
+    ...(options.now ? { now: options.now } : {}),
   })
   const auth = createAuth({
     db: api.store.db,
@@ -230,6 +245,14 @@ export function createWebHost(options: WebHostOptions): WebHost {
       res.on('close', () => { if (!res.writableEnded) controller.abort() })
       const base = publicBase(req, trustProxy, `http://${hostForUrl}:${actualPort}`)
       const request = toRequest(req, controller.signal, base)
+
+      // The read-only calendar feed is the one authenticated-by-token route: GET/HEAD only, no session needed.
+      if ((method === 'GET' || method === 'HEAD') && FEED_PATH.test(apiPath)) {
+        const response = await api.handle(request)
+        status = response.status
+        await writeResponse(res, response, method)
+        return
+      }
 
       if (apiPath === '/auth/login') {
         if (method !== 'POST') {
@@ -327,16 +350,17 @@ export function createWebHost(options: WebHostOptions): WebHost {
       await writeResponse(res, response, method)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      if (!req.destroyed) log.record({ kind: 'error', action: 'request', outcome: 'error', message, path: pathname })
+      const safePath = redactFeedPath(pathname)
+      if (!req.destroyed) log.record({ kind: 'error', action: 'request', outcome: 'error', message, path: safePath })
       if (!res.headersSent) {
         status = 500
         await sendJson(res, method, 500, { message: 'Something went wrong on this computer.' }).catch(() => undefined)
       } else {
         res.destroy()
       }
-      if (accessLog) console.error(JSON.stringify({ ts: new Date().toISOString(), level: 'error', msg: 'request failed', request_id: requestId, method, path: pathname, error: message.slice(0, 300) }))
+      if (accessLog) console.error(JSON.stringify({ ts: new Date().toISOString(), level: 'error', msg: 'request failed', request_id: requestId, method, path: safePath, error: message.slice(0, 300) }))
     } finally {
-      if (accessLog) console.log(JSON.stringify({ ts: new Date().toISOString(), level: 'info', msg: 'request', request_id: requestId, method, path: pathname, status, duration_ms: Date.now() - started }))
+      if (accessLog) console.log(JSON.stringify({ ts: new Date().toISOString(), level: 'info', msg: 'request', request_id: requestId, method, path: redactFeedPath(pathname), status, duration_ms: Date.now() - started }))
     }
   }
 

@@ -59,7 +59,7 @@ export function resetBalanceCache(): void {
 /** Live balance: DeepSeek GET /user/balance, OpenRouter GET /api/v1/credits. null when unreachable or BiliMind free. */
 export const balance: Balance = async cfg => {
   const provider = cfg.provider;
-  if (!cfg.apiKey || provider === 'bilimind') return { usd: null, provider };
+  if (!cfg.apiKey || provider === 'bilimind' || provider === 'custom') return { usd: null, provider };
   const url = cfg.baseUrl + PRESETS[provider].balancePath;
   try {
     const res = await fetch(url, { headers: { Authorization: `Bearer ${cfg.apiKey}` }, signal: AbortSignal.timeout(8000) });
@@ -114,7 +114,7 @@ export const checkBudget: CheckBudget = async (ctx, cfg, estimateUsd) => {
     throw new BilimindError(`Today's model spend is ${usd(today)}; the next call (~${usd(est)}) would cross the ${usd(cfg.caps.dayUsd)} daily cap.`,
       'Wait until tomorrow (UTC), or raise BILIMIND_DAY_CAP_USD deliberately.');
   }
-  if (cfg.demoDay || cfg.provider === 'bilimind') return;   // the free service has no balance to read or protect
+  if (cfg.demoDay || cfg.provider === 'bilimind' || cfg.provider === 'custom') return;   // no balance to read or protect
   const live = await liveBalance(cfg);
   if (live === null) {
     ctx.progress(`ledger: ${providerLabel(cfg.provider)} balance unavailable; continuing on the run and day caps only`);

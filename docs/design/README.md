@@ -5,3 +5,4 @@
 | 文件 | 范围 | Issue |
 |---|---|---|
 | [`m1-overlay-design-baseline.md`](m1-overlay-design-baseline.md) | M1 overlay 表面：登录页、自托管标识、`Build from a folder` 不可用态、设置内本地日志 | DEV-40 |
+| [`m4-settings-integrations-baseline.md`](m4-settings-integrations-baseline.md) | M4 新增/重组界面：完整设置页（官方 7 标签 + Spending + Local logs）、Integrations、Account 数据管理（备份/恢复/删除）、自定义 OpenAI 兼容 provider、Plan & billing / Team 单用户状态、搜索面板状态要求 | DEV-88 |

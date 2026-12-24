@@ -30,6 +30,12 @@ export function isPrivateAddress(address: string): boolean {
 
 const MAX_REDIRECTS = 5
 
+/** The self-hosted boundary: never fetch BiliMind's own hosts, the same rule the web host's egress guard enforces. */
+export function isBiliMindHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, '')
+  return host === 'bilimind.com' || host.endsWith('.bilimind.com')
+}
+
 type LookupCallback = (error: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void
 
 function guardedLookup(hostname: string, options: { all?: boolean } & Record<string, unknown>, callback: LookupCallback): void {
@@ -45,6 +51,7 @@ function guardedLookup(hostname: string, options: { all?: boolean } & Record<str
 function once(url: URL, init: RequestInit): Promise<Response> {
   const host = url.hostname.replace(/^\[|\]$/g, '')
   if (!/^https?:$/.test(url.protocol)) return Promise.reject(new Error('Only web links can be read.'))
+  if (isBiliMindHost(host)) return Promise.reject(new Error("This self-hosted instance does not call BiliMind's own services."))
   // A literal address is never looked up, so it's judged here.
   if (isIP(host) ? isPrivateAddress(host) : host === 'localhost' || host.endsWith('.localhost')) return Promise.reject(new Error(`${host} is on a private network`))
   return new Promise((resolve, reject) => {
@@ -69,14 +76,17 @@ function once(url: URL, init: RequestInit): Promise<Response> {
   })
 }
 
-/** A `fetch` for links: GET only, following redirects itself so each hop is checked. */
-export const publicFetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+/** A `fetch` for links: GET only, following redirects itself so each hop is checked. Returns the final URL too. */
+export async function publicFetchFollowing(input: RequestInfo | URL, init: RequestInit = {}): Promise<{ res: Response; url: string }> {
   let url = new URL(String(input))
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const res = await once(url, init)
     const to = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null
-    if (!to) return res
+    if (!to) return { res, url: url.toString() }
     url = new URL(to, url)
   }
   throw new Error('That link redirects too many times.')
-}) as typeof fetch
+}
+
+/** A `fetch` for links: GET only, following redirects itself so each hop is checked. */
+export const publicFetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => (await publicFetchFollowing(input, init)).res) as typeof fetch
