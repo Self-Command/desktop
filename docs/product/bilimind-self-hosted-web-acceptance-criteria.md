@@ -2,8 +2,8 @@
 
 - **Status:** Draft（与 PRD 同步评审）
 - **Owner:** @wire
-- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76；2026-12-25：M4-A D-6 HTML 上传口径，R5，DEV-96，见下）
-- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76 · M4-A D-6 口径裁定 DEV-96
+- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76；2026-12-25：M4-A D-6 HTML 上传口径，R5，DEV-96；M4-B 页面 PDF 与自托管头像口径，R6，DEV-107，见下）
+- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76 · M4-A D-6 口径裁定 DEV-96 · M4-B 口径裁定 DEV-107
 - **配套 PRD:** [`bilimind-self-hosted-web-prd.md`](./bilimind-self-hosted-web-prd.md)
 
 ## 使用方式
@@ -86,6 +86,85 @@ M4-A 首轮验收（DEV-86，PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-6�
 - **解析**：不要求上传响应返回解析结果；在材料消费点取证——文本类（txt/md/csv 与 R5 提取后的 HTML 正文）内容可被课程提案/对话读材料读取；PDF/Word/PowerPoint/Excel 经引擎 ingest / 读材料路径读取（`apps/web/test/m2a-acceptance.test.ts` 的 propose 读文本路径为证）；图片/音频/视频按官方能力仅作为媒体资料保存，由对应能力读取（纯文本模型须给出明确拒绝原因与替代建议，见 AC-CRT-03）。
 - **预览/下载**：图片/音频/视频/PDF 以原字节 inline 取回；文档与文本类以 `attachment` 下载且字节一致；HTML 提取件为 `text/plain` 下载且正文可读。
 - **往返**：刷新/重启后条目与文件仍在（DEV-33 §8）。
+
+## 验收口径裁定（M4-B · DEV-107 · R6 · 2026-12-25）
+
+M4-B 验收（PR #69 `docs/qa/m4b-acceptance-report.md` §5 O-4、§3 D-M4B-8）暴露两条 AC 口径未定：① 页面 PDF 导出（`AC-EXP-01`）在 Web 构建经 `window.print()` 打开浏览器打印对话框，不产出应用内 PDF 文件；② 自托管头像（`AC-SET-01` / DEV-33 §5.11）无上传端点，设计基线（DEV-88 §5.2）显示姓名首字母 + 诚实说明，且 `PATCH /api/auth/profile {avatar_url}` 当前 200 但被静默忽略。
+
+裁定 R6：**① 页面 PDF 以官方 Web 行为为准（浏览器打印对话框「另存为 PDF」），不要求 Web 端页面生成应用内 PDF 文件；② 自托管头像 = 姓名首字母 + 诚实说明（不传头像图片），`avatar_url` 非空值明确 422 拒绝。** 依据：DEV-33 §5.10 要求「导出…等官方已有格式」、§5.5 分列「打印和 PDF 输出」；官方导出实现 `exported/app/companion/platform/web.ts:145` 明示 Web 无 `printToPdf`（由浏览器打印对话框「Save as PDF」完成），`exported/app/components/page/Workspace.vue:411-413` 在 Web 显示「Print or save as PDF」；官方 `exported/` 的账户头像只渲染姓名首字母（`AccountMenu.vue:74-79,158-165`），`avatar_url` 在导出的 UI 中无任何读取或写入（仅 `useAuth.ts:38`、`types/api.ts:217` 类型定义）。裁定原则同 M3-A：① 以 `exported/` 官方 Web UI 的实际能力为判定基准（PRD §7）；② AC 措辞不得高于 DEV-33 原文；③ 不新增非官方 UI（DEV-33 §2）；收窄涉及 DEV-33 原文列项（§5.11「头像」）时单列 Operator 确认。
+
+| 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
+|---|---|---|---|---|---|
+| R6a | O-4 | AC-EXP-01 | **确认口径**（页面 PDF = 官方 Web 打印对话框；不要求应用内 PDF 文件） | 见 R6.1 | 现有证据满足：页面 PDF 面按 R6.1 判「通过」；AC-EXP-01 余项随 D-M4B-7（DEV-104/105/106）复验后收敛 |
+| R6b | D-M4B-8 头像 | AC-SET-01 | **收窄 AC 措辞**（头像 = 首字母 + 诚实说明；不上传头像图片；Operator 待确认） | 见 R6.2 | DEV-93 补齐显示名控件后按 R6.2 复验；备注「Operator 待确认」 |
+| R6c | D-M4B-8 `avatar_url` | AC-SET-01 / AC-DATA-08 | **明确拒绝**（非空 `avatar_url` → 422；`null` 无操作） | 见 R6.3 | 待 @valve 服务端实现（@trigger 路由）后复验 |
+
+### R6.1 页面 PDF 口径（AC-EXP-01，@filter 复核）
+
+**裁定：** Web 页面的「PDF」= 官方 Web 行为：页面菜单项 **`Print or save as PDF`** → 打开浏览器打印对话框（调用 `window.print()`），用户经「另存为 PDF / Print to PDF」得到 PDF 文件。**不要求** Web 端页面生成应用内 PDF 文件（不新增客户端 PDF 生成器、不改官方 `use-export.ts` / `Workspace.vue`）。白板的「Download as PDF」保持应用内真实 PDF 文件（`boardToPdf`，`%PDF-` 文件）；两者均为 AC-EXP-01「PDF」的合规形态。
+
+**依据（verified）：**
+- `exported/app/companion/platform/web.ts:145`：`// exports: no printToPdf here; the page opens the print dialog, whose "Save as PDF" does it`；`platform/types.ts:159-162`：`printToPdf?()` 仅桌面有，「Absent elsewhere, where the browser's own print dialog ("Save as PDF") does it」。
+- `exported/app/companion/export/use-export.ts:77-110`：`savesPdf = Boolean(platform.printToPdf)`；`pagePdf()` 无 `printToPdf` 时调用 `window.print()`。
+- `exported/app/components/page/Workspace.vue:411-413,438-463`（overlay 同名文件 `overlay/app/components/page/Workspace.vue:413-415,440-465` 一致）：Web 菜单文案为 `Print or save as PDF`；`beforeprint` 把当前页面克隆到 `.pg-printroot`，`page.css:2373-2404` 的 `@media print` 仅打印页面正文并隐藏应用外壳与代码运行、批注按钮等交互控件；textarea/input 的当前值一并带入，`afterprint` 移除克隆。桌面端 `Save as PDF`（Electron `printToPdf`）不变。
+- DEV-33 §5.10 原文列「导出 Word、PDF、Markdown、离线课程页面、闪卡文件和日历文件等**官方已有格式**」；§5.5 原文列「文档导入、导出、打印和 PDF 输出」。官方 Web UI 的页面 PDF 即浏览器打印对话框，故本裁定不低于原文、不新增官方不存在的交互。
+
+**@filter 通过条件（AC-EXP-01 的 PDF 面）：**
+1. 桌面 1440×900 / 平板 768×1024 / 手机 390×844 打开任一笔记页（及课程内页面 tab）→「…」菜单含 `Print or save as PDF`；点击后 `window.print()` 被调用、打开浏览器打印对话框；不触发应用内下载、不出现错误 toast。
+2. 浏览器打印预览（或「另存为 PDF」产出的 PDF）只含该页面正文（标题、段落、列表、代码等与页面一致；应用侧栏/顶栏/工具条不出现）；含 textarea 的页面打印时 textarea 当前文字保留；取消打印后页面回到原状态（无 `.pg-printroot` 残留）。
+3. 白板菜单 `Download as PDF` 下载的应用内 PDF 文件可打开、内容与画板一致（已有证据）。
+4. 桌面端 `Save as PDF`（应用内 PDF）不回归（桌面 e2e）。
+
+**不要求 / 不得记为缺陷：** Web 端页面不提供应用内 PDF 下载；不要求新增「页面打印为 PDF 文件」按钮或服务端 PDF 渲染端点。
+**非目标：** 不改页面打印排版，不新增导出格式；离线单文件课程页（AC-EXP-03）与 `.ics` 导出仍归 DEV-104 / DEV-105 / DEV-106，不属本裁定。
+
+### R6.2 自托管头像口径（AC-SET-01，Operator 待确认）
+
+**裁定：** 自托管单用户实例的「头像」= **姓名首字母 + 诚实说明**：账户菜单 / 页头 / Team 等头像位显示当前账户姓名的首字母（官方 `exported/app/components/shell/AccountMenu.vue:74-79,158-165` 的 `initials` 做法），Account → Profile 顶部显示首字母头像并给出 `selfhosted.m4.account.avatarNote` = "Avatar pictures aren't supported on this self-hosted instance; your initials are shown."（DEV-88 基线 §5.2 / §12.4）。**不上传、不渲染头像图片**，不新增非官方头像上传入口（DEV-33 §2）。显示名（姓名）控件由 DEV-93 Account Profile 按 DEV-88 §5.2 补齐，属 AC-SET-01 的「姓名」部分。
+
+**依据：**
+- DEV-33 §5.11 原文列「个人资料、头像、名称、语言、时区和偏好设置」；§2 要求「不能修改、删减、隐藏或替换官方 Web UI 的页面、入口、流程和交互」。
+- 官方 `exported/` 参考实现的头像只渲染姓名首字母：`AccountMenu.vue:74-79` 由 `name`/`email` 计算 `initials`，`:158-165` 的按钮只渲染 `{{ initials }}`；全 `exported/app` 对 `avatar_url` 无任何读取、渲染或写入（`ProfilePayload` 仅 `name`/`email`/`locale`/`preferences`，`useAuth.ts:134-141`）；`exported/` 无头像上传组件或路由。
+- 官方托管站点登录后是否有头像上传：**unknown**（无 Operator 官方账号，PRD §7；官方托管设置页组件不在 `exported/`，DEV-88 §1.4）。在无实站证据时以 `exported/` 可读实现为准（PRD §7 ②），不臆造官方上传交互。
+- 单用户实例中头像不承担身份区分，官方 UI 的头像位本身以首字母兜底；新增上传端点需图片校验、存储、鉴权、备份、删除全部数据、UI 与多语言，成本与单用户收益不成比例。
+- `avatar_url` 保留在 `GET /api/auth/me` 的响应形状中（值恒为 `null`），与 `AuthUser` 类型兼容。
+
+**@filter 通过条件（AC-SET-01 的头像与姓名面）：**
+- DEV-93 落地后：Account → Profile 显示首字母头像 + `avatarNote` 诚实说明；显示名输入可保存（`PATCH /api/auth/profile { name }`）、刷新/重登/重启后保留；不出现头像上传按钮、文件选择器或死按钮（AC-UI-07）。
+- 语言、时区、日期格式、偏好按现行证据保持通过。
+- 不要求头像图片上传、裁剪或渲染；不得把「无头像上传」记为缺陷。
+- **Operator 待确认期间**：DEV-93 落地后可按上述口径将 AC-SET-01 记为「通过」，备注「头像口径见 R6b，Operator 待确认」。
+
+**若 Operator 改判「头像要真实图片」（备选最小规格，另立实现项，不在本轮范围）：**
+- 形态：**本地上传的单张头像图片**（不采用外部 URL：会引入第三方出站请求并绕过自托管数据边界；也不采用「接受并存储 URL 但不显示」）。
+- 服务端（@valve）：上传端点（multipart 单图，复用上传安全 `sniff()` 仅收 PNG/JPEG/WebP、≤2 MB、服务端解码校验并缩放居中为方形小图）→ 落已有文件存储；删除恢复首字母；`user.avatar_url` 指向本实例需鉴权的文件路径（不返回外网 URL）；`PATCH /api/auth/profile { avatar_url }` 仅接受 `null`（清除）；纳入完整备份与删除全部数据（AC-EXP-05 / AC-DATA-10）；`/api/auth/me` 返回该值。
+- 客户端（@palette）：按 @doop 更新的 DEV-88 §5.2 设计，在 Account → Profile 增加「上传头像 / 移除」；`AccountMenu` / `Masthead` / Team 在 `avatar_url` 存在时渲染图片（加载失败回退首字母），无头像时保持首字母，`avatarNote` 改为「未设置头像时显示首字母」。
+- 守卫：图片类型/大小/畸形图片 422；头像文件经鉴权访问；删除全部数据后文件无残留；0 外网请求。
+
+### R6.3 `avatar_url` 静默忽略的改正（AC-SET-01 / AC-DATA-08，无待确认）
+
+**裁定：明确拒绝**（不采用「接受并存储」）。`PATCH /api/auth/profile` 收到**非空 `avatar_url`** 时返回 **422**，不改变任何已保存字段（整请求原子拒绝），响应沿用现有错误形状（`handler.ts:633` 的 `{ message, errors }`），例如：
+
+```json
+{
+  "message": "Avatar pictures aren't supported on this self-hosted instance; your initials are shown.",
+  "errors": { "avatar_url": ["Avatar pictures aren't supported on this self-hosted instance."] }
+}
+```
+
+- `avatar_url: null`（或未携带该键）：视为无操作，按现行逻辑处理同请求的 `name` / `locale` / `preferences` 并返回 200（不报错）。
+- `GET /api/auth/me` 的 `user.avatar_url` 保持 `null`；不得写入、不得回显所提交的 URL。
+- 理由：当前 200 + 静默忽略是「虚假成功」（违反 AC-DATA-08「不返回虚假成功」与 AC-UI-07 无假控件的精神），调用方无法知道头像没有保存；「接受并存储 URL」既不渲染（无效果）又会引入外部图片出站与存储型输入风险，不采用。
+- **实现归属**：服务端单点改动，`overlay/shell/src/api/handler.ts` 的 `updateProfile`（`:93-121`）与 `PATCH /auth/profile` 分发（`:423`）；由 @trigger 路由 @valve。仅 `avatar_url` 的显式拒绝在本裁定范围；该端点对其它未支持字段的现状不在本单变更面。
+- **@filter 复验**：`PATCH /api/auth/profile { avatar_url: 'https://example.invalid/ada.png' }` → 422，`user.avatar_url` 仍为 `null`，同请求内的 `name` 变更不生效；`{ avatar_url: null, name: 'Ada Lovelace' }` → 200 且 `name` 生效；`GET /api/auth/me` 不含该 URL。PR #69 `m4b-acceptance.test.ts:513-518` 的 `it.fails`「accepts an avatar URL on the profile」按 R6.3 改写为断言 422 + 明确 message（守卫转正）；`e2e-m4b.mjs:597-601` 的 AC-SET-01 XFAIL 改为断言显示名控件 + 首字母头像 + `avatarNote`（不再要求头像上传控件）。
+
+### R6.4 影响、非目标与留档
+
+- **需改动代码**：仅 `avatar_url` 422 拒绝（@valve 小改动）；页面 PDF 无代码改动；头像 UI 由 DEV-93 按 DEV-88 §5.2 实现；AC-EXP-01 / AC-SET-01 判定与 PR #69 守卫更新由 @filter 复验时完成。不涉及 `exported/` 改动。
+- **Operator 待确认**：R6b（将 DEV-33 §5.11「头像」收窄为「首字母 + 诚实说明」）。确认则收口；改判则按 R6.2 备选规格另立实现项（@valve + @palette，@doop 更新基线）。R6a、R6c 无需 Operator 确认。
+- **非目标**：Web 端应用内页面 PDF 生成；外部头像 URL 存储；头像裁剪/多图/账号头像同步；其它 profile 字段校验；离线课程页与 `.ics`（DEV-104/105/106）。
+- **可逆性**：两向门。页面 PDF 若后续要应用内文件，改动面在 `overlay` 导出路径（不触碰官方）；头像若改判，按 R6.2 备选规格增量落地，首字母与 `avatarNote` 作为无头像回退保留。
+- **编号说明**：主分支已合入 R1–R5（DEV-96）与 R7（DEV-97）；本裁定取 R6，编号唯一。
 
 ## M4-A O-1 搜索入口口径裁定（DEV-97 · R7 · 2026-12-25）
 
@@ -389,7 +468,7 @@ M4-A 首轮验收（PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-1、§4 O-1�
 
 | 切片 | 编号 | 优先级 | 验收标准（操作/输入 → 预期结果） | 验证方式 | 基准/来源 |
 |---|---|---|---|---|---|
-| M4 | AC-EXP-01 | P0 | 逐一执行官方支持的导出格式：Word（.docx）、PDF、Markdown、离线课程页面（单文件可离线打开）、闪卡文件（CSV/Anki 文本）、日历文件（.ics）、表格（xlsx 等）；每种导出成功并可打开 | E2E + 走查 | `companion/export/{docx,formats,sheets,text,board,use-export}.ts`、`packages/player/`；`/features` |
+| M4 | AC-EXP-01 | P0 | 逐一执行官方支持的导出格式：Word（.docx）、PDF（口径见 R6a：白板「Download as PDF」产出应用内 PDF 文件；页面经官方「Print or save as PDF」打开浏览器打印对话框，由「另存为 PDF」产出 PDF 文件，不要求 Web 端页面生成应用内 PDF 文件）、Markdown、离线课程页面（单文件可离线打开）、闪卡文件（CSV/Anki 文本）、日历文件（.ics）、表格（xlsx 等）；每种导出成功并可打开 | E2E + 走查 | `companion/export/{docx,formats,sheets,text,board,use-export}.ts`、`packages/player/`；`/features` |
 | M4 | AC-EXP-02 | P0 | 分别导出课程、课时、笔记、闪卡、学习计划、日历、任务/成绩等：导出内容与页面当前数据一致，无截断或字段丢失 | E2E | 同上；DEV-33 §5.10 |
 | M4 | AC-EXP-03 | P0 | 导出离线课程页面后断开自托管服务：在浏览器直接打开该文件仍可阅读课程内容、导航与交互（按官方 player 能力） | 走查 | `packages/player/`；DEV-33 §5.10 |
 | M4 | AC-EXP-04 | P0 | 在设置中执行"Back up everything/Download everything"：生成并下载一个 zip，包含所有课程与 My notes（页面 Word+Markdown、白板图片、截止/任务/成绩表格、闪卡 CSV+文本）及软件设置 | E2E | `components/companion/settings/Backup.vue`、`companion/export/bundle.ts`、`settings.json` backup |
@@ -405,7 +484,7 @@ M4-A 首轮验收（PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-1、§4 O-1�
 
 | 切片 | 编号 | 优先级 | 验收标准（操作/输入 → 预期结果） | 验证方式 | 基准/来源 |
 |---|---|---|---|---|---|
-| M4 | AC-SET-01 | P0 | 设置个人资料（头像、姓名、语言、时区、偏好）：保存后立即生效，刷新与换设备一致 | E2E | `components/companion/settings/Preferences.vue`；`/app/settings`（官方标签） |
+| M4 | AC-SET-01 | P0 | 设置个人资料（头像、姓名、语言、时区、偏好）：保存后立即生效，刷新与换设备一致。头像口径见 R6b（Operator 待确认）：以姓名首字母头像 + 诚实说明为准，不要求上传头像图片；显示名由 Account → Profile 设置；`avatar_url` 非空提交按 R6c 以 422 明确拒绝 | E2E | `components/companion/settings/Preferences.vue`；`/app/settings`（官方标签） |
 | M4 | AC-SET-02 | P0 | 外观、主题、显示与界面设置（亮/暗/系统、阅读设置、侧栏宽度/折叠等官方项）：修改生效并持久化 | E2E | `ThemeSwitch.vue`、`components/reading/ReadingSettings.vue`、`companion/sidebar.ts`、`panel-width.ts` |
 | M1 | AC-SET-03 | P0 | 在设置 → AI key 配置自配 AI provider 凭据：选择 provider（OpenRouter / DeepSeek，现有 preset）、录入并更新 key、查看当前生效 provider 与末四位；凭据保存后不回显完整明文、不写入日志；切换到另一已配置 provider 后后续请求使用新 provider；无效凭据报错明确。自定义 OpenAI 兼容端点/模型选择见 AC-SET-11（M4） | E2E + 抓包 + 日志检查 | `overlay/app/pages/app/settings.vue`（keys 节）、`components/account/ApiKeys.vue`、`overlay/shell/src/api/credentials.ts:15`、`:150-170`、`KeyStorage.vue` |
 | M1 | AC-SET-04 | P0 | 在设置 → Spending 查看 AI 真实费用：显示来自自配 provider 账本的真实今日费用、按课程费用、最近调用记录；修改单课程与单日消费上限并生效；达到上限阻止后续付费调用并给出明确提示，不静默超支；与 AC-AI-17 一致。托管式 Usage 页见 AC-SET-12（M4） | E2E | `overlay/app/components/companion/settings/Spending.vue`、`overlay/shell/src/api/spend.ts`、`handler.ts:364-366`、`packages/engine/src/llm.ts` `checkBudget` |
