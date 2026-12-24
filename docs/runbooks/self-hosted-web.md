@@ -72,8 +72,9 @@ MINGW/MSYS/CYGWIN 下自动加 `--ssl-no-revoke`（仍校验证书链与主机�
 - 验收与用量：登录后 `GET /api/logs`（或设置页，DEV-41 提供 UI）；导出 `GET /api/logs/export`。
 - 数据与备份状态：设置页数据管理区，或 `GET /api/data/status`（`version`、`schema_version`、`storage` 的
   `free_bytes` / `total_bytes` / `writable`、`backups`、`database`、`active_job`）。
-- 验收事件（`logs/acceptance.jsonl`）：`backup full ok|error`、`restore full ok|error` 格式不变；M4 新增
-  `backup pre-migration ok`、`data delete-all ok|error` 与 `storage error`（kind `storage`）。
+- 验收事件（`logs/acceptance.jsonl`）：`backup full ok|error`（含 CLI `--backup`）、`restore full ok|error`（含 CLI `--restore`）
+  格式不变；M4 新增 `backup pre-migration ok|error`、`migration schema ok|error`、`data delete-all ok|error`，以及存储故障的
+  `storage request error`（宿主路由）/ `storage api error`（companion API），kind 为 `storage`。
 
 ## 3. 备份
 
@@ -122,7 +123,8 @@ docker compose exec -T bilimind /app/ops/backup.sh
 - **设置页**：数据管理区触发 `POST /api/data/backup`（可选体 `{ "include_secrets": false }`；默认不含密钥）。
   任务 `ready` 后从 `GET /api/data/backups/:backup_id/download` 下载；响应带 `Content-Disposition: attachment`、
   `Content-Length`、`Cache-Control: no-store`。
-- **服务端存放**：`<数据根>/backups/bilimind-backup-<UTC>.zip` + `.sha256`，先写 `.partial` 再原子改名；成功后只保留最近
+- **服务端存放**：`<数据根>/backups/bilimind-backup-<UTC>.zip` + `.sha256`，先写 `.partial` 再原子改名；同一 UTC 秒内多份备份
+  自动追加序号（`-2`、`-3`…，如 `bilimind-backup-<UTC>-2.zip`），列表与裁剪按时间 + 数值序号排序（`-10` 比 `-2` 新）；成功后只保留最近
   `BILIMIND_BACKUP_KEEP`（默认 7）份 `bilimind-backup-*.zip`。失败时 `.partial` 被清理、Job 为 `failed`、不产生备份条目
   （不把半截文件当成功）。
 - **包内容**：`manifest.json`（`format: "bilimind-backup/1"`、`sqlite_user_version`、`secrets_included`、`stats`）、
@@ -137,16 +139,18 @@ docker compose exec -T bilimind /app/ops/backup.sh
   docker compose exec -T bilimind node /app/main.cjs --backup [--include-secrets] [--out /data/backups/<name>.zip]
   ```
 
-  成功 stdout JSON `{ ok: true, path, backup_id, filename, size_bytes, sha256, manifest }`；失败 stderr JSON
+  成功 stdout JSON `{ ok: true, path, backup_id, filename, size_bytes, sha256, created_at, manifest }`；失败 stderr JSON
   `{ ok: false, error: { code, message, hint, retryable } }`、退出码 1。源码运行用
-  `node apps/web/dist/main.cjs --backup --data-dir <dir>`（同样支持 `--out FILE`）。
+  `node apps/web/dist/main.cjs --backup --data-dir <dir>`（同样支持 `--out FILE`）。`--out FILE` 写到指定路径时
+  不写 `.sha256` 旁文件、不裁剪 `backups/` 里的旧包。
 - **离机副本**：`docker compose cp bilimind:/data/backups/<file>.zip .`；下载到本机的备份文件由用户自行保管
   （§7 删除全部数据会清空服务器端 `backups/`）。
 
 ## 4. 恢复
 
-**回滚路径（先读）**：两条恢复路径都会先把现存业务数据快照到 `/data/backups/pre-restore-<UTC>/`（`logs/` 保留原位并复制一份进快照）。
-若恢复结果不对，停服后把该目录的 `companion.db`、`files/`、`config/` 移回 `/data` 再启动即可回到恢复前状态；`logs/` 在恢复时未被回滚（见下文）。
+**回滚路径（先读）**：两条恢复路径都会先把现存业务数据快照到 `/data/backups/pre-restore-<UTC>/`（`logs/` 保留原位并复制一份进快照；
+应用内恢复还会保留原 `auth.json`、`keys.json` 的副本）。若恢复结果不对，停服后把该目录的 `companion.db`、`files/`、`config/`
+（如快照中有 `auth.json`、`keys.json` 也一并）移回 `/data` 再启动即可回到恢复前状态；`logs/` 在恢复时未被回滚（见下文）。
 注意 `backups/` 会被「删除全部数据」一并清空（§7）。
 
 两条路径按容器区分：**应用内恢复只接受 `.zip`**（§4.1，走运行中的宿主，不停服，进程内短暂切换）；**`restore.sh` 只解 `.tar.gz`**（§4.2，停服）。
@@ -155,18 +159,21 @@ docker compose exec -T bilimind /app/ops/backup.sh
 ### 4.1 应用内恢复（`.zip`，不停服）
 
 - **入口**：设置页数据管理区——选择服务器上的备份，或上传 `.zip`；都走 `POST /api/data/restore`（`202 { data: Job }`）。
-  - 选择服务器备份：JSON `{ "backup_id": "bilimind-backup-<UTC>.zip" }`（来自 `GET /api/data/backups`）。
-  - 上传 zip：原始 body（`Content-Type: application/zip` 或 `application/octet-stream`，可带 `?filename=`）；先流式落盘并限额，
-    成功后才创建 Job。不支持 multipart（`415 unsupported_media_type`）。上限 `BILIMIND_RESTORE_MAX_BYTES`（默认 2 GiB，
-    超出 `413 archive_too_large`）。
+  - 选择服务器备份：JSON `{ "backup_id": "bilimind-backup-<UTC>.zip" }`（来自 `GET /api/data/backups`）；`backup_id` 格式不对
+    `422 invalid_request`，服务器上没有该文件 `404 backup_not_found`。
+  - 上传 zip：原始 body（`Content-Type` 为 `application/zip`、`application/x-zip-compressed`、`application/octet-stream` 或省略）；
+    先流式落盘并限额，成功后才创建 Job。不支持 multipart（`415 unsupported_media_type`）。上限 `BILIMIND_RESTORE_MAX_BYTES`
+    （默认 2 GiB，超出 `413 archive_too_large`）；空上传 `422 invalid_request`。
 - **只接受**应用内 / CLI `--backup` 产出的 `.zip`（`bilimind-backup/1`），不接受 `.tar.gz`。
 - **流程**：解包到暂存目录（路径穿越 / 条目数 / 解压总量限制）→ 校验 `manifest.json`（格式、sha256、db 字节数）→
-  对解出的 `companion.db` 做 `PRAGMA integrity_check` → 按 `user_version` 迁移到当前 schema（旧版备份可用）→
-  现有业务数据移入 `backups/pre-restore-<UTC>/` 快照（`logs/` 复制一份进快照）→ 安装 → 重开。
-- **同环境**：活日志 `logs/acceptance.jsonl` 不回滚；未在包内的 `auth.json` / `keys.json` / `master.key` 保持不动；
-  发起恢复的会话保持有效。**全新环境（空数据根）**：采用包内 `logs/`（若有），其余同上。
-- **失败**：安装前任何失败都不动现有数据；安装/重开失败会从 `pre-restore` 快照自动回滚，Job 为 `failed`（`restore_failed`）。
-- **结果**（`done` 后）：`{ source, backup_id, restored_at, files_restored, bytes_restored, schema_version, migrated_from, pre_restore_snapshot }`。
+  对解出的 `companion.db` 做 `PRAGMA integrity_check` → 按 `user_version` 迁移到当前 schema（旧版备份可用；备份 schema
+  高于本版则 `422 schema_newer`、不动现有数据）→ 现有业务数据移入 `backups/pre-restore-<UTC>/` 快照（`logs/` 复制一份进快照）→ 安装 → 重开。
+- **同环境**：活日志 `logs/acceptance.jsonl` 不回滚；未在包内的 `auth.json` / `keys.json` / `master.key` 保持不动（包内带
+  `auth.json` / `keys.json` 时覆盖当前文件）；发起恢复的会话保持有效。**全新环境（空数据根）**：采用包内 `logs/`（若有），其余同上。
+- **失败**：安装前任何失败都不动现有数据；安装/重开失败会从 `pre-restore` 快照自动回滚，Job 为 `failed`（`restore_failed`）；
+  连原库也重开不了时 `restore_failed` 为不可重试，需重启宿主。
+- **结果**（`done` 后）：`{ source, backup_id, restored_at, files_restored, bytes_restored, schema_version, migrated_from, pre_restore_snapshot }`
+  （`source` 为 `backup_id` 或 `upload`；`pre_restore_snapshot` 为快照目录名 `pre-restore-<UTC>`）。
 - **验收日志**：`restore full ok|error`。
 
 ### 4.2 运维脚本恢复（`.tar.gz`，停服）
@@ -215,9 +222,11 @@ deploy/scripts/verify.sh https://<domain>
 ```
 
 - 需先停服；检测到运行中的宿主即报 `db_in_use`（`retryable: true`）、退出码 1。
-- 流程：校验 → 在暂存区把库迁移到当前 schema → 快照现有数据 → 安装；失败不改现有数据；成功 stdout
-  `{ "ok": true, ...restore result }`（字段同 §4.1）。
+- 流程：校验 → 在暂存区把库迁移到当前 schema → 快照现有数据 → 安装；校验/迁移阶段失败不改现有数据，安装失败自动回滚
+  `pre-restore-<UTC>` 快照。成功 stdout `{ "ok": true, ...restore result }`（字段同 §4.1，`source: "cli"`、`backup_id: null`）；
+  失败 stderr `{ "ok": false, "error": ... }`、退出码 1。
 - 会话同 `restore.sh` 回滚到备份点（不保留当前会话）：恢复后原浏览器会话失效，需重新登录（§4.2）。
+- 验收日志：`restore full ok|error`（`source: "cli"`）。
 - 源码运行：`node apps/web/dist/main.cjs --restore <archive.zip> --data-dir <dir>`。
 
 ## 5. 升级
@@ -241,10 +250,12 @@ docker compose logs --tail 100 bilimind
 
 **启动迁移与自动快照**（M4 起）：
 
-- 宿主启动读取 `PRAGMA user_version`；本版 `schema_version = 1`（基线：现有 schema + 历史 `finish_kind` 归一化）。
+- 宿主启动读取 `PRAGMA user_version`；本版 `schema_version = 1`（基线：现有 schema + 历史 `finish_kind` 归一化）。旧数据根
+  `user_version = 0` 也走同一路径迁移到 1。
 - `user_version < 当前`：先 `VACUUM INTO` 写 `backups/pre-migration-v<from>-<UTC>.db`（**仅数据库**，验收事件
-  `backup pre-migration ok`），再按顺序迁移；每个迁移单独事务。自动快照写不出则拒绝迁移、启动失败（`storage_*`），数据不动。
-- 迁移失败：事务回滚，DB 保持上一版本且数据完好；启动失败并给出 `migration_failed`（含快照路径）。
+  `backup pre-migration ok`；同秒重名追加 `-2`…），再按顺序迁移；每个迁移单独事务，成功后记 `migration schema ok`。
+  自动快照写不出则记 `backup pre-migration error`、拒绝迁移、启动失败（`storage_*`），数据不动。
+- 迁移失败：事务回滚，DB 保持上一版本且数据完好；启动失败并给出 `migration_failed`（含快照路径），记 `migration schema error`。
   回滚 = 用上一版镜像启动，或恢复该快照 / 升级前备份（§6）。
 - `user_version > 当前`（数据由更新版本创建）：拒绝启动（`schema_newer`），不碰数据。
 - 与本节「升级前必须备份」的关系：自动快照只包含 `companion.db`，不含 `files/`、`config/`；
@@ -271,17 +282,20 @@ deploy/scripts/rollback.sh --to-image <old-tag> --restore /data/backups/<pre-upg
 ## 7. 删除全部数据（不可恢复）
 
 设置页数据管理区的删除入口走运行中的宿主：`POST /api/data/delete`，请求体必须为 `{ "confirm": "delete-all" }`
-（缺失或值不对返回 `422 confirm_required`）。后果说明、二次确认与「先备份」由设置页呈现（界面需提示：下载到本机的
-备份文件由用户自行保管）。无需停服；同一时刻只允许一个数据操作。
+（也接受 `"DELETE"`；缺失或值不对返回 `422 confirm_required`）。后果说明、二次确认与「先备份」由设置页呈现
+（界面需提示：下载到本机的备份文件由用户自行保管）。无需停服；同一时刻只允许一个数据操作。
 
-- **清除**：`companion.db` 全部业务表（含 Yjs 文档、聊天、记录、通知、会话；`VACUUM` + 截断 WAL；保留发起删除的当前会话；
-  `meta.starter_seeded=true` 防止示例数据回种）、`files/`、`config/`、`drafts/`、`keys.json`、
-  `backups/`（含服务器端 `.tar.gz` / `.zip` 备份与 `pre-restore-*` 快照）。
-- **保留**：`auth.json`（登录不被锁死）、`master.key`（保险库密钥）、`logs/acceptance.jsonl`（审计，追加 `data delete-all ok`）。
-- **结果**：`{ deleted_at, deleted: { files, bytes, backups }, kept: ["auth.json", "master.key", "logs/acceptance.jsonl"], irreversible: true }`；
-  完成后各集合为空（`GET /api/companion/bootstrap` 返回空数组）。
-- **失败**：Job 终态 `failed`（`delete_failed`，信息含已完成/未完成项）；验收日志 `data delete-all error`。
-- **不可回滚**：删除前先按 §3 备份并把文件下载到本机（删除会清空服务器上的 `backups/`）。
+- **清除**：`companion.db` 全部业务表行（含 Yjs 文档、聊天、记录、通知、会话；`secure_delete` + `VACUUM` + 截断 WAL；
+  保留发起删除的当前会话；`meta.starter_seeded=true` 防止示例数据回种，并写 `meta.data_deleted_at`）、`files/`、`config/`、
+  `drafts/`、`keys.json`、`backups/`（整个目录内容：服务器端 `.tar.gz` / `.zip` 备份、`pre-restore-*` 与 `pre-migration-*` 快照）、
+  `logs/acceptance.jsonl`（重置为空）。
+- **保留**：`auth.json`（登录不被锁死）、`master.key`（保险库密钥）。
+- **验收日志**：`logs/acceptance.jsonl` 重置为空后，删除 Job 只追加一条 `data delete-all ok`（kind `data`、action `delete-all`、
+  outcome `ok`，即 `data:delete-all:ok`）。
+- **结果**：`{ deleted_at, deleted: { files, bytes, backups }, kept: ["auth.json", "master.key"], irreversible: true }`
+  （`kept` 不含日志）；完成后各集合为空（`GET /api/companion/bootstrap` 返回空数组）。
+- **失败**：Job 终态 `failed`（`delete_failed`，可重试，安全重复执行以清除剩余项）；验收日志 `data delete-all error`。
+- **不可回滚**：删除前先按 §3 备份并把文件下载到本机（删除会清空服务器上的 `backups/` 与历史验收日志）。
   需要恢复时按 §4（同环境用应用内恢复 / `restore.sh`；新环境按 §4.2 示例）。
 
 ## 8. 账号与密钥
@@ -306,21 +320,22 @@ deploy/scripts/rollback.sh --to-image <old-tag> --restore /data/backups/<pre-upg
 | 恢复后 401/无法登录 | `auth.json`、`BILIMIND_PASSWORD_HASH`、`sessions` 表 | 默认归档不动 auth.json（env hash 优先于文件）；`--include-secrets` 归档会替换 auth.json。`restore.sh` / CLI `--restore` 会回滚 sessions：备份后签发的会话重新登录即可（§4.2） |
 | 回滚脚本报镜像不存在 | `docker image ls bilimind-web` | 升级前先 `docker image tag` 保留旧版本 tag |
 | 备份/恢复/删除任务失败或冲突 | `GET /api/data/jobs/:id` 的 `error.code`；`GET /api/data/status` 的 `active_job` | 按 §9.1 处理；`data_op_in_progress`（409）等当前任务结束后重试 |
-| 存储失败（磁盘满 / 写入失败 / 损坏） | `GET /api/data/status` 的 `storage.free_bytes` / `writable`；`df -h`；数据卷权限（uid 10001）；`storage error` 验收事件 | 按 §9.1：`storage_full` 清出空间后重试；`storage_denied` 修正数据目录权限；`storage_io` 检查磁盘后重试；`storage_corrupt` 从备份恢复 |
-| 应用内恢复拒绝上传 | 归档格式、大小、`Content-Type` | `.tar.gz` 改用 §4.2；超过 `BILIMIND_RESTORE_MAX_BYTES` 时调大上限或改选服务器端备份（`archive_too_large`）；multipart 改用 JSON `backup_id` 或原始 zip body（`unsupported_media_type`） |
+| 存储失败（磁盘满 / 写入失败 / 损坏） | `GET /api/data/status` 的 `storage.free_bytes` / `writable`；`df -h`；数据卷权限（uid 10001）；`storage request error` / `storage api error` 验收事件 | 按 §9.1：`storage_full` 清出空间后重试；`storage_denied` 修正数据目录权限；`storage_io` 检查磁盘后重试；`storage_corrupt` 从备份恢复 |
+| 应用内恢复拒绝上传或不接受归档 | 归档格式、大小、`Content-Type`；`GET /api/data/jobs/:id` 的 `error.code` | `.tar.gz` 改用 §4.2；超过 `BILIMIND_RESTORE_MAX_BYTES` 时调大上限或改选服务器端备份（`archive_too_large`）；multipart 改用 JSON `backup_id` 或原始 zip body（`unsupported_media_type`）；条目/校验失败见 §9.1 的 `invalid_archive` / `integrity_failed` |
 | 升级后启动失败 | `docker compose logs bilimind` 中的 `migration_failed` / `schema_newer` / `storage_*` | 迁移失败：用上一版镜像启动或恢复升级前备份（§5、§6）；`schema_newer` 换回对应版本镜像；`storage_full` 清空间后重试 |
 | CLI `--restore` 报 `db_in_use` | 宿主是否仍在运行 | 先 `docker compose stop bilimind` 再执行（§4.3） |
 
 ### 9.1 错误码
 
 应用内 `/api/data/*` 的统一错误形状为 `{ "code", "message", "hint"?, "retryable", "errors"? }`；`retryable: true` 表示稍后原样重试可能成功。
-现有 `/api/*` 路由的 SQLite / 文件系统存储错误不再回落通用 500，而是按此形状返回并记 `storage` 验收事件；上传改为临时文件 +
-`fsync` + 原子改名，写失败不留半截文件、不建行，`keys.json`、`config.json` 写入同样原子化。
+现有 `/api/*` 路由的 SQLite / 文件系统存储错误不再回落通用 500，而是按此形状返回；宿主路由记 `storage request error`，
+companion API 记 `storage api error`（kind `storage`，带 `code`、`path`）。上传改为临时文件 + `fsync` + 原子改名，
+写失败不留半截文件、不建行，`keys.json`、`config.json` 写入同样原子化。
 
 | code | HTTP | retryable | 含义 / 处理 |
 |---|---|---|---|
-| `confirm_required` | 422 | 否 | 删除缺少 `{"confirm":"delete-all"}` |
-| `invalid_request` | 422 | 否 | 请求体 / 参数无效（如 `backup_id` 格式错） |
+| `confirm_required` | 422 | 否 | 删除确认不是 `{"confirm":"delete-all"}` 或 `"DELETE"` |
+| `invalid_request` | 422 | 否 | 请求体 / 参数无效（如 `backup_id` 格式错、空上传） |
 | `unsupported_media_type` | 415 | 否 | restore 用了 multipart；改用 JSON `backup_id` 或原始 zip body |
 | `data_op_in_progress` | 409 | 是 | 有 backup / restore / delete 正在运行；等待结束后重试 |
 | `job_not_found` | 404 | 否 | 未知或已过期（宿主重启后）的 job id |
@@ -328,14 +343,14 @@ deploy/scripts/rollback.sh --to-image <old-tag> --restore /data/backups/<pre-upg
 | `archive_too_large` | 413 | 否 | 上传归档超过 `BILIMIND_RESTORE_MAX_BYTES`（默认 2 GiB） |
 | `invalid_archive` | 422 | 否 | 不是 zip / 条目名不安全 / 未知条目 / manifest 无效（Job 失败） |
 | `integrity_failed` | 422 | 否 | `PRAGMA integrity_check` 失败或 manifest 哈希不符（Job 失败） |
-| `schema_newer` | 422 / 启动失败 | 否 | 数据由更新版本创建；回滚到对应镜像或换用匹配版本 |
+| `schema_newer` | 422 / 启动失败 | 否 | 数据或备份由更新版本创建；回滚到对应镜像或换用匹配版本 |
 | `migration_failed` | 500 / 启动失败 | 否 | 迁移事务已回滚，数据保持旧版本完好；用上一版镜像启动或恢复升级前备份 |
 | `storage_full` | 507 | 是 | 磁盘满 / 配额（ENOSPC、EDQUOT、SQLITE_FULL、空间预检不足）；清出空间后重试 |
 | `storage_denied` | 500 | 否 | 权限 / 只读（EACCES、EPERM、EROFS、SQLITE_READONLY）；修正数据目录权限 |
 | `storage_io` | 500 | 是 | I/O 错误（EIO、ENOTDIR、SQLITE_IOERR）；检查磁盘与数据目录后重试 |
 | `storage_corrupt` | 500 | 否 | 数据库损坏（SQLITE_CORRUPT / NOTADB、完整性失败）；从备份恢复 |
-| `restore_failed` | 500 | 是 | 安装 / 重开失败，已回滚到 `pre-restore` 快照（Job 失败） |
-| `delete_failed` | 500 | 是 | 清空过程失败（Job 失败），信息含已完成 / 未完成项 |
+| `restore_failed` | 500 | 是 | 安装 / 重开失败，已回滚到 `pre-restore` 快照（Job 失败；连原库也重开失败时为否，需重启） |
+| `delete_failed` | 500 | 是 | 清空过程失败（Job 失败）；可重试（安全重复执行以清除剩余项） |
 | `db_in_use` | 409（CLI） | 是 | 服务运行时执行 CLI `--restore`；先停服 |
 | `internal` | 500 | 是 | 未预期错误（日志有 request id） |
 
