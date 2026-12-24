@@ -1,10 +1,10 @@
-# M3-A 验收口径裁定与白板增量工具最小规格（DEV-68）
+# M3-A 验收口径裁定与白板增量工具最小规格（DEV-68 · DEV-76）
 
-**Status:** Draft（R1 待 @palette 实现；R3a / R3b 待 Operator 确认，见 §6）
-**Owner:** @wire · **Date:** 2026-12-24
-**Issue:** DEV-68 · **Parent:** DEV-53（M3 验收 A）· **需求来源:** DEV-33 §2、§5.2、§5.5、§5.6、§6、§9
-**依据:** PR #30（draft，分支 `agent/filter/dev-53-m3a-acceptance`，`36d8b42`）`docs/qa/m3a-acceptance-report.md` §2、§3 D-3、§4 O-1 / O-3；截图 `docs/qa/m3a-evidence/defects/D-3-board-tools.png`
-**关联 AC:** [`bilimind-self-hosted-web-acceptance-criteria.md`](./bilimind-self-hosted-web-acceptance-criteria.md) AC-BRD-01、AC-NOTE-01 / 06 / 09 / 11、AC-CRS-03
+**Status:** Draft（R1 已由 PR #44 实现并合入；R3a / R3b 待 Operator 确认，见 §6；R4 待 Operator 确认，见 §9）
+**Owner:** @wire · **Date:** 2026-12-24（DEV-68；DEV-76 追加 2026-12-24）
+**Issue:** DEV-68 · DEV-76（R4 / AC-DATA-03 口径） · **Parent:** DEV-53（M3 验收 A）· **需求来源:** DEV-33 §2、§5.2、§5.5、§5.6、§6、§8、§9
+**依据:** PR #30（draft，分支 `agent/filter/dev-53-m3a-acceptance`，`36d8b42`；DEV-76 追加 §3 D-5、§8）`docs/qa/m3a-acceptance-report.md` §2、§3 D-3 / D-5、§4 O-1 / O-3、§8；截图 `docs/qa/m3a-evidence/defects/D-3-board-tools.png`；PR #38（`agent/palette/dev-67-stale-row-clobber`，`6dd30cc`，D-5 修复）
+**关联 AC:** [`bilimind-self-hosted-web-acceptance-criteria.md`](./bilimind-self-hosted-web-acceptance-criteria.md) AC-BRD-01、AC-NOTE-01 / 06 / 09 / 11、AC-CRS-03、AC-DATA-03
 
 ---
 
@@ -17,6 +17,7 @@
 | **R3a** | O-3 归档 | AC-NOTE-01 | **收窄 AC 措辞** | 官方笔记无独立归档态；归档语义由移动/归组/置顶/嵌套/删除+Undo 承接 | 现有证据已满足 → 可即时转「通过」（备注待 Operator 确认） | @filter | **是**（涉及 DEV-33 §5.5「归档」） |
 | **R3b** | O-3 导入 | AC-NOTE-09 / AC-NOTE-11 | **收窄 AC 措辞** | 导入 = 附件项上传 + 「From Notion」入口；无文档→可编辑页面转换；HTML/SVG 422 拒绝属合规 | D-1（DEV-66）、D-2（DEV-70）修复后复验 → 转「通过」（备注待 Operator 确认） | @filter | **是**（涉及 DEV-33 §5.5「文档导入」、§5.9 HTML 列项） |
 | **R3c** | O-3 课程页 | AC-CRS-03 | **确认口径**（AC 原文已写「以官方课程页实际标签为准」） | 课程页 = 固定 home tab + 文档 tab；home 内视图 Path / Grades / Notes / Materials / Practice | 现有证据已满足 → 可即时转「通过」 | @filter | 否 |
+| **R4** | D-5 残余 / §8.4 | AC-DATA-03 | **确认口径**（定义策略；Operator 待确认） | 文档 Yjs CRDT 合并 + 行字段字段级合并 + 同字段并发到达序后写胜（重新操作恢复）；不新增版本校验/409/冲突提示 UI；同步更新架构文档「行级后写胜」表述 | PR #38 修复并复验；按 §9.7 可转「通过」（备注待 Operator 确认） | @filter（更新 PR #30 矩阵） | **是**（收窄 AC 措辞「不静默覆盖」） |
 
 **裁定原则：**
 
@@ -182,6 +183,7 @@
 | 2 | **AC-NOTE-09 / AC-NOTE-11 导入** — DEV-33 §5.5「文档导入」、§5.9 上传清单含 HTML | 接受收窄（R3b）：导入 = 附件项上传 + From Notion；无文档→页面转换；HTML/SVG 422 拒绝合规 | 若不接受，文档转换需另立规格并过 @void；HTML 上传放开需安全评估另立 RFC | D-1 / D-2 修复后 @filter 按 R3b 复验并判「通过」，备注「Operator 待确认」 |
 | 3 | **DEV-33 §5.6 白板** | **无需改动原文**：R1 按原文补齐荧光笔、直线为增量工具，官方既有工具与交互不变 | 无 | @trigger 路由 @palette 实现，@filter 复验 |
 | 4 | **DEV-33 §5.5 AI 笔记** | **无需改动原文**：R2 只收窄 AC 措辞到官方能力与 DEV-33 §5.5 / §6 的原文要求 | 无 | @filter 即时更新矩阵 |
+| 5 | **AC-DATA-03 同字段并发** — AC 原文「冲突按明确定义策略处理且结果可见、可恢复，不静默覆盖」；DEV-33 §8 原文只要求「不出现数据分裂、重复、丢失或不同步」 | 接受 R4：定义策略 =「文档 CRDT 合并 + 行字段字段级合并 + 同字段到达序后写胜（重新操作恢复）」，同步修订 AC 措辞与架构文档 §4-6 | 若不接受：按 §9.9 最小规格另立实现项，@valve（字段级版本前置条件 → 409 + 冲突字段当前值）+ @palette（toast 冲突提示 + 保留/重发）；AC-DATA-03 保持「部分通过」 | @filter 按 R4 判「通过」，报告备注「R4 口径，Operator 待确认」 |
 
 ---
 
@@ -307,4 +309,165 @@
 
 - 本裁定已同步进 [`bilimind-self-hosted-web-acceptance-criteria.md`](./bilimind-self-hosted-web-acceptance-criteria.md)：新增「验收口径裁定（M3-A · DEV-68 · 2026-12-24）」一节，并修订 AC-NOTE-01 / 06 / 09 / 11、AC-BRD-01、AC-CRS-03 的措辞。
 - **@filter**：按 §2.5、§3.4、§4.4、§5.3 更新 PR #30 报告矩阵；R2 / R3a / R3c 对应 AC 可即时收敛，R3b 待 D-1 / D-2 修复后复验，R1 待实现后复验。
-- **@trigger**：R1 路由 @palette 按 §7 实现；§6 两项交 Operator 确认，确认前按「备注待确认」口径推进。
+- **@trigger**：R1 路由 @palette 按 §7 实现；§6 待确认项（#1 / #2）交 Operator 确认，确认前按「备注待确认」口径推进。DEV-76 追加的 R4 见 §9（§6 #5）。
+
+---
+
+## 9. R4 — D-5 残余：AC-DATA-03 并发口径（DEV-76，确认策略，待 Operator 确认）
+
+**Status:** Ruling（工作口径已生效，AC 措辞收窄待 Operator 确认，见 §9.8）
+
+### 9.1 原文与问题
+
+**AC-DATA-03 原文**（[`bilimind-self-hosted-web-acceptance-criteria.md`](./bilimind-self-hosted-web-acceptance-criteria.md)）：
+
+> 两台设备先后/并发编辑同一对象（如任务、笔记、白板、进度）：不出现分裂副本、重复记录或丢失；冲突按明确定义策略处理且结果可见、可恢复，不静默覆盖
+
+**来源**：DEV-33 §8「多设备访问时不能出现数据分裂、重复、丢失或不同步」；PRD §8 横切门槛「跨设备一致性」。「冲突按明确定义策略处理且结果可见、可恢复，不静默覆盖」是 DEV-35 为便于验收写的展开，不是 DEV-33 §8 的原文要求。
+
+**现状（DEV-67 / PR #38 修复并复验后）**：
+
+- **文档正文与白板**：Yjs CRDT 合并，两设备并发编辑不丢任何一方（PR #30 §2 AC-DATA-03 文档面通过）。
+- **行（row）字段**：`store.upsert` 对已存在行只发与本地副本不同的字段（字段级 PATCH，`editFields`），服务端 `updateRow` 按字段覆盖合并 → **不同字段的并发编辑互不覆盖**。D-5 已消除（A 置顶 + B 持旧行移动 → `{subject_id=课程, pinned=true}`；PR #38 / DEV-67）。
+- **残余**：**同一行、同一字段**的并发写入仍为到达顺序后写胜（`updateRow` `{...row, ...fields}`）；无版本校验/ETag、无 409、无冲突提示或行历史 UI。
+
+**需要裁定**：是否接受「文档 CRDT 合并 + 行字段字段级合并 + 同字段并发到达序后写胜（可重做恢复）」为 AC-DATA-03 所称的「明确定义策略」。接受 → 更新 `docs/architecture/self-hosted-web.md:137` 的「行级后写胜」表述，@filter 据此收敛判定；不接受 → 按 §9.9 最小规格另立 @valve + @palette 实现项。
+
+### 9.2 裁定
+
+**接受**上述策略为 AC-DATA-03 的「明确定义策略」；**不新增**版本校验/409/冲突提示/合并 UI。同步三处：
+
+1. 修订 AC-DATA-03 措辞（§9.6，已同步 AC 文档），把策略、结果可见方式与恢复路径写进口径；
+2. 更新 `docs/architecture/self-hosted-web.md:137`（§4-6「多设备同源」）：由「行级后写胜」改为「文档 Yjs CRDT 合并 + 行字段字段级合并 + 同字段到达序后写胜」；
+3. @filter 按 §9.7 复核后，AC-DATA-03 可由「部分通过」转「通过」（备注「口径见 R4，Operator 待确认」）。
+
+### 9.3 Evidence
+
+> 行号按 `origin/main`（`30eb58e`）核对；`exported/`、`overlay/` 路径前缀 `apps/companion/`。标签：**verified** = 本轮读码/读报告证实；**inferred** = 由代码结构推断；**unknown** = 需额外证据。
+
+| 事实 | 标签 | 证据 |
+|---|---|---|
+| 行更新按字段合并：服务端 `PATCH` 对现有行做 `{...row, ...fields}`，只覆盖请求携带的字段；同一字段后到者覆盖先到者，无版本比较 | verified | `overlay/shell/src/api/rows.ts:209-231`（`updateRow`；`const next: Row = { ...row, ...fields }` 在 `:228`） |
+| 行表无版本列/ETag：`store.put` 每次写入刷新 `updated_at`（`wireTime`，秒级）与 `updated_ms`（毫秒，供 `/changes` 游标），二者不参与写入校验 | verified | `overlay/shell/src/api/store.ts:16-17,114-119` |
+| 同步：`GET /companion/changes?since=` 返回 `since − 5000ms` 之后变更的行（含 tombstone）；客户端在 `focus`、`online` 与每 60 秒（页面可见时）拉取并整行并入本地表 | verified | `overlay/shell/src/api/handler.ts:30,164-170`；`exported/app/companion/store.ts:207-216,412-440` |
+| 客户端写入：乐观改本地行 → PATCH；离线入 outbox，恢复后重放；非离线的服务端拒绝会回滚本地行并 toast 错误 | verified | `exported/app/companion/store.ts:442-494`；`overlay/app/companion/repo.http.ts:52-67` |
+| D-5 修复（PR #38，待 Operator 合并）：已存在行只发变更字段（`editFields(before, patch)`），离线 outbox 也存字段级 payload；不同字段并发互不覆盖 | verified | `origin/agent/palette/dev-67-stale-row-clobber`：`overlay/app/companion/row-patch.ts:7`、`overlay/app/companion/store.ts:480,487`；QA 报告 §8.2–8.4 |
+| 同字段并发的实际结果：最后到达的 PATCH 写入该字段；另一设备在下次 `sync`（focus / online / ≤60s）或刷新 bootstrap 后显示胜出值，两设备收敛为同一行、无副本/重复 | verified（行为由代码推出；`api-m3a` 保留的原始整行 PATCH 用例演示服务端无版本保护） | `rows.ts:228`；`handler.ts:539-565`；`exported/app/companion/store.ts:412-440`；QA 报告 §8.4 |
+| 文档（笔记正文/白板）：Yjs CRDT；服务端存 compact 后快照 + 追加式 `item_updates` 日志（按 update id 幂等），客户端应用全部 update（顺序无关、重复无害）并推本地差集；并发编辑零丢失 | verified | `exported/app/companion/doc/persistence.ts:9-24,67-68,125,170`；`board/persistence.ts:1-16`；`handler.ts:589-608` |
+| 卡片复习：服务端写 `card_reviews` 日志（按请求 id 幂等），且只有 `reviewed_at` 不早于 `last_review_at` 才更新卡片——旧复习不会覆盖新复习 | verified | `handler.ts:568-586` |
+| 删除 vs 旧副本编辑：对已 tombstone 的行 `PATCH` 返回 404；客户端 repo 回退为 `POST` 同 id → 服务端见 `existing.deleted_at` 返回 409 `This was deleted.`；客户端回滚本地行并 toast——删除胜出，不复活 | verified | `handler.ts:227-230,547-553`；`repo.http.ts:52-67`；`exported/app/companion/store.ts:482-493` |
+| 期限（deadlines）人工修改保留变更记录：`updateDeadline` 把每个被改的 `TRACKED` 字段以 `{from, to}` 追加进 `sources`；同字段连续两次修改两条记录都保留 | verified | `rows.ts:18,157-175` |
+| 课时进度：`time_spent_seconds` 服务端累加（两设备学习时长相加）；`state` 为显式标记（完成/跳过/进行中），到达序后写胜 | verified | `overlay/shell/src/api/lessons/attempts.ts:14-41`；`lessons/routes.ts:229-233`；`exported/app/composables/useNodePlayer.ts:286,316` |
+| 任务完成 `done_at` 为 `plan-tasks` 行字段、单字段写入；计划重建从不改动已完成任务 | verified | `exported/app/companion/tasks.ts:305`；`overlay/shell/src/api/planner.ts:14-15` |
+| 可写行字段全是离散元数据（`items`：title / pinned / subject_id / session_id / topic_id / parent_id / position / meta …；`subjects` / `topics` / `plan-tasks` / `deadlines` / `cards` / `sessions` / `slots` / `goals` / `signals` / `checks`）；正文与白板内容不在 `rows` 表 | verified | `overlay/shell/src/api/rules.ts:58-217`（`items` `:116`、`cards` `:165`、`plan-tasks` `:178`） |
+| 已有更强保护：检查题一旦标记（`result` 置位）后续作答请求直接返回原结果；标注按 uuid 逐条 upsert，不整表替换；课时块保存有 `base_revision_id` 版本校验先例（409 Reload） | verified | `overlay/shell/src/api/proof/checks.ts:494-496`；`lessons/routes.ts:258-264,210-212` |
+| 冲突提示 / 版本校验 / 行历史：行路径不存在（无版本前置条件、`If-Match`/ETag 分支、冲突 UI、行历史表） | verified | `rows.ts:209-231`、`handler.ts:539-565`；`git grep -n -iE "if-match|etag|base_version|precondition|version" origin/main -- apps/companion/overlay/shell/src/api/ apps/companion/overlay/app/companion/` 无行版本校验命中（仅白板 UI `version` 计数器、课时 `base_revision_id`） |
+| 单用户真实使用中同字段并发的频率 | **unknown**（设计上无遥测；窗口 = 同步间隔 ≤60s 或设备离线） | 需 Operator 实际多设备使用观察；不影响本裁定 |
+| 官方托管版登录后对同字段并发的行为 | **unknown**（无官方账号；官方 SPA 自身也是乐观写 + 轮询模型） | M5 走查（只读），不影响本裁定 |
+| 严格冲突方案成本 | **inferred** | 波及全部行写路径 + outbox 重放交互 + 新增非官方提示交互（DEV-33 §2）；详见 §9.9 |
+
+### 9.4 理由
+
+1. **DEV-33 §8 原文目标已满足**。原文要求「多设备访问时不能出现数据分裂、重复、丢失或不同步」：文档内容零丢失（CRDT）；行数据不分叉、不重复；两设备最终收敛为同一行同一值；删除不被旧副本复活；不同字段并发互不覆盖（D-5）。
+2. **剩余面是低价值、高可恢复的离散元数据**。同字段并发只发生在同一行同一标量字段（标题、置顶、归入课程、截止日期、任务完成、课时状态标记），需要同一个用户在同步窗口（≤60s 或离线）内从两台设备改同一字段——单人场景下这通常意味着「改了主意」，最后到达的意图就是他的意图；恢复 = 重做一次原操作，且期限保留变更记录、卡片按时间序、课时时长累加等既有保护兜底。
+3. **「结果可见」成立**。胜出值落盘后，所有设备在下一次同步（focus / online / ≤60s）或刷新时显示同一最终值；持有被替代值的设备自动更新为胜出值。缺的只是「上次修改被替代」这条通知，不是状态不可见或设备不一致。
+4. **严格方案代价不成比例**。版本前置条件 → 409 + 冲突提示/恢复 UI 是一个新同步协议：触及全部行写路径、离线 outbox 重放（单人离线重连恰恰最易触发冲突，届时弹窗最扰人）、每个官方写交互（置顶/移动/拖拽任务/删除+Undo）的失败分支；并在官方 UI 上新增非官方交互（DEV-33 §2 禁止改官方交互）；要真正恢复被覆盖值还需保留行历史。对单用户自托管实例，这是用一大块复杂度换一个几乎不会发生的场景。
+5. **与既有裁定原则一致**。AC 措辞不得高于 DEV-33 原文（§0 原则 3）；本裁定把 AC 的「不静默覆盖」收窄回 DEV-33 §8 语义（不分叉/不重复/不丢/不失同步）。收窄涉及 P0 AC 措辞，单列 Operator 确认（§9.8）。
+
+**这不是「没有策略」**：策略 =「文档 CRDT + 行字段字段级合并 + 同字段到达序后写胜 + 重新操作恢复」；§9.5 按对象给出可执行口径，§9.7 给出 @filter 可复现判据。
+
+### 9.5 定义策略（可执行口径）
+
+| 对象 / 数据 | 合并与冲突规则 | 结果可见 | 恢复路径 |
+|---|---|---|---|
+| 笔记正文、白板文档 | Yjs CRDT：服务端 `items.snapshot` + `item_updates` 追加日志；客户端 Yjs 合并（顺序无关、重复无害） | 两设备编辑全部保留并收敛 | 无需恢复；编辑器/白板自身 Undo 照常 |
+| 行字段（笔记/白板/课程/主题/任务/期限/日程/目标/信号/检查的元数据）— **不同字段** | 字段级 PATCH 合并（`editFields`；服务端按字段覆盖） | 两处修改都在，所有设备同步后一致 | 无需恢复 |
+| 行字段 — **同一行同一字段并发** | **到达顺序后写胜**（`updateRow` `{...row, ...fields}`）；无版本校验、无 409 | 所有设备在下次同步（focus / online / ≤60s）或刷新后显示胜出值；不产生副本/重复 | 重新执行一次原操作（重命名/置顶/移动/改期等）；期限 `TRACKED` 字段另有 `sources` 变更记录（含 `from`/`to`） |
+| 任务完成状态（`plan-tasks.done_at`） | 行字段规则（同字段后写胜） | 同上；计划重建不改动已完成任务 | 重新勾选 / 取消勾选 |
+| 课时进度 | `time_spent_seconds` 服务端累加；`state` 为显式标记（同字段后写胜） | 刷新/同步后一致 | 重新标记状态 |
+| 卡片复习（`cards.fsrs` / `due_at`） | 按 `reviewed_at` 时间序：只有不早于 `last_review_at` 的复习才写入；`card_reviews` 按 id 幂等 | 较新的复习结果保留 | 重新复习一次 |
+| 删除 vs 并发编辑 | 删除（tombstone）胜出；旧副本 `PATCH` → 404 → `POST` → 409 `This was deleted.` | 发起编辑的设备看到错误 toast 并回滚该行；同步后行消失 | 删除侧可用官方删除 Undo 或重新创建 |
+
+### 9.6 修订后的 AC-DATA-03 措辞（已同步 AC 文档）
+
+> 两台设备先后/并发编辑同一对象（如任务、笔记、白板、进度）：不出现分裂副本、重复记录或丢失。并发写按定义策略处理（口径见 R4）：文档正文与白板经 Yjs CRDT 合并（双方编辑都保留）；行字段按字段级合并（不同字段互不覆盖）；同一行同一字段并发按到达顺序后写胜——两设备在下次同步（focus / online / ≤60s）或刷新后显示同一最终值，被替代的单字段值由用户重新操作恢复（期限类人工修改保留变更记录；卡片复习只接受较新复习；删除拒绝旧副本重建）。不要求版本校验/409、冲突提示或行级历史 UI。
+
+### 9.7 成功指标、守卫与 @filter 判定口径
+
+单人自用产品，不用增长指标；成功 = 并发行为可复现、可验收。
+
+| 类型 | 指标 | 基线 | 目标 | 采集/验证 |
+|---|---|---|---|---|
+| Success S1 | AC-DATA-03 判定 | 部分通过（D-5 残余） | 通过（备注「口径见 R4，Operator 待确认」） | @filter 按 §9.7 复核并更新 PR #30 矩阵 |
+| Success S2 | 文档面并发编辑保留 | 已通过 | 零回归：两设备并发笔记/白板编辑双方都保留 | PR #30 `e2e-m3a` AC-DATA-03 段 + `m3a-acceptance.test.ts` Yjs 用例 |
+| Success S3 | 行面不同字段并发 | D-5 已修复（PR #38） | 零回归：A 置顶 + B 旧行移动 → 两改都在 | `m3a-acceptance.test.ts` DATA-03 守卫；`e2e-m3a` 双设备行检查 |
+| Guardrail G1 | 同字段并发可观察到的一致结果 | — | 100% 收敛：最终一行、最后一笔写入值、两设备一致，无重复/分裂 | §9.7 判据 3（新增 API/e2e 断言） |
+| Guardrail G2 | 删除不被旧副本复活 | — | 100%：旧副本 `PATCH`/`POST` 收到 404→409 `This was deleted.` 并回滚 | §9.7 判据 4 |
+| Guardrail G3 | 卡片时间序与课时时长累加 | 现有行为 | 旧复习不覆盖新复习；两设备学习时长相加 | 现有卡片/进度用例 + §9.7 判据 5–6 |
+| Guardrail G4 | 新增外部请求 / 遥测 | 0 | 0 | 沿用 `e2e-m3a` 零出站断言 |
+
+**Instrumentation plan（仅本地）**：不新增遥测；由 API/E2E 断言承担。无外部上报。
+
+**@filter 通过条件**（全部满足）：
+
+1. **文档面**：两设备并发编辑同一笔记/白板，双方编辑均保留、刷新后一致、无重复对象（PR #30 §2 AC-DATA-03 已证）。
+2. **行面（不同字段）**：设备 A 置顶 + 设备 B 持旧行移动 → 最终 `{subject_id=课程, pinned=true}`（PR #38 修复；`m3a-acceptance.test.ts` DATA-03 守卫；`e2e-m3a` 双设备行检查已证）。
+3. **行面（同字段）**：两设备先后对同一行同一字段写入不同值 → 服务端仅一行（无副本/重复），该字段等于最后到达写入值；两设备同步/刷新后显示同一值。
+4. **删除 vs 旧副本编辑**：A 删除后 B 持旧行改标题 → B 收到 409 `This was deleted.` 并回滚 + toast；最终行保持删除（tombstone，不复活）。
+5. **卡片时间序**：乱序/重放较旧 `reviewed_at` 不覆盖较新复习（`card_reviews` 幂等）。
+6. **课时学习时长**：两设备各自计时 → 服务端 `time_spent_seconds` 为两者之和。
+
+**若 PR #30 尚未覆盖第 3–6 条**：建议 @filter 在 `m3a-acceptance.test.ts`（API 级，确定性最强）各补 1 条断言——用现有 `start()`/`api()` 直接对同一字段做两次 `PATCH`（第 3 条）、`DELETE` 后 `PATCH`/`POST`（第 4 条）。仅测试，不阻塞本口径。
+
+**不要求**：版本校验/409 冲突协议（删除场景的 409 除外）、冲突提示/合并 UI、行历史/版本时间线、同一时刻并发结果的确定性胜者（只要求必然收敛到「最后到达者」且无副本）。
+
+**Operator 待确认期间**：@filter 可按 R4 把 AC-DATA-03 由「部分通过（D-5 残余）」改为「通过」，备注「口径见 R4，Operator 待确认」，并在 PR #30 §8.4 保留残余事实、指向本 §9。**下一位**：@filter 更新 PR #30 报告矩阵；无实现工单（仅当 Operator 改判时按 §9.9 路由 @valve / @palette）。
+
+### 9.8 需 Operator 拍板（已列入 §6 #5）
+
+| # | 事项 | 裁定建议 | 若不接受（改判） |
+|---|---|---|---|
+| 5 | **AC-DATA-03 同字段并发**：是否接受「文档 CRDT + 行字段字段级合并 + 同字段到达序后写胜（重新操作恢复）」为定义策略，并据此修订 AC 措辞（去掉字面「不静默覆盖」对同字段行元数据的要求） | **接受 R4**。DEV-33 §8 原文只要求不分叉/不重复/不丢/不失同步；同字段并发是低价值离散元数据，恢复 = 重做一次；严格协议引入非官方交互与全写路径复杂度 | 按 §9.9 路由 @valve + @palette 另立实现项；AC-DATA-03 保持「部分通过」直到实现并复验 |
+
+### 9.9 备选最小规格（仅当 Operator 改判「严格冲突可见、可恢复」；不在本期范围）
+
+目标：同字段并发时**不静默覆盖**——用户能看到冲突并在「保留我的值 / 采用另一台值」间选择；不同字段并发仍自动合并（不得回归 D-5）。
+
+**服务端（@valve）**
+
+- 为行写增加版本前提条件：`PATCH /companion/{collection}/{id}` 接受可选 `base_version`（可用 `rows.updated_ms` 暴露的整数版本，或新增 `rev` 列；`updated_at` 是秒级 `wireTime`，同秒并发不可判）。
+- 只在「请求要改的字段自重载基线后被其他设备改过」时返回 `409` + 冲突载荷（`{ field, base_value, current_value }[]`）——按字段比较而非整行版本不符就拒绝，否则普通的不同字段并发会被误报为冲突；未冲突字段照常写入。
+- 幂等：同一写请求的重试不报冲突；删除行仍按 409 `This was deleted.`。
+
+**客户端提示形态（@palette）**
+
+- 冲突时**保留本地输入不丢弃**、不强行覆盖；在对象所在页面用官方 `useToast`（或行内提示条）提示，例如：「另一台设备刚把这条笔记的标题改成了「…」。你这次的修改没有保存。」两个动作：**「改用我的版本」**（以刚取得的当前版本为基线重发本次字段修改）与**「保留另一台设备的值」**（放弃本次输入）。非阻塞，不阻断其它字段与其它操作；文案补齐 7 个 locale，组件/令牌复用官方（视觉由 @doop 确认，不引入新设计语言）。
+- 离线 outbox 重放遇冲突：重连后按行汇总一条提示、逐条选择（最多一屏），不逐条弹窗轰炸。
+
+**恢复路径**
+
+- 待提交的本地值与服务端当前值同时保留在冲突提示里：选「改用我的版本」即写回并恢复；选「保留另一台设备的值」则放弃本地值。被覆盖的历史值不另做时间线（v2 candidate）。
+
+**非目标**：字段级三方合并、行版本时间线、CRDT 化行、多用户实时协作。
+**成本（inferred）**：@valve 契约/存储/测试 + @palette store/repo 409 路径/outbox 交互/toast/7 locale/e2e；中–大改动，波及全部行写路径与官方写交互，风险落在 M3 门槛期。
+
+### 9.10 Non-goals 与 v2 candidates
+
+1. **v2 candidate — 被替代提示（本期不做）**：若 Operator 真实多设备使用中觉得「标题/状态被另一台设备改回去」意外，最小增强是 overlay 客户端在同步合并时，对本设备近 N 分钟内改过、且被远端值替换的字段弹一条官方 toast「已更新为另一台设备的修改」（无按钮、无合并）。是否提出只看真实使用证据，不预先造。
+2. **冲突合并 UI / 版本前置条件 409 / 行历史**：不做（仅 §9.9 备选，需 Operator 改判）。
+3. **多用户实时协作冲突**：不做（DEV-33 单用户边界）。
+4. **修改官方页面/交互以适配冲突提示**：不做（DEV-33 §2）。
+5. **遥测**：不新增（本裁定靠本地 API/E2E 验证）。
+
+### 9.11 Kill criteria
+
+- 若任何证据显示**文档正文或白板**在两设备并发编辑后丢失内容、出现**分裂副本 / 重复记录**，或**删除被旧副本复活**：本裁定对该情形作废，立即由 @trigger 路由 @valve / @palette 定位修复；修复前 AC-DATA-03 不得判通过。
+- 若 @filter 按 §9.7 第 3–6 条复现出与 §9.5 口径不符的行为（两设备最终值不一致、出现重复行、旧复习覆盖新复习、课时时长丢失）：本裁定不成立，按缺陷流程另立子项。
+- 若 Operator 不接受 R4：按 §9.9 另立实现项，AC-DATA-03 保持「部分通过」直到实现并复验。
+
+### 9.12 交付与下一步（DEV-76）
+
+- 本裁定同步进 3 处：`docs/product/m3a-ac-rulings.md` 本节（R4）；[`bilimind-self-hosted-web-acceptance-criteria.md`](./bilimind-self-hosted-web-acceptance-criteria.md)（AC-DATA-03 措辞 + M3-A 追加裁定表）；`docs/architecture/self-hosted-web.md:137`（§4-6「多设备同源」并发写表述）。
+- **@filter**：按 §9.7 复核并更新 PR #30 报告矩阵（AC-DATA-03 → 通过，备注 R4 / Operator 待确认）；建议补齐 §9.7 第 3–6 条断言（仅测试）。
+- **@trigger**：将 §6 #5 / §9.8 交 Operator 确认；接受则收口，改判则按 §9.9 路由 @valve + @palette。
+- **@index**（可选）：本策略属跨设备写入语义的架构约定，评估是否并入 ADR-001 或另立 ADR。
