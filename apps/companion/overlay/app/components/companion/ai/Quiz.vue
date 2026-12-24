@@ -13,13 +13,16 @@
  * Overlay differences (DEV-47): the question block's key is a string so it
  * cannot collide with the compiler's auto key (1) on the v-else block at the
  * last question, which made Vue patch the two branches in place and crash
- * with `insertBefore` on null. The marks are kept per device (quiz-marks.ts)
- * so a reload or opening the chat from history returns to the score, and an
- * unfinished quiz returns to its next question.
+ * with `insertBefore` on null. The marks and the score live on the server
+ * (`PUT /companion/ask/messages/:messageId/quiz`; the quiz action carries
+ * them back), so a reload, the chat opened from history and another device
+ * all show the same answers: a finished quiz opens on its score and an
+ * unfinished one at its next question.
  */
+import { useApi } from '~/composables/useApi'
 import { runAction, type ActionDone } from '~/companion/ai/actions'
 import { madeFor, rememberMade } from '~/companion/ai/made'
-import { quizMarksFor, rememberQuizMarks, type QuizMark } from '~/companion/ai/quiz-marks'
+import { quizStateFrom, type QuizMark, type QuizScore, type QuizState } from '~/companion/ai/quiz-marks'
 
 const props = defineProps<{
   questions: { q: string; a: string }[]
@@ -27,51 +30,90 @@ const props = defineProps<{
   topicId?: string | null
   /** The card's key in made.ts, so the missed ones are never added twice. */
   madeKey?: string | null
+  /** The answer's id and the quiz action's place in it: where the server keeps the marks. */
+  messageId?: string | null
+  actionIndex?: number
+  /** The marks the server sent with the quiz action; an older message has none. */
+  state?: QuizState | null
 }>()
 
 const toast = useToast()
 
-// Marks left on this device: a finished quiz reopens on its score, an unfinished one at its next question.
-const stored = (quizMarksFor(props.madeKey) ?? []).slice(0, props.questions.length)
-const index = ref(Math.min(stored.length, Math.max(0, props.questions.length - 1)))
+const total = computed(() => props.questions.length)
+const initial = props.state ?? quizStateFrom(null, total.value)
+const marks = ref<QuizMark[]>([...initial.marks])
+// What the server last confirmed, to return to if a save fails.
+const confirmed = ref<QuizMark[]>([...initial.marks])
+const score = ref<QuizScore>({ ...initial.score })
+const index = ref(Math.min(marks.value.length, Math.max(0, total.value - 1)))
 const shown = ref(false)
-const marks = ref<QuizMark[]>(stored)
 const saving = ref(false)
 const missedKey = computed(() => (props.madeKey ? `${props.madeKey}:missed` : null))
 const saved = ref<ActionDone | null>(madeFor(missedKey.value))
 const root = ref<HTMLElement | null>(null)
 
-const total = computed(() => props.questions.length)
 const finished = computed(() => marks.value.length >= total.value)
 const current = computed(() => props.questions[index.value] ?? null)
-const got = computed(() => marks.value.filter((m) => m === 'got').length)
 const missed = computed(() => props.questions.filter((_, i) => marks.value[i] === 'missed'))
 
 const verdict = computed(() => {
-  const share = got.value / Math.max(1, total.value)
+  const share = score.value.got / Math.max(1, score.value.total || total.value)
   if (share === 1) return 'All of them. That one\'s held.'
   if (share >= 0.7) return 'Nearly there.'
   if (share >= 0.4) return 'Half held. The rest is worth another look.'
   return 'Early days for this one. That\'s what practice is for.'
 })
 
+let latest = 0
+// Saving one list at a time, newest snapshot only: PUT replaces the whole list.
+let queue: Promise<unknown> = Promise.resolve()
+
+function sync(next: QuizMark[]): void {
+  const messageId = props.messageId
+  if (!messageId) return
+  const run = ++latest
+  queue = queue.then(async () => {
+    if (run !== latest) return
+    try {
+      const payload = await useApi().put<unknown>(`/companion/ask/messages/${encodeURIComponent(messageId)}/quiz`, {
+        marks: next,
+        action_index: props.actionIndex ?? 0,
+      })
+      if (run !== latest) return
+      const state = quizStateFrom(payload, total.value)
+      marks.value = state.marks
+      confirmed.value = [...state.marks]
+      score.value = { ...state.score }
+    } catch (error) {
+      if (run !== latest) return
+      marks.value = [...confirmed.value]
+      score.value = { got: confirmed.value.filter((m) => m === 'got').length, total: total.value }
+      index.value = Math.min(confirmed.value.length, Math.max(0, total.value - 1))
+      shown.value = false
+      toast.error({ title: 'Your answer wasn\'t saved', body: (error as Error).message || 'Check the connection and try again.' })
+    }
+  })
+}
+
 function mark(value: QuizMark): void {
   marks.value = [...marks.value, value]
-  rememberQuizMarks(props.madeKey, marks.value)
+  score.value = { got: marks.value.filter((m) => m === 'got').length, total: total.value }
   shown.value = false
   if (index.value < total.value - 1) {
     index.value += 1
     nextTick(() => root.value?.querySelector<HTMLElement>('[data-reveal]')?.focus())
   }
+  sync(marks.value)
 }
 
 function again(): void {
   index.value = 0
   shown.value = false
   marks.value = []
-  rememberQuizMarks(props.madeKey, [])
+  score.value = { got: 0, total: total.value }
   // A second round's misses are new cards to offer; the first round's stay made.
   saved.value = null
+  sync([])
 }
 
 async function keepMissed(): Promise<void> {
@@ -195,7 +237,7 @@ async function keepMissed(): Promise<void> {
       class="animate-fade px-3.5 pt-2 pb-3.5"
     >
       <p class="font-display text-[20px] font-semibold tracking-[-0.02em] text-text">
-        {{ got }} of {{ total }}
+        {{ score.got }} of {{ score.total }}
       </p>
       <p class="mt-0.5 text-[13px] text-text-soft">
         {{ verdict }}

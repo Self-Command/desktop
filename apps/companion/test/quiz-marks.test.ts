@@ -1,65 +1,55 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import { quizStateFrom, quizStateOf } from '../merged/app/companion/ai/quiz-marks.ts'
 
-function memory(): Storage {
-  const data = new Map<string, string>()
-  return {
-    get length() { return data.size },
-    clear: () => data.clear(),
-    getItem: (key) => data.get(key) ?? null,
-    key: (i) => [...data.keys()][i] ?? null,
-    removeItem: (key) => void data.delete(key),
-    setItem: (key, value) => void data.set(key, String(value)),
-  }
-}
+const quiz = (extra: Record<string, unknown> = {}) => ({
+  type: 'quiz',
+  subject_id: null,
+  questions: [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A2' }],
+  ...extra,
+}) as Parameters<typeof quizStateOf>[0]
 
-async function fresh() {
-  vi.resetModules()
-  return import('../merged/app/companion/ai/quiz-marks.ts')
-}
+describe('the quiz state the server sends with an action', () => {
+  it('reads an older message with no marks fields as unanswered', () => {
+    expect(quizStateOf(quiz())).toEqual({ marks: [], score: { got: 0, total: 2 }, answered_at: null })
+  })
 
-afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.resetModules()
+  it('keeps the marks, score and answered_at of a stored quiz', () => {
+    const action = quiz({ marks: ['got', 'missed'], score: { got: 1, total: 2 }, answered_at: '2026-12-23T14:30:02+00:00' })
+    expect(quizStateOf(action)).toEqual({
+      marks: ['got', 'missed'],
+      score: { got: 1, total: 2 },
+      answered_at: '2026-12-23T14:30:02+00:00',
+    })
+  })
+
+  it('counts the score itself when the server sent marks without one', () => {
+    expect(quizStateOf(quiz({ marks: ['got', 'got'] }))).toEqual({ marks: ['got', 'got'], score: { got: 2, total: 2 }, answered_at: null })
+  })
+
+  it('drops unknown marks, marks past the last question and a score out of range', () => {
+    expect(quizStateOf(quiz({ marks: ['got', 'maybe', 'missed'], score: { got: 9, total: 2 } }))).toEqual({
+      marks: ['got', 'missed'],
+      score: { got: 1, total: 2 },
+      answered_at: null,
+    })
+    expect(quizStateOf(quiz({ marks: ['got', 'missed', 'got'] })).marks).toEqual(['got', 'missed'])
+  })
+
+  it('treats a non-quiz action as empty', () => {
+    expect(quizStateOf({ type: 'open', to: '/app', label: 'Open' })).toEqual({ marks: [], score: { got: 0, total: 0 }, answered_at: null })
+  })
 })
 
-describe('quiz marks kept on this device', () => {
-  it('keeps each quiz card\'s marks apart and reads them back after a reload', async () => {
-    vi.stubGlobal('localStorage', memory())
-    const quiz = await fresh()
-    quiz.rememberQuizMarks('msg-a:0', ['got', 'missed'])
-    expect(quiz.quizMarksFor('msg-a:0')).toEqual(['got', 'missed'])
-    expect(quiz.quizMarksFor('msg-a:1')).toBeNull()
-
-    const reloaded = await fresh()
-    expect(reloaded.quizMarksFor('msg-a:0')).toEqual(['got', 'missed'])
+describe('the PUT response', () => {
+  it('reads back the cleared quiz after Again', () => {
+    expect(quizStateFrom({ message_id: 'm1', action_index: 0, marks: [], score: { got: 0, total: 2 }, answered_at: null }, 2)).toEqual({
+      marks: [],
+      score: { got: 0, total: 2 },
+      answered_at: null,
+    })
   })
 
-  it('clears one card\'s marks on Again and leaves the others', async () => {
-    vi.stubGlobal('localStorage', memory())
-    const quiz = await fresh()
-    quiz.rememberQuizMarks('msg-a:0', ['got'])
-    quiz.rememberQuizMarks('msg-b:0', ['missed'])
-    quiz.rememberQuizMarks('msg-a:0', [])
-    expect(quiz.quizMarksFor('msg-a:0')).toBeNull()
-    expect(quiz.quizMarksFor('msg-b:0')).toEqual(['missed'])
-  })
-
-  it('ignores malformed stored data', async () => {
-    const storage = memory()
-    storage.setItem('bm:ai-quiz', JSON.stringify({ good: ['got'], bad: ['maybe'], odd: 'x' }))
-    vi.stubGlobal('localStorage', storage)
-    const quiz = await fresh()
-    expect(quiz.quizMarksFor('good')).toEqual(['got'])
-    expect(quiz.quizMarksFor('bad')).toBeNull()
-    expect(quiz.quizMarksFor('odd')).toBeNull()
-  })
-
-  it('holds marks in memory when storage is unavailable, and ignores a null key', async () => {
-    vi.stubGlobal('localStorage', undefined)
-    const quiz = await fresh()
-    expect(() => quiz.rememberQuizMarks('msg-a:0', ['got'])).not.toThrow()
-    expect(quiz.quizMarksFor('msg-a:0')).toEqual(['got'])
-    quiz.rememberQuizMarks(null, ['missed'])
-    expect(quiz.quizMarksFor(null)).toBeNull()
+  it('falls back to the question count when the reply carries no score', () => {
+    expect(quizStateFrom({ marks: ['missed'] }, 2)).toEqual({ marks: ['missed'], score: { got: 0, total: 2 }, answered_at: null })
   })
 })
