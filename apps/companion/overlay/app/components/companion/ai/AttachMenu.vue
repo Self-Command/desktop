@@ -19,6 +19,7 @@
  */
 import type { ConnectKind } from '~/companion/create'
 import { useCompanion } from '~/companion/store'
+import { isDesktopApp } from '~/companion/platform'
 // Google
 import { googleAvailable, preloadGoogle } from '~/companion/google/drive'
 
@@ -49,7 +50,6 @@ const open = defineModel<boolean>('open', { default: false })
 
 const c = useCompanion()
 const isPhone = useIsPhone()
-const { t } = useI18n()
 const root = ref<HTMLElement | null>(null)
 const page = ref<'main' | 'school'>('main')
 
@@ -80,43 +80,35 @@ function onViewportChange(): void {
   if (open.value && !isPhone.value) placePopover()
 }
 
-/**
- * Self-hosted M1 has no FolderDeps: "Build from a folder" keeps its row and explains itself in a
- * dialog instead of calling the folder picker. The exported row, keyboard model and other rows
- * stay as they are.
- */
+/** "Build from a folder" opens its own dialog (upload a .zip or browse the server's import root). */
 const folderOpen = ref(false)
-let folderReturnFocus: HTMLElement | null = null
-
-function hintFor(row: Row): string {
-  return row.key === 'moodle' ? t('selfhosted.folder.short') : row.hint
-}
+let folderStarted = false
 
 function openFolder(event: Event): void {
   // The composer's box focuses its text box on any click inside it; this click opens a dialog instead.
   event.stopPropagation()
-  folderReturnFocus = event.currentTarget as HTMLElement | null
+  // The desktop app keeps its native folder dialog (the composer picks it into the tray).
+  if (isDesktopApp()) {
+    open.value = false
+    emit('choose', 'moodle')
+    return
+  }
+  folderStarted = false
   open.value = false
   folderOpen.value = true
 }
 
-function closeFolder(): void {
-  folderOpen.value = false
-}
-
-function chooseFolderUpload(): void {
-  folderReturnFocus = null
-  folderOpen.value = false
-  emit('choose', 'files')
+function onFolderStarted(): void {
+  folderStarted = true
 }
 
 watch(folderOpen, async (isOpen) => {
-  if (isOpen) return
-  const fallback = folderReturnFocus
-  folderReturnFocus = null
-  if (!fallback) return
+  if (isOpen || folderStarted) {
+    if (!isOpen) folderStarted = false
+    return
+  }
   await nextTick()
-  ;(triggerEl() ?? fallback).focus({ preventScroll: true })
+  ;(triggerEl() ?? root.value)?.focus({ preventScroll: true })
 })
 
 interface Row {
@@ -132,7 +124,7 @@ const ADD: Row[] = [
   { key: 'notes', icon: 'notebook', title: 'Attach notes', hint: 'Pages, whiteboards and files from Notes' },
   { key: 'link', icon: 'link', title: 'Add a link', hint: 'A web page or a YouTube video, read when you send' },
   { key: 'paste', icon: 'paste', title: 'Paste text', hint: 'A syllabus, an announcement, an email' },
-  { key: 'moodle', icon: 'folder', title: 'Build from a folder', hint: 'Every answer checked against your files' },
+  { key: 'moodle', icon: 'archive', title: 'Build from a folder', hint: isDesktopApp() ? 'Every answer checked against your files' : 'Upload a folder .zip, or pick a folder on this server' },
 ]
 
 // Google: Drive under Upload files, only where Google is set up and its
@@ -305,19 +297,8 @@ const tile = 'grid size-8 shrink-0 place-items-center rounded-[9px] bg-surface-s
             </span>
             <span class="min-w-0 flex-1">
               <span class="block text-[13.5px] font-medium text-text">{{ row.title }}</span>
-              <span
-                class="block text-[12px] text-text-muted"
-                :class="row.key === 'moodle' ? '' : 'truncate'"
-              >{{ hintFor(row) }}</span>
+              <span class="block truncate text-[12px] text-text-muted">{{ row.hint }}</span>
             </span>
-            <UiBadge
-              v-if="row.key === 'moodle'"
-              size="xs"
-              tone="neutral"
-              class="shrink-0"
-            >
-              {{ t('selfhosted.folder.badge') }}
-            </UiBadge>
           </button>
 
           <div class="mx-2 my-1 border-t border-border-rule" />
@@ -438,19 +419,8 @@ const tile = 'grid size-8 shrink-0 place-items-center rounded-[9px] bg-surface-s
             </span>
             <span class="min-w-0 flex-1">
               <span class="block text-[15px] font-medium text-text">{{ row.title }}</span>
-              <span
-                class="block text-[13px] text-text-muted"
-                :class="row.key === 'moodle' ? '' : 'truncate'"
-              >{{ hintFor(row) }}</span>
+              <span class="block truncate text-[13px] text-text-muted">{{ row.hint }}</span>
             </span>
-            <UiBadge
-              v-if="row.key === 'moodle'"
-              size="xs"
-              tone="neutral"
-              class="shrink-0"
-            >
-              {{ t('selfhosted.folder.badge') }}
-            </UiBadge>
           </button>
           <button
             type="button"
@@ -515,35 +485,9 @@ const tile = 'grid size-8 shrink-0 place-items-center rounded-[9px] bg-surface-s
       </div>
     </UiSheet>
 
-    <UiModal
+    <CompanionAiFolderImport
       v-model:open="folderOpen"
-      size="sm"
-      :title="t('selfhosted.folder.title')"
-    >
-      <p class="text-[14px] leading-relaxed text-text-muted">
-        {{ t('selfhosted.folder.body') }}
-      </p>
-      <template #footer>
-        <div class="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
-          <UiBtn
-            variant="secondary"
-            size="lg"
-            class="w-full sm:w-auto"
-            @click="chooseFolderUpload"
-          >
-            {{ t('selfhosted.folder.upload') }}
-          </UiBtn>
-          <UiBtn
-            variant="primary"
-            size="lg"
-            autofocus
-            class="w-full sm:w-auto"
-            @click="closeFolder"
-          >
-            {{ t('common.close') }}
-          </UiBtn>
-        </div>
-      </template>
-    </UiModal>
+      @started="onFolderStarted"
+    />
   </div>
 </template>

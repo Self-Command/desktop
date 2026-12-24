@@ -7,8 +7,8 @@
  * (`users.preferences.companion`, the design notes):
  *  - "Make me try first" in every course. It can only make the assistant
  *    stricter: there is deliberately no switch that loosens graded work.
- *  - "Share my results with my class", on unless turned off: anonymous
- *    counts that make the class numbers on a deadline possible.
+ * `preferences.companion.share_results` is kept as a stored default, but the Share row
+ * shows the single-user fact (no classes here) instead of a switch (DEV-88 §7.3).
  * A switch moves at once and goes back, with a toast, if the save fails.
  *
  * Overlay difference (DEV-58): the time zone and the date format are editable.
@@ -87,13 +87,6 @@ const switches = computed(() => [
     sub: t('settings.prefs.tryFirstSub'),
     on: prefs.value.try_first === true,
     flip: () => setPref('try_first', prefs.value.try_first !== true),
-  },
-  {
-    id: 'cp-share-label',
-    label: t('settings.prefs.shareLabel'),
-    sub: t('settings.prefs.shareSub'),
-    on: prefs.value.share_results !== false,
-    flip: () => setPref('share_results', prefs.value.share_results === false),
   },
 ])
 
@@ -384,6 +377,15 @@ const shortcuts = computed(() => [
           @update:model-value="row.flip()"
         />
       </UiSettingRow>
+    </li>
+
+    <!-- No classes exist on a self-hosted instance: shown as a fact, not as a switch that does nothing. -->
+    <li>
+      <UiSettingRow
+        id="cp-share-label"
+        :label="t('settings.prefs.shareLabel')"
+        :sub="t('selfhosted.m4.prefs.shareSingle')"
+      />
     </li>
 
     <!-- Reminders (DEV-63): after the three older switches, before Language. -->

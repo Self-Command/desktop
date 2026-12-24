@@ -1,4 +1,4 @@
-# ADR-002: HTML 资料上传走服务端纯文本提取（R5）
+# ADR-003: HTML 资料上传走服务端纯文本提取（R5）
 
 - **Date:** 2026-12-25 · **Status:** Accepted
 - **Deciders:** Operator（hualuo9700）· **Ruling:** @wire（DEV-96 · R5）
@@ -26,7 +26,7 @@ M4-A 首轮验收（DEV-86；`docs/qa/m4a-acceptance-report.md` §3 D-6 / §4 O-
 - **不变更：** `/api/nodes/:id/attachments`（`apps/companion/overlay/shell/src/api/lessons/routes.ts:311`）的 HTML/SVG 422 守卫不变；SVG 与 `<script>` 开头内容仍被 `sniff()` 拒绝。
 - **非目标（R5.3）：** 不渲染 HTML、不执行脚本、不开放 SVG；不将 HTML 转为可编辑页面/富文本节点；不提取 HTML 内嵌媒体；不新增 `.mhtml` / `.webarchive`。
 - **守卫与回退（R5.4）：** 若「201 + `meta.mime = 'text/plain'`」「落盘与正文不含 HTML 标签/脚本/样式」「SVG、仅脚本、无可读正文仍 422」「下载为 `text/plain`」任一不能满足 → 回退选项 ②（维持 422 + 在 AC 中把 HTML 收窄为不支持）；不得以开放 HTML 存储/预览替代。
-- **状态：** Operator 已批准 R5（DEV-96，2026-12-25）。AC 文档修订见 PR #70（`AC-SRC-04`、`AC-NOTE-09`、`AC-NOTE-11`；`m3a-ac-rulings.md` §4 / §6 交叉引用；本记录落笔时 PR #70 尚未合入）。R3b 其余口径的「Operator 待确认」保持不变。实现见 DEV-101（@valve），复验由 @filter 按 R5.5 执行。
+- **状态：** Operator 已批准 R5（DEV-96，2026-12-25）。AC 文档修订（`AC-SRC-04`、`AC-NOTE-09`、`AC-NOTE-11`；`m3a-ac-rulings.md` §4 / §6 交叉引用）已随 PR #70 合入 main `1823f9c`；实现已随 DEV-101（PR #81）合入 main `92bb4c3`。R3b 其余口径的「Operator 待确认」保持不变。复验由 @filter 按 R5.5 执行。
 
 ### 被否决选项与理由
 
@@ -39,7 +39,7 @@ M4-A 首轮验收（DEV-86；`docs/qa/m4a-acceptance-report.md` §3 D-6 / §4 O-
 
 ## 对既有守卫与测试约束的影响
 
-| 位置 | 现状（main `4d7b3b1`） | R5 后的口径 |
+| 位置 | 决策时现状（main `4d7b3b1`） | R5 要求的口径 |
 |---|---|---|
 | `apps/companion/overlay/shell/src/api/files.ts:18-41` `sniff()` | 按字节拒绝 SVG/HTML（含伪装成 `.txt`） | 识别 HTML 供提取（`.html` / `.htm` / HTML 字节，含伪装 `.txt`）；SVG、`<script>` 开头仍返回 null（DEV-101） |
 | `apps/companion/overlay/shell/src/api/handler.ts:355-367` `uploadItem` | `sniff()` 为 null → 422 | HTML → 提取正文，`text/plain` `.txt` 落盘，201（DEV-101） |
@@ -48,6 +48,8 @@ M4-A 首轮验收（DEV-86；`docs/qa/m4a-acceptance-report.md` §3 D-6 / §4 O-
 | `apps/web/test/m3a-acceptance.test.ts:577,604-610` | `.html` 与 HTML 内容 `.txt` → 422；SVG → 422 | HTML 两条改为 201 + 提取正文；SVG 422 不变（DEV-101） |
 | `apps/web/test/m4a-acceptance.test.ts:134-138` | HTML `it.fails`（期望 201）；PR #66 已合入 main | R5 实现后由 @filter 复验时转正为普通 `it` |
 | `apps/web/test/e2e-m4a.mjs:330-347` | 硬断言（`check`，非 XFAIL）：HTML 留托盘显示拒因且不产生条目 | 实现后该断言会失败；由 @filter 复验时改为正向断言（201 + 条目创建 + 无原文标签） |
+
+**落地（verified，main `ed793b4`，DEV-101 / PR #81 `92bb4c3`）：** `sniff()`（`files.ts:32`）识别 `.html` / `.htm` / HTML 文档字节（含伪装 `.txt`），`<script>` / `<svg>` 开头仍拒绝（`files.ts:18-19,47-53`）；`uploadItem`（`handler.ts:385-403`）经 `extractHtml` 提取为 `text/plain` `.txt`、201，`meta` 记 `source_mime: 'text/html'` / `extracted: true`。`m2a-acceptance.test.ts:598-601`、`m3a-acceptance.test.ts:577,603-624` 已改为 201 + 提取正文断言（SVG / `<script>` 开头仍 422）；`m4a-acceptance.test.ts:134-202` 的 HTML 守卫已由 `it.fails` 转正，`e2e-m4a.mjs:336-352` 改为正向断言。`lessons/routes.ts:312` 的 `/api/nodes/:id/attachments` 与 `lessons.test.ts:415-421` 维持 HTML/SVG 422。
 
 ## Consequences
 
@@ -59,7 +61,7 @@ M4-A 首轮验收（DEV-86；`docs/qa/m4a-acceptance-report.md` §3 D-6 / §4 O-
 **Bad**（接受的代价）
 - 提取有损：格式、CSS、图片/媒体、脚本与交互内容全部丢弃，输出不保证与原页版式或完整信息一致；R5.3 明确其为非目标。
 - 引入新的类型识别与编码处理面：`sniff()` 必须区分可提取的 HTML 与 SVG/`<script>` 开头等危险输入；解码需覆盖 UTF-8（含 BOM）与 `<meta charset>`（如 GBK），空正文/乱码/超限均需明确报错，边界用例与维护成本随之上来。
-- 测试需跨实现与复验两批改口径：`m2a` / `m3a` 旧断言钉的是被 R5 取代的行为，必须由实现 PR 同批更新；`m4a` 的 `it.fails` 与 `e2e-m4a.mjs` 拒绝断言须由 @filter 复验时转正。口径落地前，main 上 `m2a` / `m3a` 仍断言 422。
+- 测试需跨实现与复验两批改口径：`m2a` / `m3a` 旧断言钉的是被 R5 取代的行为，必须由实现 PR 同批更新（已随 DEV-101 更新）；`m4a` 的 `it.fails` 与 `e2e-m4a.mjs` 拒绝断言须转正（已随 DEV-101 转正，待 @filter 复验）。口径落地前（main `4d7b3b1`），`m2a` / `m3a` 仍断言 422。
 - 文案需带限定：HTML「可上传」不等于「可渲染预览」；`AC-SRC-04` / `AC-NOTE-09` / `AC-NOTE-11` 与 R3b 的 HTML 句必须一并更新，否则测试者会按 HTML 预览预期误判失败。
 - 产品与技术边界更细：R3b 的「不放开 HTML」只对单条上传路径让位，内联附件节点仍拒绝 HTML；两处口径需长期保持同步。
 
@@ -78,5 +80,5 @@ M4-A 首轮验收（DEV-86；`docs/qa/m4a-acceptance-report.md` §3 D-6 / §4 O-
 ## 关联
 
 - 裁定：DEV-96（R5，@wire）· AC 文档修订：[PR #70](https://github.com/Self-Command/desktop/pull/70)（`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` R5.1–R5.5；`docs/product/m3a-ac-rulings.md` §4 / §6）
-- 实现：DEV-101（@valve）· 验收报告：`docs/qa/m4a-acceptance-report.md` §3 D-6 / §4 O-5（PR #66）· 父 issue：DEV-86
+- 实现：DEV-101（@valve；main `92bb4c3`，PR #81）· 验收报告：`docs/qa/m4a-acceptance-report.md` §3 D-6 / §4 O-5（PR #66）· 父 issue：DEV-86
 - 相关记录：[ADR-001](001-self-hosted-web-architecture.md)（同源宿主与安全边界）
