@@ -2,7 +2,7 @@
 // BILIMIND_PASSWORD only bootstraps the file on first start. A session token is 256 random bits handed to the SPA once
 // and kept here as its SHA-256 hash, valid for 30 days and revocable (`revoked_at`).
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 
@@ -51,8 +51,13 @@ export interface PasswordConfig {
 function writePasswordFile(file: string, hash: string): void {
   mkdirSync(dirname(file), { recursive: true })
   const tmp = `${file}.tmp`
-  writeFileSync(tmp, `${JSON.stringify({ password_hash: hash, updated_at: new Date().toISOString() }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
-  renameSync(tmp, file)
+  try {
+    writeFileSync(tmp, `${JSON.stringify({ password_hash: hash, updated_at: new Date().toISOString() }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+    renameSync(tmp, file)
+  } catch (error) {
+    try { unlinkSync(tmp) } catch { /* nothing left to remove */ }
+    throw error
+  }
   try { chmodSync(file, 0o600) } catch { /* Windows */ }
 }
 
