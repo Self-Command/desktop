@@ -1478,9 +1478,10 @@ try {
       await popover.getByText(/ideas from|idea from/i).waitFor({ timeout: 20_000 })
       const mapped = await waitBoardSaved(aiBoard.id, (info) => info.objects.some((o) => o.kind === 'mind' && o.parent) ? info : null, 10_000)
       const mindNodes = mapped ? mapped.objects.filter((o) => o.kind === 'mind') : []
+      const mindRoots = mindNodes.filter((o) => o.parent === null)
       check('AC-BRD-07 the board AI writes the course map as editable mind nodes and saves them',
-        Boolean(mapped) && mapCalls === callsBeforeMap + 1 && mindNodes.some((o) => o.text === 'Working memory limits') && !mindNodes.some((o) => o.text === 'Invented branch') && mindNodes.some((o) => o.parent === null && o.text === course.title),
-        `mind=${mindNodes.length} mapCalls=${mapCalls - callsBeforeMap} texts=${mindNodes.map((o) => o.text).join('|')} roots=${mindNodes.filter((o) => o.parent === null).length}`)
+        Boolean(mapped) && mapCalls === callsBeforeMap + 1 && mindNodes.some((o) => o.text === 'Working memory limits') && !mindNodes.some((o) => o.text === 'Invented branch') && mindRoots.length === 1 && !mindNodes.some((o) => o.text === 'Biology map'),
+        `mind=${mindNodes.length} mapCalls=${mapCalls - callsBeforeMap} texts=${mindNodes.map((o) => o.text).join('|')} roots=${mindRoots.length}`)
       await shot(pageA, '85-board-ai-map.png')
       // Failure: the provider fails; the popover says why. Then a second try succeeds.
       await popover.getByRole('button', { name: 'Close' }).click()
@@ -1494,6 +1495,23 @@ try {
       failMap = false
       check('AC-BRD-07 a failed board AI call states the reason', Boolean(errorText))
       await shot(pageA, '86-board-ai-error.png')
+      // D-7: the failed popover retries the same map in place, without closing it.
+      const retryBtn = pageA.getByRole('dialog', { name: 'Map the topics' }).getByRole('button', { name: /try again|retry/i })
+      const retryAvailable = (await retryBtn.count()) > 0
+      if (retryAvailable) await retryBtn.first().click()
+      const retriedInPlace = await until(async () => {
+        const t = await pageA.getByRole('dialog', { name: 'Map the topics' }).innerText().catch(() => '')
+        return /ideas from/i.test(t) ? t : null
+      }, 15_000)
+      const afterRetry = await waitBoardSaved(aiBoard.id, (info) => {
+        const minds = info.objects.filter((o) => o.kind === 'mind')
+        const roots = minds.filter((o) => o.parent === null)
+        return roots.length === 1 && roots[0]?.text === course.title && !minds.some((o) => o.text === 'Biology map') ? info : null
+      }, 10_000)
+      check('AC-BRD-07 Try again in the failed popover maps the topics in place and keeps one tree',
+        retryAvailable && Boolean(retriedInPlace) && Boolean(afterRetry),
+        `retryButtons=${retryAvailable ? 1 : 0} retried=${Boolean(retriedInPlace)} roots=${afterRetry ? afterRetry.objects.filter((o) => o.kind === 'mind' && o.parent === null).length : 'n/a'}`)
+      await shot(pageA, '88-board-ai-retried.png')
       await pageA.getByRole('dialog', { name: 'Map the topics' }).getByRole('button', { name: 'Close' }).click()
       await pageA.locator('[data-tool="ai"]').click()
       await pageA.getByRole('dialog', { name: 'Map the topics' }).getByRole('button', { name: /Map this course's topics/ }).click()
