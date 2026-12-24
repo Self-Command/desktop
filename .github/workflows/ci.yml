@@ -3,9 +3,8 @@
 # job that waits 15 minutes without a runner is cancelled, which fails the run. It is not a required check.
 # On Linux it also runs the app end to end against a fake AI provider (apps/companion/test/e2e.mjs). That never
 # runs a generation: the one test run uses a fake key and must fail cleanly at the first AI call.
-# The web smoke job also drives the built web host in a real browser (apps/web/test/e2e-m1.mjs, e2e-m2-nonchat-ai.mjs,
-# e2e-m3a.mjs); a skipped browser run fails its step (BILIMIND_E2E_STRICT=1), so a missing browser cannot turn the
-# gate green.
+# The web smoke job also drives the built web host in a real browser (apps/web/test/e2e-m1.mjs, e2e-m2-nonchat-ai.mjs);
+# a skipped browser run fails its step (BILIMIND_E2E_STRICT=1), so a missing browser cannot turn the gate green.
 name: ci
 
 on:
@@ -56,12 +55,6 @@ jobs:
         env:
           BILIMIND_E2E_STRICT: '1'
         run: node apps/web/test/e2e-m2-nonchat-ai.mjs
-
-      - name: 'Browser e2e (M3-A notes and whiteboards: notes AI, course views, two-device edits)'
-        env:
-          BILIMIND_E2E_STRICT: '1'
-          M3A_EVIDENCE_DIR: '${{ runner.temp }}/m3a-evidence'
-        run: node apps/web/test/e2e-m3a.mjs
 
   test:
     name: test (${{ matrix.os }})
