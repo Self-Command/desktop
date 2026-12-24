@@ -36,13 +36,6 @@
     "basedOnValue": "BiliMind open-source repository (bilimind/desktop)",
     "version": "Version"
   },
-  "folder": {
-    "short": "Not available in this self-hosted version",
-    "badge": "Unavailable",
-    "title": "Build from a folder isn't available yet",
-    "body": "This self-hosted build cannot build a course from a folder yet. Upload files or paste text instead.",
-    "upload": "Upload files"
-  },
   "logs": {
     "tab": "Local logs",
     "intro": "What this instance has done: AI requests, spending, backups and account changes. Kept on this server only.",
@@ -176,6 +169,185 @@
       "formatSaved": "Date format updated",
       "timezoneSub": "Today, deadlines and classes are shown in this zone.",
       "zoneSaved": "Time zone updated"
+    }
+  },
+  "m4": {
+    "tabs": {
+      "spending": "Spending"
+    },
+    "usage": {
+      "intro": "Real AI cost on this instance, from its local ledger. You pay your model provider directly; BiliMind takes nothing.",
+      "today": "Today",
+      "week": "This week",
+      "percentOfLimit": "{n}% of daily limit",
+      "resetsAt": "Resets at {when}",
+      "weekSub": "{days} days from your local ledger",
+      "byStage": "This week by kind of work",
+      "byStageEmpty": "No cost recorded this week yet.",
+      "manageSpending": "Limits, by course and recent calls",
+      "emptyBody": "Costs appear here after your first request to your model provider.",
+      "noKeyTitle": "No AI provider yet",
+      "noKeyBody": "Add a DeepSeek, OpenRouter or custom provider key to start using AI.",
+      "addKey": "Add an AI key",
+      "limitReached": "You've reached today's limit. Raise it in Spending.",
+      "loadFailed": "Your usage didn't load."
+    },
+    "integrations": {
+      "name": {
+        "moodle": "Moodle",
+        "classroom": "Google Classroom",
+        "timetable": "Timetable link",
+        "teams": "Microsoft Teams",
+        "googlecalendar": "Google Calendar",
+        "googledrive": "Google Drive",
+        "googledocs": "Google Docs",
+        "notion": "Notion",
+        "obsidian": "Obsidian",
+        "dropbox": "Dropbox",
+        "youtube": "YouTube",
+        "khanacademy": "Khan Academy",
+        "coursera": "Coursera",
+        "quizlet": "Quizlet",
+        "chatgpt": "ChatGPT",
+        "claude": "Claude",
+        "openrouter": "OpenRouter or your own key",
+        "telegram": "Telegram",
+        "whatsapp": "WhatsApp",
+        "gmail": "Gmail"
+      },
+      "unavailable": "Not available on this self-hosted instance",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect {name}?",
+      "disconnectBody": "Future changes from {name} won't come in. What is already in BiliMind stays.",
+      "disconnectKeep": "Keep it connected",
+      "disconnected": "{name} is disconnected. Imported items stay in BiliMind.",
+      "disconnectFailed": "{name} wasn't disconnected. Try again.",
+      "syncDone": "{name} is up to date",
+      "syncFailed": "{name} didn't answer. Try again in a minute.",
+      "sheetNote": "This link is read on this instance. Changes in your calendar feed come in on the next sync.",
+      "limit": {
+        "hosted": "This connection runs through BiliMind's hosted services. This self-hosted instance does not use them, so the connection can't be made here.",
+        "hostedAlt": "You can still add the same material by uploading files, pasting text or adding links in Notes.",
+        "config": "This needs a Google sign-in client configured on this instance. It isn't set up here.",
+        "configAlt": "You can still upload files or add links in Notes."
+      },
+      "quizletNote": "Open the set on Quizlet, choose Export, copy the text and paste it here. Cards go to My notes.",
+      "classroomConnectStarted": "Finish signing in to Google, then check again.",
+      "youtubeNote": "Paste a video or playlist link. A single video can also be added with a link in Notes.",
+      "youtubeDone": "YouTube import finished",
+      "youtubeCounts": "{created} new, {updated} updated, {unchanged} unchanged",
+      "openPage": "Open the page",
+      "mcpConnected": "This connector is connected to this instance."
+    },
+    "account": {
+      "profileTitle": "Profile",
+      "profileNote": "This instance has one account. Its name and preferences are kept on this server.",
+      "avatarNote": "Avatar pictures aren't supported on this self-hosted instance; your initials are shown.",
+      "nameLabel": "Display name",
+      "nameRequired": "Enter a display name.",
+      "username": "Username"
+    },
+    "backup": {
+      "archiveNote": "For reading and other apps. Uploaded files, chats and settings are not in this archive — use Full backup for those.",
+      "fullTitle": "Full backup",
+      "fullText": "Everything needed to restore this instance: all courses, notes, boards, chats, flashcards, plans, tasks, grades, uploads, attachments, recordings, settings and preferences. AI keys are not included.",
+      "fullButton": "Download full backup",
+      "working": "Packing your backup…",
+      "phase": {
+        "database": "Copying the database…",
+        "files": "Packing your files…",
+        "config": "Copying settings…",
+        "logs": "Copying logs…",
+        "archive": "Finishing the archive…",
+        "finalize": "Finishing…"
+      },
+      "done": "Backup downloaded.",
+      "failed": "The backup couldn't be made. Nothing was changed. Try again.",
+      "storageHint": "Free up space on the server and try again.",
+      "progressAria": "Backup progress"
+    },
+    "restore": {
+      "open": "Restore from a backup…",
+      "title": "Restore from a backup",
+      "intro": "This replaces all current data and settings with the backup. Download a backup first if you want to keep what is here now.",
+      "chooseFile": "Choose backup file",
+      "badFile": "Choose a BiliMind backup .zip file.",
+      "confirm": "Restore everything",
+      "keep": "Keep everything",
+      "phase": {
+        "uploading": "Uploading the backup…",
+        "validating": "Checking the backup…",
+        "restoring": "Restoring your data…"
+      },
+      "progressAria": "Restore progress",
+      "done": "Backup restored. Reloading…",
+      "failed": "The backup couldn't be restored. Nothing was changed.",
+      "manual": "Restoring on this instance runs on the server. Follow the restore steps in the self-hosting runbook.",
+      "manualLink": "Open the restore runbook"
+    },
+    "delete": {
+      "title": "Delete all data on this instance",
+      "text": "Deletes all of your data on this instance: courses, notes, chats, files and settings. This can't be undone. The sign-in account stays.",
+      "item": {
+        "courses": "Courses, lessons and lesson content",
+        "notes": "Notes and whiteboards",
+        "chats": "AI chats",
+        "cards": "Flashcards, plans, tasks, deadlines and grades",
+        "files": "Uploaded files, attachments and recordings",
+        "settings": "Settings and preferences",
+        "logs": "Local logs",
+        "keys": "AI keys (you'll need to add them again)"
+      },
+      "stays": "Nothing is kept except this instance itself and its sign-in password.",
+      "backupHint": "This can't be undone. Download a full backup first if you want to keep anything.",
+      "backupFirst": "Download a backup first",
+      "typePhrase": "Type DELETE to confirm",
+      "errConfirm": "Type your password to continue.",
+      "errPassword": "That password isn't right.",
+      "working": "Deleting your data…",
+      "done": "All data on this instance was deleted."
+    },
+    "provider": {
+      "customOption": "Custom (OpenAI-compatible)",
+      "baseUrl": "Base URL",
+      "fastModel": "Fast model",
+      "smartModel": "Smart model",
+      "smartHint": "Used for harder work. Leave empty to use the fast model.",
+      "customBadge": "Custom",
+      "saved": "Custom provider saved and in use.",
+      "switched": "That key is now the one in use.",
+      "errSwitch": "Could not switch to that key. Try again.",
+      "errSave": "That didn't save. Try again.",
+      "errUrlRequired": "Enter the base URL of your OpenAI-compatible endpoint.",
+      "errUrlInvalid": "That doesn't look like a URL. It starts with http:// or https://",
+      "errOfficial": "The official BiliMind service can't be used here. Enter your own OpenAI-compatible endpoint.",
+      "errFastRequired": "Enter the model name for fast work.",
+      "errSmartRequired": "Enter the model name for harder work.",
+      "errKeyRequired": "Enter the API key for this endpoint.",
+      "current": "In use: {provider}",
+      "currentWithModels": "In use: {provider} · fast {fast} · smart {smart}",
+      "emptyHint": "Add a DeepSeek or OpenRouter key, or connect your own OpenAI-compatible endpoint."
+    },
+    "plan": {
+      "title": "This instance is self-hosted for one user.",
+      "body": "There is no plan, subscription, billing or credits here. You pay your model provider directly, and this server keeps its own ledger of what it cost.",
+      "planLabel": "Plan",
+      "planValue": "Local (single user)",
+      "paymentLabel": "Payment",
+      "paymentValue": "None — nothing is billed here.",
+      "usageBtn": "View usage",
+      "spendingBtn": "Spending limits",
+      "totals": "Today: {today} · This week: {week}"
+    },
+    "team": {
+      "title": "This instance has one account.",
+      "body": "Teams, classes and invitations are part of BiliMind's hosted services. This self-hosted instance doesn't run them: there are no members to add and nothing to share.",
+      "members": "Members",
+      "you": "You",
+      "owner": "Owner · the only account on this instance"
+    },
+    "prefs": {
+      "shareSingle": "No classes on this self-hosted instance. Nothing is shared with anyone."
     }
   }
 }

@@ -15,9 +15,19 @@ const OFFICE_TYPES: Record<string, string> = {
   zip: 'application/zip',
 }
 
+const HTML_DOC = /^(?:<!doctype\s+html\b|<html\b|<head\b|<body\b)/i
+const REFUSED_MARKUP = /^(?:<(?:script|svg)\b|<!doctype\b(?!\s+html\b))/i
+
+/** The first markup of a text buffer: BOM, whitespace, an XML declaration and leading comments skipped. */
+function leadingMarkup(b: Buffer): string {
+  const from = b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf ? 3 : 0
+  const raw = b.toString('latin1', from, Math.min(b.length, from + 1024))
+  return raw.replace(/^(?:\s+|<\?xml\b[^>]*\?>|<!--[\s\S]*?-->)*/i, '')
+}
+
 /**
- * The type from the bytes, never from the name or what the sender claimed, and nothing that can carry script (SVG,
- * HTML): this origin is the app's own. Null when it isn't on the list.
+ * The type from the bytes, never from the name or what the sender claimed. HTML is recognised here so the items
+ * upload can extract its text; SVG and `<script>`-led content stay null. Null when it isn't on the list.
  */
 export function sniff(b: Buffer, name: string): { mime: string; extension: string } | null {
   const ext = name.includes('.') ? name.split('.').pop()!.toLowerCase() : ''
@@ -34,9 +44,14 @@ export function sniff(b: Buffer, name: string): { mime: string; extension: strin
   if (starts(0x1a, 0x45, 0xdf, 0xa3)) return { mime: 'video/webm', extension: 'webm' }
   if (ascii(4, 'ftyp')) return ascii(8, 'M4A') ? { mime: 'audio/mp4', extension: 'm4a' } : { mime: 'video/mp4', extension: 'mp4' }
   if (ascii(0, 'PK\x03\x04')) return OFFICE_TYPES[ext] ? { mime: OFFICE_TYPES[ext]!, extension: ext } : null
+  const head = leadingMarkup(b).toLowerCase()
+  if (REFUSED_MARKUP.test(head)) return null
+  const utf16 = (b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff)
+  // Binary is never a document; UTF-16 text carries NUL bytes by design.
+  if (utf16 || !b.includes(0)) {
+    if (ext === 'html' || ext === 'htm' || HTML_DOC.test(head)) return { mime: 'text/html', extension: 'html' }
+  }
   if (!TEXT_TYPES[ext] || b.includes(0)) return null
-  const head = b.toString('utf8', 0, 512).trimStart().toLowerCase()
-  if (/^<(!doctype|html|svg|script)/.test(head)) return null
   return { mime: TEXT_TYPES[ext]!, extension: ext }
 }
 
