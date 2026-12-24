@@ -254,6 +254,10 @@ importers:
         version: 13.6.33
 
   apps/web:
+    dependencies:
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
     devDependencies:
       '@bilimind/companion':
         specifier: workspace:*

@@ -143,7 +143,7 @@ try {
       const text = await res.text()
       let json = null
       try { json = text ? JSON.parse(text) : null } catch { /* not JSON */ }
-      return { status: res.status, json, text }
+      return { status: res.status, json, text, headers: res.headers }
     }
     const until = async (fn, ms = 12_000, step = 120) => {
       const started = Date.now()
@@ -232,9 +232,9 @@ try {
       const bodyHit = await dialog.getByRole('option', { name: /Photosynthesis notes/ }).count()
       xfail('AC-SRC-01 content search: a phrase that exists only in the note body finds the note', bodyHit > 0, `hits=${bodyHit}`)
 
-      // The shell SearchPalette / useSearch path (and its /api/search endpoint) is not bound in this build.
+      // DEV-89 landed GET /api/search on main; the shell palette itself is still not bound in this build.
       const shellSearch = await fetch(`${base}/api/search?q=photosynthesis`, { headers: { authorization: `Bearer ${token}` } })
-      xfail('AC-SRC-01/AC-HOST-02 GET /api/search (the shell SearchPalette contract) is served', shellSearch.status !== 404, `status=${shellSearch.status}`)
+      check('AC-SRC-01/AC-HOST-02 GET /api/search (the shell SearchPalette contract) is served', shellSearch.status === 200, `status=${shellSearch.status}`)
 
       await combo.fill('photosynthesis')
       await dialog.getByRole('option', { name: /Photosynthesis notes/ }).first().click()
@@ -297,6 +297,7 @@ try {
     })
 
     /* ---------- AC-CRT-04: build from a folder ---------- */
+    // The folder backend API is DEV-95; the SPA entry lands in DEV-98, so these browser guards stay XFAIL until the UI lands.
     await section('folder', async () => {
       await page.goto(`${base}/app`)
       const plus = page.locator('button[aria-label="Add files, notes, links and more"]:visible').first()
@@ -332,27 +333,30 @@ try {
       await input.setInputFiles([
         { name: 'lecture-1.md', mimeType: 'text/markdown', buffer: Buffer.from('# Lecture 1\n\nChlorophyll absorbs light energy in the thylakoid membrane.\n') },
         { name: 'diagram.png', mimeType: 'image/png', buffer: png },
-        { name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<!doctype html><html><body>hi</body></html>') },
+        { name: 'page.html', mimeType: 'text/html', buffer: Buffer.from('<!doctype html><html><head><title>Lecture page</title></head><body><script>alert(1)</script><p>hi</p></body></html>') },
       ])
       await page.getByText('lecture-1.md').first().waitFor({ timeout: 15_000 })
       await page.getByText('diagram.png').first().waitFor({ timeout: 15_000 })
-      await page.getByText(/cannot attach that kind of file/i).waitFor({ timeout: 15_000 })
-      check('AC-SRC-04 an unsupported format (HTML) stays in the tray with the refusal reason', true)
+      await page.getByText('page.html').first().waitFor({ timeout: 15_000 })
+      check('AC-SRC-04 HTML lands in the tray as an extracted plain-text material, with no refusal', (await page.getByText(/cannot attach that kind of file/i).count()) === 0)
 
       const stored = await until(async () => {
         const items = (await api('GET', '/companion/items')).json?.data ?? []
-        const mine = items.filter((i) => i.title === 'lecture-1.md' || i.title === 'diagram.png')
-        return mine.length === 2 ? mine : null
+        const mine = items.filter((i) => i.title === 'lecture-1.md' || i.title === 'diagram.png' || i.title === 'page.html')
+        return mine.length === 3 ? mine : null
       }, 15_000)
-      check('AC-SRC-06 several files chosen together upload in one gesture and both land in My notes', Boolean(stored), stored ? stored.map((i) => i.title).join(',') : 'not found')
+      check('AC-SRC-06 several files chosen together upload in one gesture and all land in My notes', Boolean(stored), stored ? stored.map((i) => i.title).join(',') : 'not found')
       const htmlItem = ((await api('GET', '/companion/items')).json?.data ?? []).find((i) => i.title === 'page.html')
-      check('AC-SRC-04 the refused HTML file created no item', !htmlItem)
+      check('AC-SRC-04 the HTML upload created a text/plain item with no raw markup on disk', Boolean(htmlItem && htmlItem.meta?.mime === 'text/plain' && htmlItem.meta?.source_mime === 'text/html' && htmlItem.meta?.extracted === true && /\.txt$/.test(htmlItem.meta?.path ?? '')), htmlItem ? `${htmlItem.meta?.mime} ${htmlItem.meta?.path}` : 'no item')
+      const htmlFile = htmlItem ? await api('GET', `/companion-files/${htmlItem.id}`) : null
+      check('AC-SRC-04 the HTML material downloads as text/plain with only the extracted text', Boolean(htmlFile && htmlFile.status === 200 && htmlFile.headers?.get('content-type') === 'text/plain' && /^attachment;/.test(htmlFile.headers?.get('content-disposition') ?? '') && htmlFile.text === 'Lecture page\nhi'), htmlFile ? `${htmlFile.status} ${htmlFile.headers?.get('content-type')} ${JSON.stringify(htmlFile.text)}` : 'no download')
       await shot(page, '40-composer-tray.png')
 
       await page.goto(`${base}/app/notes`)
       await page.getByRole('button', { name: 'New note' }).waitFor({ timeout: 15_000 })
       await page.getByText('lecture-1.md').first().waitFor({ timeout: 15_000 })
       await page.getByText('diagram.png').first().waitFor({ timeout: 15_000 })
+      await page.getByText('page.html').first().waitFor({ timeout: 15_000 })
       check('AC-SRC-06 uploaded materials are listed in Notes with their original file names', true)
       await shot(page, '41-notes-uploads.png')
     })
