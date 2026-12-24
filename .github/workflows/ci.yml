@@ -3,8 +3,9 @@
 # job that waits 15 minutes without a runner is cancelled, which fails the run. It is not a required check.
 # On Linux it also runs the app end to end against a fake AI provider (apps/companion/test/e2e.mjs). That never
 # runs a generation: the one test run uses a fake key and must fail cleanly at the first AI call.
-# The web smoke job also drives the built web host in a real browser (apps/web/test/e2e-m1.mjs, e2e-m2-nonchat-ai.mjs);
-# a skipped browser run fails its step (BILIMIND_E2E_STRICT=1), so a missing browser cannot turn the gate green.
+# The web smoke job also drives the built web host in a real browser (apps/web/test/e2e-m1.mjs, e2e-m2-nonchat-ai.mjs,
+# e2e-dev110-sheet-slow-tap.mjs, e2e-dev112-ask-rename.mjs); a skipped browser run fails its step
+# (BILIMIND_E2E_STRICT=1), so a missing browser cannot turn the gate green.
 name: ci
 
 on:
@@ -55,6 +56,18 @@ jobs:
         env:
           BILIMIND_E2E_STRICT: '1'
         run: node apps/web/test/e2e-m2-nonchat-ai.mjs
+
+      - name: 'Browser e2e (DEV-110 phone bottom sheets: slow taps on notes and menu actions)'
+        env:
+          BILIMIND_E2E_STRICT: '1'
+          DEV110_EVIDENCE_DIR: '${{ runner.temp }}/dev-110-evidence'
+        run: node apps/web/test/e2e-dev110-sheet-slow-tap.mjs
+
+      - name: 'Browser e2e (DEV-112 phone Past chats: Rename tap in the row menu sheet)'
+        env:
+          BILIMIND_E2E_STRICT: '1'
+          DEV112_EVIDENCE_DIR: '${{ runner.temp }}/dev-112-evidence'
+        run: node apps/web/test/e2e-dev112-ask-rename.mjs
 
   test:
     name: test (${{ matrix.os }})
