@@ -541,10 +541,10 @@ try {
     seeded.cards.push(await post('/companion/cards', { id: uuid(), subject_id: seeded.subjectId, topic_id: seeded.topics['Vocabulary'].id, front: 'andare', back: 'to go (essere)', due_at: hoursAgo(2) }))
     seeded.cards.push(await post('/companion/cards', { id: uuid(), subject_id: seeded.subjectId, topic_id: seeded.topics['Vocabulary'].id, front: 'partire', back: 'to leave (essere)', due_at: hoursAgo(1) }))
     check('seeded deadlines, classes and two due cards', Boolean(seeded.quizId && seeded.finalId && seeded.classToday && seeded.cards.length === 2))
-    // DEFECT D-10: after removing the starter samples, ensure() sees today's buried starter plan rows and returns an
-    // empty plan for good. Record the guard, then rebuild explicitly so the rest of the pass has a real day plan.
+    // AC-PLN-01: after removing the starter samples, Today still builds the day from real data (the buried starter
+    // plan rows do not count as today already planned).
     const autoToday = data(await api('GET', `/companion/today?date=${todayKey()}`))
-    xfail('DEFECT D-10 guard: after removing the samples, Today builds the new day plan from real data', autoToday.plan.tasks.length > 0, `tasks=${autoToday.plan.tasks.length} (the buried starter rows mark today as already planned)`)
+    check('AC-PLN-01 after removing the samples, Today builds the new day plan from real data', autoToday.plan.tasks.length > 0, `tasks=${autoToday.plan.tasks.length}`)
     const seededPlan = data(await api('POST', `/companion/plan/rebuild?date=${todayKey()}`))
     check('AC-PLN-01 an explicit plan rebuild builds today from the real course, cards and deadlines', seededPlan.tasks.length > 0, seededPlan.tasks.map((t) => `${t.kind}:${t.title}`).join(' | '))
 
@@ -1049,7 +1049,7 @@ try {
           return now?.ends_on && now.ends_on !== beforeGoal.ends_on ? now : null
         }, 10_000, 300).catch(() => null)
         const afterGoal = (await api('GET', '/companion/goals')).json.data.find((g) => g.id === goal.id)
-        xfail('DEFECT D-13 guard: moving the finish line saves the goal\'s new end date', afterGoal?.ends_on !== beforeGoal.ends_on && afterGoal?.ends_on > beforeGoal?.ends_on, `ends_on ${beforeGoal?.ends_on} -> ${afterGoal?.ends_on}; PATCH /companion/goals returns 422 because finish_kind:"none" is refused`)
+        check('AC-PLN-02 moving the finish line saves the goal\'s new end date', afterGoal?.ends_on !== beforeGoal.ends_on && afterGoal?.ends_on > beforeGoal?.ends_on, `ends_on ${beforeGoal?.ends_on} -> ${afterGoal?.ends_on}`)
         const slotsBefore = (data(await api('GET', '/companion/slots')) ?? []).length
         await addBtn.click()
         const slotsAfter = await until(async () => {
@@ -1097,8 +1097,9 @@ try {
       await pageA.getByRole('textbox', { name: /Add a step/ }).fill('Draft the intro')
       await pageA.getByRole('textbox', { name: /Add a step/ }).press('Enter')
       await pageA.waitForTimeout(700)
-      const stepBefore = await pageA.locator('body').innerText()
-      xfail('DEFECT D-4 guard: a checklist step added on a task page is kept', stepBefore.includes('Draft the intro'), stepBefore.includes('Draft the intro') ? '' : 'the step disappears at once (plan-tasks rules drop checklist)')
+      // A checklist step is an input whose value is the step text; body.innerText does not carry input values.
+      const stepKept = await until(async () => (await pageA.getByRole('textbox', { name: 'Step: Draft the intro' }).count()) === 1, 5000, 150).catch(() => false)
+      check('AC-PLN-04 a checklist step added on a task page is kept', stepKept)
       // Note (detail) is a field the host does keep.
       await pageA.getByRole('button', { name: /Add a note: what it/ }).click()
       await pageA.getByRole('textbox', { name: 'Note' }).fill('Draft the intro, then the body.')
@@ -1111,7 +1112,8 @@ try {
       await waitText(pageA, 'Write outline', 20_000)
       const reloaded = await pageA.locator('body').innerText()
       check('AC-PLN-04 a task note persists after a reload', reloaded.includes('Draft the intro, then the body.'))
-      xfail('DEFECT D-4 guard: a task\'s priority and checklist steps persist after a reload', reloaded.includes('Draft the intro') && reloaded.includes('High'), `step=${reloaded.includes('Draft the intro')} priority=${reloaded.includes('High')}`)
+      const stepBack = await pageA.getByRole('textbox', { name: 'Step: Draft the intro' }).waitFor({ timeout: 5000 }).then(() => true).catch(() => false)
+      check('AC-PLN-04 a task\'s priority and checklist steps persist after a reload', stepBack && reloaded.includes('High'), `step=${stepBack} priority=${reloaded.includes('High')}`)
       await shot(pageA, '26-task-page-after-reload')
 
       // Move the card to Doing from the board; reload and see whether the column stuck.
@@ -1120,12 +1122,12 @@ try {
       await pageA.getByRole('button', { name: 'More for Write outline', exact: true }).click()
       await pageA.getByRole('menuitem', { name: 'Move to Doing' }).click()
       await pageA.waitForTimeout(800)
-      xfail('DEFECT D-4 guard: moving a card to Doing puts it in the Doing column', (await pageA.locator('[data-col="doing"]').innerText()).includes('Write outline'), 'the card snaps back to To do as soon as the server answers (plan-tasks rules drop started_at)')
+      check('AC-PLN-04 moving a card to Doing puts it in the Doing column', (await pageA.locator('[data-col="doing"]').innerText()).includes('Write outline'))
       await pageA.reload()
       await waitText(pageA, 'Write outline', 20_000)
       const doingAfter = await pageA.locator('[data-col="doing"]').innerText()
       const todoAfter = await pageA.locator('[data-col="todo"]').innerText()
-      xfail('DEFECT D-4 guard: a card moved to Doing stays in Doing after a reload', doingAfter.includes('Write outline') && !todoAfter.includes('Write outline'), `doing=${doingAfter.includes('Write outline')} todo=${todoAfter.includes('Write outline')}`)
+      check('AC-PLN-04 a card moved to Doing stays in Doing after a reload', doingAfter.includes('Write outline') && !todoAfter.includes('Write outline'), `doing=${doingAfter.includes('Write outline')} todo=${todoAfter.includes('Write outline')}`)
       await shot(pageA, '27-task-doing-after-reload')
 
       // List view and search.
@@ -1198,10 +1200,14 @@ try {
       check('AC-PLN-03 the list (All deadlines) view lists the upcoming deadlines by week', agendaText.includes('Final') && /week|Later/i.test(agendaText), agendaText.replace(/\s+/g, ' ').slice(0, 160))
       await shot(pageA, '30-calendar-agenda')
 
-      // Back to the week: an entry opens the deadline it stands for from the peek.
-      await pageA.getByRole('tab', { name: 'Week' }).click()
-      await waitText(pageA, 'Final', 15_000)
-      await pageA.getByRole('button', { name: /Final/ }).first().click()
+      // Back to the week that holds the seeded final (10 days out): its entry opens the deadline from the peek.
+      // The date query makes the week independent of which weekday the suite runs on, and the grid is searched
+      // inside <main>: the assistant dock beside it also has a "…Final…" button (a suggested question).
+      await pageA.goto(`${base}/app/calendar?date=${todayKey(10)}`)
+      const grid = pageA.locator('main')
+      const finalChip = grid.getByRole('button', { name: /Final/ }).first()
+      await finalChip.waitFor({ timeout: 15_000 })
+      await finalChip.click()
       const peek = pageA.getByRole('dialog')
       await peek.waitFor({ timeout: 10_000 })
       await shot(pageA, '31-calendar-peek')
@@ -1222,7 +1228,7 @@ try {
         const afterPlan = data(await api('GET', `/companion/today?date=${todayKey()}`)).plan.tasks
         const again = afterPlan.filter((t) => t.title === planned.title && t.id !== planned.id)
         const onTomorrow = data(await api('GET', `/companion/today?date=${todayKey(1)}`)).plan.tasks.filter((t) => t.title === planned.title)
-        xfail('DEFECT D-3 guard: "Plan my week" leaves a block moved by hand where it was put (no second copy on the old day)', again.length === 0 && onTomorrow.length >= 1, `title="${planned.title}" re-planned=${again.length} tomorrow=${onTomorrow.length}`)
+        check('AC-PLN-06 "Plan my week" leaves a block moved by hand where it was put (no second copy on the old day)', again.length === 0 && onTomorrow.length >= 1, `title="${planned.title}" re-planned=${again.length} tomorrow=${onTomorrow.length}`)
         await shot(pageA, '32-calendar-plan-my-week')
       } else {
         check('AC-PLN-06 "Plan my week" leaves a block moved by hand where it was put (no second copy on the old day)', false, 'no planned task to move')
