@@ -9,6 +9,7 @@ import { currentLesson, isExamGoal, lessonOrder, questionCount, stepLabel, total
 import { isDone, progress } from '../runtime/progress.ts';
 import { lessonHref } from '../router.ts';
 import { loadNarration, toggle, voice } from '../runtime/narration.ts';
+import { assetUrl } from '../runtime/assets.ts';
 import Orb from './Orb.vue';
 
 const props = defineProps<{ course: Course }>();
@@ -57,7 +58,7 @@ function hearPlan() {
   toggle();
 }
 
-const objSrc = computed(() => c.value.object || 'img/obj-book.webp');
+const objSrc = computed(() => assetUrl(c.value.object || 'img/obj-book.webp'));
 const objOk = ref(true);
 const due = computed(() => (isExamGoal(c.value) ? 'Exam' : 'Ready by'));
 // the engine's lede opens "Exam Sunday 18 October at 9:00."; a non-exam goal (onboarding, a language month) reads "Ready by"

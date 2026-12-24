@@ -13,7 +13,8 @@ apps/web/dist
 docs
 site
 showcase
-skills
+# skills/ stays in the context: the Dockerfile copies skills/bilimind/templates/player.html and
+# skills/bilimind/assets/ into the runtime image for the offline course export.
 server
 data
 backups
