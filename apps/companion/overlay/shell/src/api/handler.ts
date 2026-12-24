@@ -353,6 +353,12 @@ export function createApi(options: ApiOptions) {
     }
     if (key === 'GET /notifications') return ok([])
     if (key === 'GET /companion/ask/threads') return ok(asker.threads())
+    const quizMark = path.match(/^\/companion\/ask\/messages\/([^/]+)\/quiz$/)
+    if (quizMark && method === 'PUT') {
+      const marked = asker.markQuiz(quizMark[1]!, input)
+      if (marked.ok) return ok(marked.wire)
+      return notFound(marked.missing === 'message' ? 'Message not found.' : 'Quiz not found.')
+    }
     const thread = path.match(/^\/companion\/ask\/threads\/([^/]+)$/)
     if (thread) {
       const id = thread[1]!
