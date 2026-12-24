@@ -263,7 +263,7 @@ describe('M4-A integrations and settings (AC-SRC-07/09/10/11/12, AC-SET-05)', ()
     expect((await api(h, token, 'GET', `/api/companion/items/${note.json.data.id}`)).status).toBe(200)
   })
 
-  it.fails('AC-SRC-07 + AC-SET-05: the integration routes the exported UI calls are served (Classroom status, MCP connections)', async () => {
+  it('AC-SRC-07 + AC-SET-05: the integration routes the exported UI calls are served (Classroom status, MCP connections)', async () => {
     const { h, token } = await start()
     const classroom = await api(h, token, 'GET', '/api/companion/imports/classroom')
     expect(classroom.status).toBe(200)
@@ -273,7 +273,7 @@ describe('M4-A integrations and settings (AC-SRC-07/09/10/11/12, AC-SET-05)', ()
     expect(Array.isArray(mcp.json.data)).toBe(true)
   })
 
-  it.fails('AC-SRC-09: a failed Classroom connect answers a clear, retryable error instead of 404 Not found', async () => {
+  it('AC-SRC-09: a failed Classroom connect answers a clear, retryable error instead of 404 Not found', async () => {
     const { h, token } = await start()
     const res = await api(h, token, 'POST', '/api/companion/imports/classroom/connect', {})
     expect(res.status).not.toBe(404)
