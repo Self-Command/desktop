@@ -664,9 +664,10 @@ describe('code and source material on a chat course', () => {
     await t.settled()
     const course = (await t.get(`/courses/${bridge.course_id}`)).data
     expect(course.allows_code).toBe(true)
-    expect(course.code_language).toBe('javascript')
+    expect(course.code_language).toBe('python')
     const prompt = String(provider.requests.filter((r) => String(r.body.messages.at(-1).content).includes('ARCHETYPE:')).at(-1)!.body.messages.at(-1).content)
     expect(prompt).toContain('CODE PRACTICE')
+    expect(prompt).toContain('THIS COURSE ALREADY SETS ITS EXERCISES IN `python`')
   })
 
   it('grounds lessons in an uploaded PDF and keeps the citations the model returns', async () => {
