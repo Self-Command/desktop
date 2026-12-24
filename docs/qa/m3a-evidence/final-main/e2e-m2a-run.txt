@@ -1,0 +1,74 @@
+﻿PASS signed in and configured a local test provider key
+PASS AC-CRS-01 course library lists the course with its cover, group and status
+SHOT 01-courses-library-desktop.png
+PASS AC-CRS-01 list/cards view switch works
+SHOT 02-courses-list-view.png
+PASS AC-CRT-01/CRT-02 chat drafts a course with path, topics and pace from the sentence  missing= pace=true
+PASS AC-CRT-01 the draft is not a course until confirmed (library still has only the sample)
+SHOT 03-course-proposal-chat.png
+SHOT 04-proposal-edit.png
+SHOT 05-course-created.png
+PASS AC-CRT-01 confirming creates the course in the library
+PASS AC-CRS-01 search filters the course library
+PASS AC-CRS-01 search filters to the matching course
+PASS AC-CRS-01 a search with no match shows an empty result state
+PASS AC-CRS-01 the library groups courses by their group name
+SHOT 06-courses-grouped.png
+PASS AC-CRS-02 the course home shows the path and every topic
+PASS AC-CRS-02 course home renders the title, goal summary, path and topics
+SHOT 07-course-home.png
+SHOT 08-lesson-stub.png
+PASS AC-CRT-11/AC-CRT-05 generation shows a real in-progress state
+PASS AC-CRT-06 generated lesson renders every block type returned by the model  sections=12 missing=
+SHOT 09-generated-lesson-blocks.png
+SHOT 09b-generated-lesson-blocks-lower.png
+PASS AC-CRS-08/CRT-10 lesson completion and blocks persist after a reload
+PASS AC-CRS-08 progress is recorded on the server  {"state":"completed","time_spent_seconds":5,"completed_at":"2026-12-24T16:05:22.150Z","last_seen_at":"2026-12-24T16:05:22.204Z"}
+SHOT 10-lesson-completed.png
+PASS AC-CRS-07/AC-CRS-02 the course path shows the completed lesson state after a refresh  Italian to B1 |  | Italian to B1 by 19 March · on pace, about 2 h 30 min a week |  | 1 of 3 lessons done | Continue | · | Lesson 2 · O
+SHOT 10b-course-path-completed.png
+PASS AC-CRT-08 the rewrite dialog opens for one block only
+PASS AC-CRT-08 rewriting one block leaves the other blocks unchanged
+PASS AC-CRT-08/AC-AI-06 the rewritten block is saved and survives a reload
+SHOT 11-rewritten-block.png
+PASS AC-CRT-07 History lists the generated and rewritten versions  History | Passato prossimo with essere |  | Today |  | Rewrote the analogy: simpler Latest | 00:05 · the model · just now | Generated | 00:05 · the generator · just now
+SHOT 12-history-preview.png
+PASS AC-CRT-07 restoring the generated version brings the original content back and persists
+PASS AC-CRT-11 a failed generation explains the failure and keeps the lesson recoverable
+SHOT 13-lesson-failed.png
+PASS AC-CRT-11/AC-CRT-06 retrying after a provider error produces the lesson, including its code block  sections=10
+SHOT 14-lesson-retry-ok.png
+SHOT 14b-code-block-rendered.png
+PASS AC-CRT-12 a reload mid-generation recovers to a readable lesson (no broken course)  status=ready blocks=12
+SHOT 15-lesson-after-interrupt.png
+PASS AC-CRT-10/AC-CRS-08 a phone sees the same lesson blocks and completed state on the same instance
+SHOT 16-lesson-phone-390.png
+PASS AC-UI-03 phone viewport: no horizontal scroll, bottom navigation present on the library  {"overflow":false,"nav":true}
+SHOT 16b-courses-phone-390.png
+PASS AC-CRT-10 a tablet on the same account sees the same course
+SHOT 17-course-tablet-768.png
+PASS AC-CRS-04 renaming a course persists across a reload
+PASS AC-CRS-05 archiving removes the course from the active shelf
+PASS AC-CRS-05 the archived course is kept under Archived and can be found again
+SHOT 18-courses-archived.png
+PASS AC-CRS-05 restoring an archived course puts it back on the shelf
+PASS AC-CRS-06 deleting opens the official confirm dialog explaining what goes
+SHOT 19-delete-confirm.png
+PASS AC-CRS-06 cancelling the delete keeps the course
+PASS AC-CRS-05 deleting removes the course from the library and the server
+SHOT 20-course-deleted.png
+PASS AC-HOME-02 a new task appears in Today’s plan
+SHOT 21-today-task.png
+PASS AC-HOME-02 test deadline seeded through the API
+PASS AC-HOME-02 a completed task and a due deadline both show on Today after a refresh
+PASS AC-HOME-02 postponing a task removes it from today after a refresh
+SHOT 22-today-after-refresh.png
+PASS AC-HOME-06 Today Ask Bili returns an answer from the configured model
+SHOT 23-today-ask-answer.png
+PASS AC-HOME-06 the answer is saved and reopens with its chat
+PASS AC-HOME-06/AC-CRT-11 a provider failure shows a clear error with a retry action
+SHOT 24-chat-provider-error.png
+PASS AC-HOME-06 retrying after the provider recovers returns the real answer
+SHOT 25-chat-retry-ok.png
+PASS zero requests left the instance (no bilimind.com, no third party)
+e2e-m2a: all checks passed

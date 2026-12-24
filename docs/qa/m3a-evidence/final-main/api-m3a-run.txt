@@ -1,0 +1,23 @@
+﻿
+ RUN  v5.0.3 apps/web
+
+ ✓ test/m3a-acceptance.test.ts > M3-A notes and whiteboards (AC-NOTE-01/05, CRS-03 data) > notes and boards: create, file, nest, pin, filter, delete and tombstones persist across a restart 424ms
+ ✓ test/m3a-acceptance.test.ts > M3-A document sync (AC-NOTE-04, AC-BRD-08, AC-DATA-03) > page documents merge two devices' Yjs updates without loss, compact, and survive a restart 346ms
+ ✓ test/m3a-acceptance.test.ts > M3-A document sync (AC-NOTE-04, AC-BRD-08, AC-DATA-03) > two devices: field-level PATCHes merge; a raw whole-row PATCH (which the SPA no longer sends) can still revert a field changed elsewhere 272ms
+ ✓ test/m3a-acceptance.test.ts > M3-A document sync (AC-NOTE-04, AC-BRD-08, AC-DATA-03) > DATA-03 guard: a concurrent pin on device A is kept when device B moves the same note with the field-level payload the SPA sends 254ms
+ ✓ test/m3a-acceptance.test.ts > M3-A AC-DATA-03 R4 concurrency guards (§9.7 criteria 3-6) > R4-3 same field: two devices rename one note and both converge on the last write, with one row 264ms
+ ✓ test/m3a-acceptance.test.ts > M3-A AC-DATA-03 R4 concurrency guards (§9.7 criteria 3-6) > R4-4 delete vs stale edit: a stale edit cannot resurrect a deleted note; PATCH is 404 and the POST fallback is 409 372ms
+ ✓ test/m3a-acceptance.test.ts > M3-A AC-DATA-03 R4 concurrency guards (§9.7 criteria 3-6) > R4-5 card order: a late older review never overwrites a newer review, and a replayed review lands once 287ms
+ ✓ test/m3a-acceptance.test.ts > M3-A AC-DATA-03 R4 concurrency guards (§9.7 criteria 3-6) > R4-6 lesson time: study seconds from two devices are summed on the lesson progress 245ms
+ ✓ test/m3a-acceptance.test.ts > M3-A notes AI and course map (AC-NOTE-07, AC-AI-09, AC-BRD-07) > gaps compares notes with the class material, keeps only gaps whose quote is really in it, and never calls the model without material 2065ms
+ ✓ test/m3a-acceptance.test.ts > M3-A notes AI and course map (AC-NOTE-07, AC-AI-09, AC-BRD-07) > board map lays out the course topics with only quote-backed ideas, and refuses a board with no course 2041ms
+ ✓ test/m3a-acceptance.test.ts > M3-A chat actions and imports (AC-NOTE-03/06/08, AC-NOTE-09/11, AC-BRD-07 chat path) > chat offers a note, flashcards, a mind map and a quiz from the model's fenced actions, and stores them on the message 643ms
+ ✓ test/m3a-acceptance.test.ts > M3-A chat actions and imports (AC-NOTE-03/06/08, AC-NOTE-09/11, AC-BRD-07 chat path) > uploads keep readable documents and images, refuse script-bearing html with a reason, and serve the bytes back 376ms
+ ✓ test/m3a-acceptance.test.ts > M3-A D-1 file links and media cookie boundary (DEV-66) > builds file links on the instance origin and accepts the session cookie only on GET/HEAD file routes 914ms
+
+ Test Files  1 passed (1)
+      Tests  13 passed (13)
+   Start at  00:08:00
+   Duration  10.85s (tests 79%, import 14%, transform 7%)
+
+

@@ -1,0 +1,7 @@
+PASS O-2 precondition: fresh untemplated course board opens with one placeholder root named after it  mind=1 roots=1 root=["Biology map"] starterMarked=true
+PASS D-7 failed map keeps the reason and offers one in-popover retry control (data-act=retry-map)  errorSeen=true alert=1 retryButtons=1 retryAct=1 focus=retry-map buttons=["","Try again"]
+PASS O-2 failed map leaves the starter board untouched (one placeholder root, no second tree)  mind=1 roots=1 root=["Biology map"]
+PASS D-7 clicking Try again in the same popover maps successfully (no close/reopen)  recovered=true mapCalls=1 popoverText="Mapped Learning how to learn 7 ideas from 6 topics. Each one names its week or slide. Show the map Undo"
+PASS O-2 the map replaces the placeholder root: one tree, root is the course title, placeholder gone, mark cleared  mind=8 roots=1 root=["Learning how to learn"] source=Learning how to learn placeholderGone=true starterMarked=false texts=["Learning how to learn","How memory works","Working memory limits","Retrieval practice","Spacing your practice","Interleaving","Explaining it in your own words","Focus, breaks and getting started"]
+PASS D-7 a second failure on an already-mapped board retries in place and keeps one tree  errorSeen=true retryButtons=1 recovered=true mind=8 roots=1 root=["Learning how to learn"]
+dev71 verify: all 6 checks pass
