@@ -9,6 +9,7 @@
 import { computeReadiness } from '../../../app/companion/readiness.ts'
 import { lessonsDone } from './lessons/attempts.ts'
 import { dropCourse } from './lessons/blocks.ts'
+import { ORIGIN } from './origin.ts'
 import { Invalid, RULES, UUID, validate } from './rules.ts'
 import { wireTime, type Collection, type Row, type Store } from './store.ts'
 import { zoneFor } from './zone.ts'
@@ -19,8 +20,6 @@ const TRACKED = ['kind', 'title', 'due_at', 'all_day', 'weight_pct', 'location',
 const BY_HAND = 'Added by you.'
 const EDITED_BY_HAND = 'Changed by you.'
 const STARTER_REF = 'starter:'
-
-export const ORIGIN = 'app://bilimind'
 
 export function emptyFsrs(at = Date.now()): Record<string, unknown> {
   return { due: new Date(at).toISOString(), stability: 0, difficulty: 0, elapsed_days: 0, scheduled_days: 0, learning_steps: 0, reps: 0, lapses: 0, state: 0 }
@@ -42,8 +41,8 @@ export function worldOf(store: Store) {
 }
 
 /** A row as the SPA's types describe it: what is derived goes on, what is private comes off. */
-export function wire(collection: Collection, row: Row): Row {
-  if (collection === 'items') return { ...row, file_url: row.meta?.path ? `${ORIGIN}/api/companion-files/${row.id}` : null }
+export function wire(collection: Collection, row: Row, origin = ORIGIN): Row {
+  if (collection === 'items') return { ...row, file_url: row.meta?.path ? `${origin}/api/companion-files/${row.id}` : null }
   if (collection === 'subjects') return { ...row, sample: String(row.source_ref ?? '').startsWith(STARTER_REF) }
   if (collection === 'checks') {
     // What would give the answer away stays here until it's marked, when `revealed` carries it.
@@ -276,7 +275,7 @@ function compare(collection: Collection): (a: Row, b: Row) => number {
   }
 }
 
-export function listRows(store: Store, collection: Collection, params: URLSearchParams): Row[] {
+export function listRows(store: Store, collection: Collection, params: URLSearchParams, origin = ORIGIN): Row[] {
   let rows = store.live(collection)
   for (const column of ['id', ...FILTERS[collection]]) {
     const value = params.get(column)
@@ -302,7 +301,7 @@ export function listRows(store: Store, collection: Collection, params: URLSearch
     bound('from', (a, b) => a >= b)
     bound('to', (a, b) => a <= b)
   }
-  return rows.sort(compare(collection)).map((r) => wire(collection, r))
+  return rows.sort(compare(collection)).map((r) => wire(collection, r, origin))
 }
 
 // ---------- the door ----------
