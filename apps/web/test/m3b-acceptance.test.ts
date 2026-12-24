@@ -225,12 +225,22 @@ describe('AC-PRC-01 / AC-PRC-04 assessment kinds and attempt history', () => {
 /* ---------- AC-PRC-05 / AC-AI-08: objective marking by code, subjective by rubric, failure never invents a score ---------- */
 
 describe('AC-PRC-09 code exercise boundary', () => {
-  it('a Python code block from the model is dropped by the generator: code exercises are JavaScript-only today', async () => {
+  it('a Python code block from the model is kept by the generator with its tests and a code item', async () => {
     const { h, token } = await start({ lesson: LESSON_PY })
     const { subjectId } = await seedCourse(h, token, ['Passato prossimo'])
     const { node } = await seedLesson(h, token, subjectId, 'Passato prossimo')
-    expect(node.blocks.some((b: any) => b.type === 'code')).toBe(false)
-    expect(node.assessments).toHaveLength(0)
+    const block = node.blocks.find((b: any) => b.type === 'code')
+    expect(block).toBeTruthy()
+    expect(block.payload).toMatchObject({
+      mode: 'function',
+      language: 'python',
+      starter_code: 'def add(a, b):\n    return a + b',
+      instructions_markdown: 'Return the sum.',
+      tests: [{ name: 'adds', call: 'add(1, 2)', expect: 3 }],
+    })
+    expect(node.assessments).toHaveLength(1)
+    expect(node.assessments[0]).toMatchObject({ kind: 'code', grader: 'deterministic', max_score: 100 })
+    expect(node.assessments[0]).not.toHaveProperty('answer_key')
   })
 })
 
