@@ -1,0 +1,13 @@
+
+> @bilimind/web@1.1.0 test C:\Users\BY9700\multica_workspaces\by9700-80b16ecd9b61\dev-86-6f23e16ea3f1\workdir\desktop\apps\web
+> node scripts/ensure-merged.mjs && vitest run
+
+
+ RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-86-6f23e16ea3f1/workdir/desktop/apps/web
+
+
+ Test Files  8 passed (8)
+      Tests  106 passed | 7 expected fail (113)
+   Start at  17:29:18
+   Duration  54.28s (tests 62%, import 20%, transform 17%)
+

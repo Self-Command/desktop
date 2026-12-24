@@ -7,6 +7,7 @@ import { computeReadiness } from '../../../app/companion/readiness.ts'
 import { currentZone, dayKey, setZone, shiftDay } from '../../../app/companion/time.ts'
 import { createAsker, readInput } from './ask/asker.ts'
 import { materialReader } from './ask/material.ts'
+import { calendarApi } from './calendar.ts'
 import { credentials, type Vault } from './credentials.ts'
 import { proofApi } from './proof/routes.ts'
 import { folderBuilds, type FolderDeps } from './lessons/folder.ts'
@@ -17,15 +18,18 @@ import { createWriter } from './lessons/writer.ts'
 import { NOTION_PICKER_UNAVAILABLE, importNotionZip, notionStatus } from './imports/notion.ts'
 import { integrationsApi, type IntegrationOptions } from './integrations/api.ts'
 import { listNotifications, markRead } from './notifications.ts'
-import { empty, json, message, notFound, ok } from './respond.ts'
+import { empty, json, message, notFound, ok, UpstreamError } from './respond.ts'
 import { removeStarterKit, seedStarterKit } from './starter.ts'
 import { setCaps, spendView } from './spend.ts'
+import { searchStore } from './search.ts'
 import { rebuild } from './planner.ts'
 import { Invalid, UUID } from './rules.ts'
 import { createRow, deleteRow, instantOf, isWritable, listRows, updateRow, validated, wire, worldOf } from './rows.ts'
 import { ORIGIN } from './origin.ts'
 import { COLLECTIONS, openStore, wireTime, type Collection, type Row, type Store } from './store.ts'
 import { todayView } from './today.ts'
+import { unfurlLink, hostOf } from './unfurl.ts'
+import { usageView } from './usage.ts'
 import { zoneFor } from './zone.ts'
 
 const MAX_UPDATE_BYTES = 2_000_000
@@ -56,6 +60,12 @@ export interface ApiOptions {
   observe?: (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => void
   /** Third-party integrations: optional YouTube key, a Classroom source, test fetch. Absent means nothing configured. */
   integrations?: IntegrationOptions
+  /** Tests only: stand in for the SSRF-guarded fetcher used by link previews and calendar imports. */
+  unfurlFetch?: typeof fetch
+  /** Tests only: force the search scan path to exercise the degraded ladder. */
+  disableFts?: boolean
+  /** Tests only: a virtual clock for calendar feeds/imports. */
+  now?: () => number
 }
 
 // ---------- the one local user ----------
@@ -206,6 +216,14 @@ export function createApi(options: ApiOptions) {
   mkdirSync(filesDir, { recursive: true })
   const store = openStore(join(options.dataDir, 'companion.db'))
   const keys = credentials(options.dataDir, options.configDir, options.vault, options.baseUrl)
+  const note = (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => {
+    try { options.observe?.(event) } catch { /* logging must never fail the operation */ }
+  }
+  const calendar = calendarApi(store, {
+    observe: note,
+    ...(options.unfurlFetch ? { fetch: options.unfurlFetch } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  })
   const name = options.userName
   const reader = materialReader(store, filesDir)
   const folders = folderBuilds(store, { dataDir: options.dataDir, filesDir, zone: () => zoneFor(store), ...(options.folders ? { host: options.folders } : {}) })
@@ -238,11 +256,7 @@ export function createApi(options: ApiOptions) {
     })
   }
 
-  const note = (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => {
-    try { options.observe?.(event) } catch { /* logging must never fail the operation */ }
-  }
   const integrations = integrationsApi(store, { observe: note, ...options.integrations })
-
   /** A row of the collection, or the 404 the hosted API gives for one that isn't there. */
   function byId(collection: Collection, id: string, what = 'Not found.'): Row | Response {
     if (!UUID.test(id)) return notFound(what)
@@ -257,6 +271,8 @@ export function createApi(options: ApiOptions) {
     if (method === 'POST' && path === '/companion/items/upload') return uploadItem(req, origin)
     if (method === 'POST' && path === '/companion/imports/notion') return notionZip(req)
     if (method === 'POST' && path === '/companion/ask') return ask(req)
+    if (method === 'POST' && path === '/companion/links/unfurl') return unfurl(req)
+    if (method === 'POST' && path === '/companion/ingest/ics') return calendar.ingest(req)
     if (method === 'POST' && path === '/companion/folders/pick') return ok(await folders.pick())
     const proved = await proof.early(req, method, path)
     if (proved) return proved
@@ -405,6 +421,28 @@ export function createApi(options: ApiOptions) {
     })
   }
 
+  /** `POST /companion/links/unfurl`: read a public web page's title, picture, summary and embed URL. */
+  async function unfurl(req: Request): Promise<Response> {
+    let body: Record<string, any>
+    try {
+      const text = await req.text()
+      body = text ? JSON.parse(text) as Record<string, any> : {}
+    } catch {
+      throw new Invalid({ url: ['That request could not be read.'] })
+    }
+    const started = Date.now()
+    const host = hostOf(body?.url)
+    try {
+      const preview = await unfurlLink(body?.url, options.unfurlFetch ? { fetch: options.unfurlFetch } : {})
+      note({ kind: 'links', action: 'unfurl', outcome: 'ok', provider: preview.provider, host, duration_ms: Date.now() - started })
+      return ok(preview)
+    } catch (error) {
+      const status = error instanceof UpstreamError ? error.status : 500
+      note({ kind: 'links', action: 'unfurl', outcome: status === 422 ? 'blocked' : 'error', host, status, duration_ms: Date.now() - started })
+      throw error
+    }
+  }
+
   /** The Notion export zip: one form field `file`, an optional `subject_id` where the pages go. */
   async function notionZip(req: Request): Promise<Response> {
     let form: FormData
@@ -426,6 +464,10 @@ export function createApi(options: ApiOptions) {
     const zone = currentZone()
     const key = `${method} ${path}`
 
+    // The calendar feed is the one route under /api a calendar client reads without a session: the token in the path is its only key.
+    const feedToken = calendar.feedTokenPath(path)
+    if (feedToken && (method === 'GET' || method === 'HEAD')) return calendar.feedResponse(feedToken)
+
     // The local user and the stubs that make the hosted app's account screens stand down.
     if (key === 'GET /auth/me') return json(me(store, name))
     if (key === 'PATCH /auth/profile') return json(updateProfile(store, name, input, note))
@@ -434,10 +476,21 @@ export function createApi(options: ApiOptions) {
       const meter = (m: string) => ({ meter: m, metered: false, plan_limit: null, plan_used: 0, plan_remaining: 0, topup_remaining: 0, remaining: null, percent_used: 0, unmetered: true })
       return ok({ lessons: meter('node_expansion'), illustrations: meter('illustration'), packs: [] })
     }
-    if (key === 'GET /companion/usage') {
-      const window = { percent: 0, resets_at: null }
-      return ok({ session: window, week: window, credits: 0, credits_expire_at: null, on: [], own_key: true, plan: 'local', packs: [] })
+    if (key === 'GET /search') {
+      const rawCourse = params.get('course_id')
+      let course: Row | null = null
+      if (rawCourse) {
+        course = UUID.test(rawCourse) ? store.get('subjects', rawCourse) : null
+        if (!course) return notFound('Course not found.')
+      }
+      const found = searchStore(store, params, { course, ...(options.disableFts ? { disableFts: true } : {}) })
+      const results = found.groups.reduce((sum, group) => sum + group.results.length, 0)
+      note({ kind: 'search', action: 'query', outcome: 'ok', groups: found.groups.length, results, took_ms: found.took_ms, degraded: found.degraded, retrieval: found.retrieval })
+      return ok(found)
     }
+    if (key === 'GET /companion/usage') return ok(usageView(options.configDir, options.now ? options.now() : Date.now()))
+    if (key === 'GET /companion/feed') return ok({ url: calendar.feedUrl(origin) })
+    if (key === 'POST /companion/feed') return ok({ url: calendar.rotateFeed(origin) })
     if (key === 'GET /notifications') return ok(listNotifications(store, Date.now(), note))
     const readMatch = path.match(/^\/notifications\/([^/]+)\/read$/)
     if (readMatch && method === 'POST') {
@@ -475,7 +528,7 @@ export function createApi(options: ApiOptions) {
       removeStarterKit(store)
       return empty()
     }
-    if (key === 'GET /companion/spending') return ok({ ...spendView(store, keys.keyState(), options.configDir), building_from_folder: folders.running() })
+    if (key === 'GET /companion/spending') return ok({ ...spendView(store, keys.keyState(), options.configDir, options.now ? options.now() : Date.now()), building_from_folder: folders.running() })
     if (key === 'DELETE /companion/folders/build') return folders.stop() ? empty() : notFound('Nothing is being built.')
     if (key === 'PUT /companion/spending/caps') {
       const caps = setCaps(options.configDir, input)
@@ -641,6 +694,7 @@ export function createApi(options: ApiOptions) {
         return await route(req, url, path, requestOrigin(req))
       } catch (error) {
         if (error instanceof Invalid) return json({ message: error.message, errors: error.errors }, 422)
+        if (error instanceof UpstreamError) return message(error.message, error.status)
         console.error('api', req.method, path, error)
         return message('Something went wrong on this computer.', 500)
       }
