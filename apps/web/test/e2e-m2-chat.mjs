@@ -880,6 +880,36 @@ try {
       await contextD.close()
     })
 
+    // -------- AC-CHAT-08: a failed save rolls back and tells the learner --------
+    await runSection('quiz-save-failure', async () => {
+      const threadId = seeded.quizThread
+      const messageId = seeded.quizMessage
+      const quizPath = `/app/chat/${threadId}`
+      const before = (await quizActionOf(threadId, messageId)).action
+      const contextE = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
+      const pageE = await contextE.newPage()
+      track(pageE)
+      watchErrors(pageE, 'E')
+      await pageE.goto(`${base}${quizPath}`)
+      await pageE.waitForURL((url) => url.pathname === '/login', { timeout: 15_000 })
+      await login(pageE)
+      await pageE.waitForURL((url) => url.pathname === quizPath, { timeout: 15_000 })
+      const quizE = pageE.getByRole('region', { name: 'Quiz' }).first()
+      await quizE.getByRole('button', { name: 'Again', exact: true }).waitFor({ timeout: 20_000 })
+      // Fail the next save from this page only.
+      await pageE.route('**/api/companion/ask/messages/*/quiz', (route) => route.abort())
+      await quizE.getByRole('button', { name: 'Again', exact: true }).click()
+      const toast = pageE.getByRole('status').getByText("Your answer wasn't saved")
+      const toastVisible = await toast.waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
+      const quizEText = await quizE.innerText()
+      const quizEButtons = await quizE.locator('button').allInnerTexts()
+      const after = (await quizActionOf(threadId, messageId)).action
+      check('AC-CHAT-08 a failed save tells the learner and rolls back to the saved score', toastVisible && quizEText.includes('1 of 2') && quizEButtons.some((b) => b.includes('Make cards of the one I missed')) && !quizEButtons.some((b) => /Show the answer/.test(b)) && JSON.stringify(after?.marks) === JSON.stringify(before?.marks), `toast=${toastVisible} buttons=${quizEButtons.join('|')} server marks=${JSON.stringify(after?.marks)}`)
+      await pageE.unroute('**/api/companion/ask/messages/*/quiz')
+      await shot(pageE, '09d-chat-quiz-save-failed')
+      await contextE.close()
+    })
+
     // -------- AC-CHAT-09 / AC-AI-10 / AC-AI-11: visuals, 2D + 3D, save & reopen --------
     await runSection('visuals', async () => {
       await pageA.goto(`${base}/app/chat`)
