@@ -3,8 +3,8 @@
 // self-hosted web host.
 //
 // Runs the real apps/web/dist/main.cjs with the built SPA and a real Chromium-based browser, against the sample
-// content seeded by the host (no AI calls, no spend, no network). Checks that guard a known open gap are XFAIL: they
-// assert the expected behaviour, print XFAIL while the gap is there, and turn into a failing XPASS once fixed.
+// content seeded by the host (no AI calls, no spend, no network). The two export-entry guards (calendar .ics and
+// offline course page) were promoted to PASS in DEV-106; no XFAIL guards remain.
 //
 // Prerequisites (same as the CI web smoke job):
 //   pnpm --filter @bilimind/web spa && pnpm --filter @bilimind/web build
@@ -32,22 +32,11 @@ const dir = mkdtempSync(join(tmpdir(), 'bm-web-m4b-'))
 const PNG_BYTES = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
 let failed = 0
-let xfailed = 0
 let skipped = false
 const strict = process.env.BILIMIND_E2E_STRICT === '1' || process.env.CI === 'true'
 function check(name, ok, extra = '') {
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? `  ${extra}` : ''}`)
-}
-/** Guards an open gap: XFAIL while the expected behaviour is still missing, XPASS (and fails) once it works. */
-function xfail(name, ok, extra = '') {
-  if (ok) {
-    failed++
-    console.log(`XPASS ${name} (gap closed — drop the XFAIL guard)${extra ? `  ${extra}` : ''}`)
-  } else {
-    xfailed++
-    console.log(`XFAIL ${name}${extra ? `  ${extra}` : ''}`)
-  }
 }
 function shot(page, name, fullPage = false) {
   if (!screenshots) return Promise.resolve()
@@ -204,6 +193,16 @@ try {
       const path = join(exportsDir, name)
       await dl.saveAs(path)
       return { name, path, bytes: readFileSync(path) }
+    }
+    // Reads a download without copying it into the evidence folder (the offline page is over 1 MB).
+    const captureDownload = async (action, timeout = 60_000) => {
+      const pending = pageA.waitForEvent('download', { timeout }).catch(() => null)
+      await action()
+      const dl = await pending
+      if (!dl) return null
+      const name = dl.suggestedFilename()
+      const path = await dl.path().catch(() => null)
+      return path ? { name, bytes: readFileSync(path) } : null
     }
     const openMenuAndClick = async (menuButton, itemPattern) => {
       await menuButton.click()
@@ -571,6 +570,8 @@ try {
       courseMenu = (await pageA.locator('[role=menuitem]').allInnerTexts()).map((t) => t.split('\n')[0].trim())
       await shot(pageA, '13-course-export-menu')
       check('course menu offers "Download this course"', courseMenu.includes('Download this course'), courseMenu.join(' | '))
+      check('AC-EXP-01 course menu offers the calendar (.ics) export', courseMenu.includes('Download calendar (.ics)'), courseMenu.join(' | '))
+      check('AC-EXP-03 course menu offers the offline single-file course page', courseMenu.includes('Download offline course page'), courseMenu.join(' | '))
 
       const pending = pageA.waitForEvent('download', { timeout: 30_000 }).catch(() => null)
       await pageA.getByRole('menuitem', { name: /Download this course/ }).click()
@@ -608,6 +609,49 @@ try {
         check('AC-EXP-02 course zip spreadsheet holds the deadline title', sheetXml.includes('M4 Quiz'), `${zipName} ${xlsxEntry}`)
       }
 
+      // The host's own exports from the same course menu (DEV-104/105/106): one course's calendar file and its offline page.
+      const ics = await downloadFrom(() => openMenuAndClick(actions, /Download calendar \(\.ics\)/))
+      const icsText = ics ? ics.bytes.toString('utf8') : ''
+      check('AC-EXP-01/02 course menu downloads a calendar (.ics) with the course deadlines and plan',
+        Boolean(ics) && ics.name === 'Learning how to learn – calendar.ics'
+        && icsText.includes('BEGIN:VCALENDAR') && icsText.includes('END:VCALENDAR')
+        && icsText.includes('VERSION:2.0') && icsText.includes('PRODID:-//BiliMind//Self-hosted Calendar//EN')
+        && icsText.includes('X-WR-CALNAME:Learning how to learn')
+        && icsText.includes('SUMMARY:Learning how to learn · M4 Quiz')
+        && icsText.includes('SUMMARY:Learning how to learn · M4 task'),
+        `${ics?.name ?? 'no download'} ${ics?.bytes.length ?? 0}B`)
+
+      const offline = await captureDownload(() => openMenuAndClick(actions, /Download offline course page/))
+      const html = offline ? offline.bytes.toString('utf8') : ''
+      const externalTag = /<(?:script|link|img)[^>]+(?:src|href)=["']?(?:https?:)?\/\//i.test(html)
+      check('AC-EXP-03 course menu downloads the offline course page as one self-contained HTML file',
+        Boolean(offline) && offline.name === 'Learning how to learn – offline.html'
+        && /^<!doctype html>/i.test(html.trimStart()) && html.includes('id="bm-assets"')
+        && html.includes('Learning how to learn') && html.includes('data:image/webp;base64,')
+        && !externalTag && !html.includes('__BM_COURSE__'),
+        `${offline?.name ?? 'no download'} ${offline?.bytes.length ?? 0}B`)
+
+      // A refused host export shows the reason, leaves no half file, and the menu retries once the host recovers.
+      await pageA.route('**/api/companion/export/course-offline.html*', (route) => route.fulfill({
+        status: 422,
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify({
+          code: 'course_empty',
+          message: 'This course has no written lessons to export yet.',
+          hint: 'Write or generate at least one lesson in this course, then export again.',
+          retryable: false,
+        }),
+      }))
+      const refusedDownload = pageA.waitForEvent('download', { timeout: 2000 }).catch(() => null)
+      await openMenuAndClick(actions, /Download offline course page/)
+      const refusalShown = await pageA.getByText('This course has no written lessons to export yet.').first().waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
+      const refusalHint = (await pageA.locator('body').innerText()).includes('Write or generate at least one lesson in this course, then export again.')
+      const refused = await refusedDownload
+      await pageA.unroute('**/api/companion/export/course-offline.html*')
+      check('AC-EXP-08 a refused host export shows the host reason and leaves no half file', refusalShown && refusalHint && refused === null, refused ? `partial download ${refused.suggestedFilename()}` : '')
+      const retried = await captureDownload(() => openMenuAndClick(actions, /Download offline course page/))
+      check('AC-EXP-08 the refused host export can be retried and then succeeds', Boolean(retried) && retried.name === 'Learning how to learn – offline.html', retried?.name ?? 'no download')
+
       // Deadlines view: CSV + spreadsheet (the Dates popover links to "All dates, and grades so far")
       await pageA.goto(`${base}/app/courses/${subject.id}`)
       const datesTab = pageA.getByRole('button', { name: /^Dates/ }).first()
@@ -626,6 +670,8 @@ try {
         } catch { sheetXmlOk = false }
       }
       check('AC-EXP-01/02 deadline spreadsheet downloads with the deadline row', Boolean(sheet) && sheet.name.endsWith('.xlsx') && sheetXmlOk, sheet?.name ?? 'no download')
+      const deadlineIcs = await downloadFrom(() => pageA.getByRole('button', { name: /^Calendar \(\.ics\)$/ }).first().click())
+      check('AC-EXP-01/02 deadlines view downloads the course calendar (.ics)', Boolean(deadlineIcs) && deadlineIcs.name === 'Learning how to learn – calendar.ics' && deadlineIcs.bytes.toString('utf8').includes('M4 Quiz'), deadlineIcs?.name ?? 'no download')
 
       // Tasks view: CSV + spreadsheet
       await pageA.goto(`${base}/app/tasks`)
@@ -639,12 +685,10 @@ try {
         check('AC-EXP-01/02 task CSV downloads with the task row', Boolean(tCsv) && tCsv.name.endsWith('.csv') && tCsv.bytes.toString('utf8').includes('M4 task'), tCsv?.name ?? 'no download')
         const tSheet = await downloadFrom(() => pageA.getByRole('button', { name: /^Spreadsheet$/ }).first().click())
         check('AC-EXP-01/02 tasks spreadsheet downloads', Boolean(tSheet) && tSheet.name.endsWith('.xlsx') && tSheet.bytes.length > 500, tSheet?.name ?? 'no download')
+        const tIcs = await downloadFrom(() => pageA.getByRole('button', { name: /^Calendar \(\.ics\)$/ }).first().click())
+        const tIcsText = tIcs ? tIcs.bytes.toString('utf8') : ''
+        check('AC-EXP-01/02 tasks view downloads the all-courses calendar (.ics)', Boolean(tIcs) && tIcs.name === 'BiliMind – calendar.ics' && tIcsText.includes('X-WR-CALNAME:BiliMind') && tIcsText.includes('M4 Quiz') && tIcsText.includes('M4 task'), tIcs?.name ?? 'no download')
       }
-
-      // Missing official formats on this main: offline single-file course page and a calendar (.ics) export.
-      const allMenus = [...pageMenu, ...boardMenu, ...courseMenu].join(' | ')
-      xfail('AC-EXP-01 export formats include a calendar file (.ics)', /\.ics|iCal|calendar file/i.test(allMenus))
-      xfail('AC-EXP-03 offline single-file course page export entry exists', /offline|single-file|player|course\.html/i.test(allMenus))
     })
 
     // -------- Export failure handling and progress (AC-EXP-08) --------
@@ -944,6 +988,17 @@ try {
       const dl = await pending
       check('AC-EXP-09 phone browser can export/download a page (Markdown) with no dead button', Boolean(dl) && dl.suggestedFilename() === 'Welcome to BiliMind.md', dl?.suggestedFilename() ?? 'no download')
       await shot(p, '21-phone-note-page')
+      // The course menu's host exports are reachable from the phone sheet too (DEV-106).
+      await p.goto(`${base}/app/courses/${subject.id}`)
+      const phoneActions = p.getByRole('button', { name: 'Course actions' }).first()
+      await phoneActions.waitFor({ timeout: 20_000 })
+      await phoneActions.click()
+      const phoneIcsButton = p.getByRole('button', { name: 'Download calendar (.ics)', exact: true }).first()
+      await phoneIcsButton.waitFor({ timeout: 10_000 })
+      const phoneIcsPending = p.waitForEvent('download', { timeout: 30_000 }).catch(() => null)
+      await phoneIcsButton.click()
+      const phoneIcs = await phoneIcsPending
+      check('AC-EXP-09 phone browser downloads the course calendar (.ics) from the course menu', Boolean(phoneIcs) && phoneIcs.suggestedFilename() === 'Learning how to learn – calendar.ics', phoneIcs?.suggestedFilename() ?? 'no download')
       await p.goto(`${base}/app/settings`)
       await p.getByRole('heading', { level: 2, name: 'Usage' }).waitFor({ timeout: 20_000 })
       const phoneUsageOverflow = await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
@@ -1114,5 +1169,5 @@ if (skipped) {
   console.log('e2e-m4b: skipped (no browser run; set BILIMIND_E2E_STRICT=1 to make a skip fail)')
   process.exit(0)
 }
-console.log(`e2e-m4b: ${failed === 0 ? 'all checks passed' : `${failed} check(s) failed`}${xfailed ? ` (${xfailed} XFAIL guards)` : ''}`)
+console.log(`e2e-m4b: ${failed === 0 ? 'all checks passed' : `${failed} check(s) failed`}`)
 process.exit(failed === 0 ? 0 : 1)
