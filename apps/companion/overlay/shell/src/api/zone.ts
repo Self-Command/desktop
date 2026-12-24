@@ -1,5 +1,5 @@
 // Whose clock "today" is read on: the active goal's zone (a term before a self-study goal, because the timetable is
-// the thing that has to be right), else this computer's.
+// the thing that has to be right), else the zone saved in Settings, else this computer's.
 import { browserZone } from '../../../app/companion/time.ts'
 import type { Store } from './store.ts'
 
@@ -19,7 +19,9 @@ export function zoneFor(store: Store): string {
   const goal = store.live('goals')
     .filter((g) => g.status === 'active')
     .sort((a, b) => Number(b.kind === 'term') - Number(a.kind === 'term') || String(a.created_at).localeCompare(String(b.created_at)))[0]
-  return isZone(goal?.timezone) ? goal.timezone : browserZone()
+  if (isZone(goal?.timezone)) return goal.timezone
+  const saved = store.getMeta<{ preferences?: { companion?: { timezone?: unknown } } }>('user')?.preferences?.companion?.timezone
+  return isZone(saved) ? saved : browserZone()
 }
 
 function offsetMs(at: number, zone: string): number {
