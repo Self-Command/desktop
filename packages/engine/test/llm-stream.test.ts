@@ -10,7 +10,7 @@ const dir = mkdtempSync(join(tmpdir(), 'bm-stream-'));
 const cfg: EngineConfig = {
   provider: 'deepseek', baseUrl: 'https://llm.test', apiKey: 'sk-test-0000', keySource: 'none',
   models: { fast: 'deepseek-flash', reasoning: 'deepseek-v4-pro' }, userDir: dir, ledgerPath: join(dir, 'ledger.jsonl'),
-  caps: { runUsd: 1, dayUsd: 1 }, reserveUsd: { deepseek: 0, openrouter: 0, bilimind: 0 }, demoDay: false,
+  caps: { runUsd: 1, dayUsd: 1 }, reserveUsd: { deepseek: 0, openrouter: 0, bilimind: 0, custom: 0 }, demoDay: false,
 };
 const sse = (...pieces: string[]): Response => new Response(
   pieces.map(p => `data: ${JSON.stringify({ choices: [{ delta: { content: p } }] })}\n\n`).join('')

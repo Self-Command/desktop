@@ -85,8 +85,11 @@ export interface CoursePaths {
 }
 
 // ---------- config.ts ----------
-/** 'bilimind' = BiliMind free: the owner's key-less OpenAI-compatible proxy (OpenRouter shape, no Authorization header). */
-export type ProviderId = 'deepseek' | 'openrouter' | 'bilimind';
+/**
+ * 'bilimind' = BiliMind free: the owner's key-less OpenAI-compatible proxy (OpenRouter shape, no Authorization header).
+ * 'custom' = the learner's own OpenAI-compatible endpoint; baseUrl and both models come from the credential, never a preset.
+ */
+export type ProviderId = 'deepseek' | 'openrouter' | 'bilimind' | 'custom';
 export interface EngineConfig {
   provider: ProviderId;
   baseUrl: string;                // 'https://api.deepseek.com' | 'https://openrouter.ai/api/v1' | 'https://desktop-api.bilimind.com/v1'

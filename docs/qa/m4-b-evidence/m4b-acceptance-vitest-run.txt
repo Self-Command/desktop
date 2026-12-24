@@ -1,0 +1,39 @@
+
+ RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-87-4e8f03347a3e/workdir/desktop/apps/web
+
+ ✓ test/m4b-acceptance.test.ts > AC-SET-12 settings → Usage shows the real ledger > usage reports the ledger spend that Spending already shows 1118ms
+ ✓ test/m4b-acceptance.test.ts > AC-SET-11 custom OpenAI-compatible provider > refuses the official bilimind provider and never echoes a full key 784ms
+ ✓ test/m4b-acceptance.test.ts > AC-SET-11 custom OpenAI-compatible provider > accepts a custom base URL, fast/smart models and routes later requests to that endpoint 1014ms
+ ✓ test/m4b-acceptance.test.ts > AC-HOST-04 calendar subscription feed > a feed link can be made, returns valid ICS with courses/deadlines/plan, reflects changes, and rotates to invalidate the old link 1111ms
+ ✓ test/m4b-acceptance.test.ts > AC-EXP-07 / AC-DATA-10 / AC-SET-09 delete all data > has no data-deletion endpoint on this main (recorded gap; contract lands with DEV-90) 933ms
+ ✓ test/m4b-acceptance.test.ts > AC-DATA-04 uploaded files persist across reload, re-login, restart and storage move > keeps uploads downloadable with Range support after a host restart and after copying the data root 1500ms
+ ✓ test/m4b-acceptance.test.ts > AC-DATA-06 / AC-HOST-03 / AC-EXP-06 server backup and restore > the settings UI backup zip exists (Backup.vue wired to /app/settings) and carries settings too 1043ms
+ ✓ test/m4b-acceptance.test.ts > AC-DATA-06 / AC-HOST-03 / AC-EXP-06 server backup and restore > same environment: backup -> mutate -> restore brings back rows, files, settings, prefs, keys and caps 9919ms
+ ✓ test/m4b-acceptance.test.ts > AC-DATA-06 / AC-HOST-03 / AC-EXP-06 server backup and restore > fresh environment: an --include-secrets backup restores into a new data root with the same state 4544ms
+stderr | test/m4b-acceptance.test.ts > AC-DATA-08 storage write failure > a failed file write returns an error (not success), leaves no row behind, and a retry succeeds
+api POST /companion/items/upload Error: ENOENT: no such file or directory, open 'C:\Users\BY9700\AppData\Local\Temp\multica-claude-warm-536915439\tmp\bm-web-UdOP0x\data\files\f6aee6e0-9c18-417c-b7da-0d14c6945878.png'
+    at Object.openSync (node:fs:621:18)
+    at writeFileSync (node:fs:2496:35)
+    at C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-87-4e8f03347a3e/workdir/desktop/apps/companion/merged/shell/src/api/handler.ts:399:7
+    at Object.tx (C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-87-4e8f03347a3e/workdir/desktop/apps/companion/merged/shell/src/api/store.ts:180:21)
+    at uploadItem (C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-87-4e8f03347a3e/workdir/desktop/apps/companion/merged/shell/src/api/handler.ts:385:18)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at Object.handle (C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-87-4e8f03347a3e/workdir/desktop/apps/companion/merged/shell/src/api/handler.ts:684:16)
+    at handle (C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-87-4e8f03347a3e/workdir/desktop/apps/web/src/app.ts:348:24) {
+  errno: -4058,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: 'C:\\Users\\BY9700\\AppData\\Local\\Temp\\multica-claude-warm-536915439\\tmp\\bm-web-UdOP0x\\data\\files\\f6aee6e0-9c18-417c-b7da-0d14c6945878.png'
+}
+
+ ✓ test/m4b-acceptance.test.ts > AC-DATA-08 storage write failure > a failed file write returns an error (not success), leaves no row behind, and a retry succeeds 735ms
+ ✓ test/m4b-acceptance.test.ts > AC-SET-01 profile and preferences > saves name, locale, companion preferences, timezone/date format and reading settings across a restart 954ms
+ ✓ test/m4b-acceptance.test.ts > AC-SET-01 profile and preferences > accepts an avatar URL on the profile 650ms
+ ✓ test/m4b-acceptance.test.ts > AC-SET-10 preference switches change behaviour > "Make me try first" changes the assistant grounding and "Share my results" sends nothing anywhere 770ms
+ ✓ test/m4b-acceptance.test.ts > AC-DATA-07 upgrade path > reopens the database on restart, runs the legacy goal normalisation, and keeps the documented rollback scripts 1661ms
+
+ Test Files  1 passed (1)
+      Tests  12 passed | 2 expected fail (14)
+   Start at  02:51:43
+   Duration  64.74s (import 45%, tests 43%, transform 12%)
+
