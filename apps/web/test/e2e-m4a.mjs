@@ -297,7 +297,6 @@ try {
     })
 
     /* ---------- AC-CRT-04: build from a folder ---------- */
-    // The folder backend API is DEV-95; the SPA entry lands in DEV-98, so these browser guards stay XFAIL until the UI lands.
     await section('folder', async () => {
       await page.goto(`${base}/app`)
       const plus = page.locator('button[aria-label="Add files, notes, links and more"]:visible').first()
@@ -306,14 +305,16 @@ try {
       const menu = page.getByRole('menu', { name: /Add to the message/i })
       await menu.waitFor({ timeout: 8000 })
       await menu.getByRole('menuitem', { name: /Build from a folder/i }).click()
-      await page.getByText("Build from a folder isn't available yet").waitFor({ timeout: 8000 })
-      const bodyText = await page.getByRole('dialog').innerText()
-      check('AC-CRT-04 the folder row opens an honest unavailable dialog instead of a dead button', /cannot build a course from a folder yet/i.test(bodyText) && /Upload files/i.test(bodyText), bodyText.replace(/\s+/g, ' ').slice(0, 140))
-      await shot(page, '30-folder-unavailable.png')
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('heading', { name: 'Build from a folder' }).waitFor({ timeout: 8000 })
+      await dialog.getByText(/Server folders aren't available on this instance/).waitFor({ timeout: 8000 })
+      const bodyText = (await dialog.innerText()).replace(/\s+/g, ' ')
       const zipInput = await page.locator('input[type=file][accept*="zip"]').count()
-      xfail('AC-CRT-04 a folder zip picker is offered for building a course', zipInput > 0)
+      check('AC-CRT-04 the folder row opens the folder dialog with a zip upload and its limits', zipInput > 0 && /Up to 50 MB/.test(bodyText) && !/isn't available yet/.test(bodyText), bodyText.slice(0, 140))
+      check('AC-CRT-04 without BILIMIND_IMPORT_ROOT only the zip path is offered, with an honest note', /Upload a \.zip instead\./.test(bodyText) && (await dialog.locator('[role="tab"]').count()) === 0)
+      await shot(page, '30-folder-dialog.png')
       await page.getByRole('button', { name: 'Close', exact: true }).last().click()
-      await page.getByText("Build from a folder isn't available yet").waitFor({ state: 'hidden', timeout: 5000 })
+      await dialog.waitFor({ state: 'detached', timeout: 5000 })
     })
 
     /* ---------- AC-SRC-04 + AC-SRC-06: material uploads through the composer ---------- */
