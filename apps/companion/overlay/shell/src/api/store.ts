@@ -1,5 +1,6 @@
 // The local database. One table of JSON rows per the SPA's collections rather than a column per field: the rows are
 // the wire shape already, one person's data fits in memory, and the planner and readiness work on arrays anyway.
+import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -18,10 +19,34 @@ export const wireTime = (at: number | string): string =>
 
 export type Store = ReturnType<typeof openStore>
 
-export function openStore(path: string) {
-  const db = new DatabaseSync(path)
-  db.exec(`
-    PRAGMA journal_mode = WAL;
+/** Schema changes are numbered with SQLite's `PRAGMA user_version` and applied in order, one transaction each. */
+export interface Migration {
+  version: number
+  name: string
+  up(db: DatabaseSync): void
+}
+
+export class SchemaTooNewError extends Error {
+  readonly code = 'schema_newer'
+  readonly hint = 'Start the previous version of BiliMind with this data, or restore a backup made with this version.'
+  constructor(readonly found: number, readonly supported: number) {
+    super(`This database uses schema version ${found}, but this build supports up to ${supported}.`)
+    this.name = 'SchemaTooNewError'
+  }
+}
+
+export class MigrationFailedError extends Error {
+  readonly code = 'migration_failed'
+  readonly hint = 'The database was left at its previous schema version with its data unchanged. Start the previous version, or restore the pre-migration snapshot or an upgrade backup.'
+  constructor(readonly version: number, readonly migrationName: string, readonly from: number, cause: unknown) {
+    super(`Schema migration to version ${version} (${migrationName}) failed: ${cause instanceof Error ? cause.message : String(cause)}`)
+    this.name = 'MigrationFailedError'
+    this.cause = cause
+  }
+}
+
+// Version 1 is the original schema, so an unversioned (user_version 0) data root from an earlier build migrates into it.
+const BASELINE_SQL = `
     CREATE TABLE IF NOT EXISTS rows (
       collection TEXT NOT NULL,
       id TEXT NOT NULL,
@@ -77,9 +102,77 @@ export function openStore(path: string) {
       created_at TEXT NOT NULL,
       read_at TEXT
     );
-  `)
-  // Older builds stored a goal with no finish line as finish_kind 'none'; the column is nullable, so normalise them.
-  db.prepare(`UPDATE rows SET body = json_set(body, '$.finish_kind', NULL), updated_ms = ? WHERE collection = 'goals' AND json_extract(body, '$.finish_kind') = 'none'`).run(Date.now())
+`
+
+export const MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    name: 'baseline',
+    up(db) {
+      db.exec(BASELINE_SQL)
+    },
+  },
+]
+
+export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version
+
+export function userVersion(db: DatabaseSync): number {
+  const row = db.prepare('PRAGMA user_version').get() as Record<string, unknown> | undefined
+  return Number(row ? Object.values(row)[0] ?? 0 : 0)
+}
+
+/** The version recorded in a database file, or null when there is no file yet. A damaged file throws. */
+export function schemaVersionOf(path: string): number | null {
+  if (!existsSync(path)) return null
+  const db = new DatabaseSync(path, { readOnly: true })
+  try { return userVersion(db) } finally { db.close() }
+}
+
+export function migrate(db: DatabaseSync, migrations: Migration[] = MIGRATIONS): { from: number; to: number; applied: string[] } {
+  const ordered = [...migrations].sort((a, b) => a.version - b.version)
+  const target = ordered.at(-1)?.version ?? 0
+  const from = userVersion(db)
+  if (from > target) throw new SchemaTooNewError(from, target)
+  let at = from
+  const applied: string[] = []
+  for (const step of ordered.filter((m) => m.version > from)) {
+    if (step.version !== at + 1) throw new Error(`Schema migrations must be consecutive: expected version ${at + 1}, found ${step.version}.`)
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      step.up(db)
+      db.exec(`PRAGMA user_version = ${step.version}`)
+      db.exec('COMMIT')
+    } catch (error) {
+      try { db.exec('ROLLBACK') } catch { /* the migration failure is the error to report */ }
+      throw new MigrationFailedError(step.version, step.name, from, error)
+    }
+    at = step.version
+    applied.push(step.name)
+  }
+  return { from, to: at, applied }
+}
+
+export interface StoreOptions {
+  /** Tests only: a different migration list, to exercise an upgrade or a failed migration. */
+  migrations?: Migration[]
+}
+
+export function openStore(path: string, opts: StoreOptions = {}) {
+  const migrations = opts.migrations ?? MIGRATIONS
+  const db = new DatabaseSync(path)
+  try {
+    db.exec('PRAGMA busy_timeout = 5000;')
+    const target = migrations.reduce((max, m) => Math.max(max, m.version), 0)
+    const from = userVersion(db)
+    if (from > target) throw new SchemaTooNewError(from, target)
+    db.exec('PRAGMA journal_mode = WAL;')
+    if (from < target) migrate(db, migrations)
+    // Older builds stored a goal with no finish line as finish_kind 'none'; the column is nullable, so normalise them.
+    db.prepare(`UPDATE rows SET body = json_set(body, '$.finish_kind', NULL), updated_ms = ? WHERE collection = 'goals' AND json_extract(body, '$.finish_kind') = 'none'`).run(Date.now())
+  } catch (error) {
+    try { db.close() } catch { /* already failing */ }
+    throw error
+  }
 
   const parse = (rows: unknown[]) => rows.map((r) => JSON.parse((r as { body: string }).body) as Row)
   let mutations = 0

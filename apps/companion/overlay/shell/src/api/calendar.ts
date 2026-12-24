@@ -11,7 +11,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { isIP } from 'node:net'
 import { daysBetween, mondayOf, shiftDay, weekdayOf } from '../../../app/companion/time.ts'
 import { isBiliMindHost, isPrivateAddress, publicFetchFollowing } from './ask/public-fetch.ts'
-import { notFound, ok, UpstreamError } from './respond.ts'
+import { json, notFound, ok, UpstreamError } from './respond.ts'
 import { createRow, wire } from './rows.ts'
 import { Invalid, UUID } from './rules.ts'
 import { wireTime, type Row, type Store } from './store.ts'
@@ -101,8 +101,26 @@ interface FeedEvent {
   updatedAt: string | null
 }
 
-/** The subscribed calendar's content: classes, deadlines and undone plan tasks from the live store. */
-export function renderFeed(store: Store, now: number, zone = zoneFor(store)): { body: string; events: number } {
+export interface FeedRenderOptions {
+  /** One course's subject id: only rows filed under it. Absent: every course plus unfiled rows. */
+  subjectId?: string | null
+  /** X-WR-CALNAME; defaults to "BiliMind". */
+  calName?: string
+  /** Subscription hints (REFRESH-INTERVAL / X-PUBLISHED-TTL). Off for a one-off export. */
+  subscribe?: boolean
+}
+
+export interface FeedCounts {
+  classes: number
+  deadlines: number
+  tasks: number
+}
+
+/** The calendar's content: classes, deadlines and undone plan tasks from the live store. */
+export function renderFeed(store: Store, now: number, zone = zoneFor(store), options: FeedRenderOptions = {}): { body: string; events: number; counts: FeedCounts } {
+  const scope = options.subjectId ?? null
+  const inScope = (subjectId: unknown): boolean => scope === null || subjectId === scope
+  const counts: FeedCounts = { classes: 0, deadlines: 0, tasks: 0 }
   const subjects = new Map(store.live('subjects').map((s) => [s.id, s]))
   const headOf = (subjectId: unknown): string => {
     const subject = typeof subjectId === 'string' ? subjects.get(subjectId) : undefined
@@ -111,7 +129,7 @@ export function renderFeed(store: Store, now: number, zone = zoneFor(store)): { 
   const events: FeedEvent[] = []
 
   for (const s of store.live('sessions')) {
-    if (s.cancelled) continue
+    if (s.cancelled || !inScope(s.subject_id)) continue
     const start = Date.parse(String(s.starts_at ?? ''))
     const end = Date.parse(String(s.ends_at ?? ''))
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue
@@ -124,10 +142,11 @@ export function renderFeed(store: Store, now: number, zone = zoneFor(store)): { 
       categories: 'Class',
       startMs: start, endMs: end, startDate: null, endDate: null, updatedAt: isoOf(s.updated_at),
     })
+    counts.classes++
   }
 
   for (const d of store.live('deadlines')) {
-    if (d.status === 'cancelled') continue
+    if (d.status === 'cancelled' || !inScope(d.subject_id)) continue
     const due = Date.parse(String(d.due_at ?? ''))
     if (!Number.isFinite(due)) continue
     const summary = [headOf(d.subject_id), String(d.title ?? 'Deadline')].filter(Boolean).join(' · ')
@@ -140,13 +159,14 @@ export function renderFeed(store: Store, now: number, zone = zoneFor(store)): { 
     } else {
       events.push({ uid: `deadline-${d.id}@bilimind`, summary, description: bits.join(' · '), location: d.location ?? null, categories: 'Deadline', startMs: due, endMs: due + 30 * 60_000, startDate: null, endDate: null, updatedAt: isoOf(d.updated_at) })
     }
+    counts.deadlines++
   }
 
   const today = partsIn(now, zone).dateKey
   const from = shiftDay(today, -7)
   const to = shiftDay(today, 42)
   for (const t of store.live('plan-tasks')) {
-    if (t.done_at) continue
+    if (t.done_at || !inScope(t.subject_id)) continue
     const date = typeof t.date === 'string' ? t.date.slice(0, 10) : ''
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < from || date > to) continue
     const summary = [headOf(t.subject_id), String(t.title ?? 'Study')].filter(Boolean).join(' · ')
@@ -160,6 +180,7 @@ export function renderFeed(store: Store, now: number, zone = zoneFor(store)): { 
     } else {
       events.push({ uid: `task-${t.id}@bilimind`, summary, description, location: null, categories: 'Plan', startMs: null, endMs: null, startDate: date, endDate: shiftDay(date, 1), updatedAt: isoOf(t.updated_at) })
     }
+    counts.tasks++
   }
 
   const stamp = Math.max(now, 0)
@@ -173,10 +194,9 @@ export function renderFeed(store: Store, now: number, zone = zoneFor(store)): { 
     'PRODID:-//BiliMind//Self-hosted Calendar//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'X-WR-CALNAME:BiliMind',
-    'REFRESH-INTERVAL;VALUE=DURATION:PT15M',
-    'X-PUBLISHED-TTL:PT15M',
+    `X-WR-CALNAME:${escapeIcs(options.calName ?? 'BiliMind')}`,
   ]
+  if (options.subscribe !== false) lines.push('REFRESH-INTERVAL;VALUE=DURATION:PT15M', 'X-PUBLISHED-TTL:PT15M')
   for (const e of events) {
     const modified = e.updatedAt ? Date.parse(e.updatedAt) : NaN
     const seq = Number.isFinite(modified) ? Math.floor(modified / 1000) % 2147483647 : 0
@@ -194,7 +214,35 @@ export function renderFeed(store: Store, now: number, zone = zoneFor(store)): { 
     lines.push(`SEQUENCE:${seq}`, 'END:VEVENT')
   }
   lines.push('END:VCALENDAR')
-  return { body: `${lines.map(foldLine).join('\r\n')}\r\n`, events: events.length }
+  return { body: `${lines.map(foldLine).join('\r\n')}\r\n`, events: events.length, counts }
+}
+
+// ---------------------------------------------------------------- export (download)
+
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i
+
+/** One title as a file name every system accepts; same rules as the SPA's export `fileName()`. */
+export function fileTitle(title: string, fallback = 'Course'): string {
+  const name = title
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s.]+|[\s.]+$/g, '')
+    .slice(0, 100)
+    .trim()
+  if (!name) return fallback
+  return WINDOWS_RESERVED.test(name) ? `${name}_` : name
+}
+
+/** The UTF-8 file name and an ASCII stand-in for clients that ignore `filename*`. */
+export function exportFileName(courseTitle: string | null): { name: string; ascii: string } {
+  const title = courseTitle === null ? 'BiliMind' : fileTitle(courseTitle)
+  const asciiTitle = title
+    .replace(/[^\x20-\x7e]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .replace(/-+/g, '-')
+    .replace(/^[\s.-]+|[\s.-]+$/g, '')
+  const asciiBase = /[A-Za-z0-9]/.test(asciiTitle) ? asciiTitle : courseTitle === null ? 'BiliMind' : 'Course'
+  return { name: `${title} – calendar.ics`, ascii: `${asciiBase} - calendar.ics` }
 }
 
 // ---------------------------------------------------------------- ICS parse
@@ -311,6 +359,13 @@ function parseRrule(value: string): ParsedRrule | null {
     untilMs: until && !until.allDay ? until.ms : null,
     count,
   }
+}
+
+/** True only when the unfolded text opens with a `BEGIN:VCALENDAR` line; prose that mentions the name is not a calendar. */
+function startsVcalendar(text: string): boolean {
+  const unfolded = text.replace(/^\uFEFF/, '').replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '')
+  const first = unfolded.split('\n').find((line) => line.trim() !== '')
+  return first !== undefined && first.trim().toUpperCase() === 'BEGIN:VCALENDAR'
 }
 
 /** Parse an `.ics` calendar (unfolding, nested components ignored, cancelled events skipped). */
@@ -444,13 +499,15 @@ function weeklySchedule(ev: ParsedIcsEvent, userZone: string, nowMs: number): We
   for (let date = startDate; date <= hardEnd && counted < 600; date = shiftDay(date, 1)) {
     const weekday = weekdayOf(date)
     if (!daySet.has(weekday)) continue
-    if (ev.exdates.includes(date)) continue
     const ms = msForDate(date)
     if (rrule.untilMs !== null && ms > rrule.untilMs) break
     counted++
-    if (!firstByDay.has(weekday)) firstByDay.set(weekday, { ms, dateKey: date })
-    last = { ms, dateKey: date }
-    if (date >= windowFrom && date <= windowTo && occurrences.length < 200) occurrences.push(ms)
+    // RFC 5545: COUNT bounds the RRULE occurrences; EXDATE then removes start times from that set.
+    if (!ev.exdates.includes(date)) {
+      if (!firstByDay.has(weekday)) firstByDay.set(weekday, { ms, dateKey: date })
+      last = { ms, dateKey: date }
+      if (date >= windowFrom && date <= windowTo && occurrences.length < 200) occurrences.push(ms)
+    }
     if (rrule.count !== null && counted >= rrule.count) break
   }
 
@@ -499,11 +556,10 @@ function expandOtherRecurrence(ev: ParsedIcsEvent, userZone: string, nowMs: numb
       const weekIndex = Math.floor(daysBetween(startMonday, mondayOf(date)) / 7)
       if (weekIndex % rrule.interval !== 0) continue
     }
-    if (ev.exdates.includes(date)) continue
     const ms = msForDate(date)
     if (rrule.untilMs !== null && ms > rrule.untilMs) break
     counted++
-    if (date >= windowFrom && date <= windowTo) out.push(ms)
+    if (!ev.exdates.includes(date) && date >= windowFrom && date <= windowTo) out.push(ms)
     if (rrule.count !== null && counted >= rrule.count) break
   }
   return out.sort((a, b) => a - b)
@@ -610,6 +666,45 @@ export function calendarApi(store: Store, deps: CalendarDeps = {}) {
         'content-disposition': 'inline; filename="bilimind.ics"',
         'cache-control': 'no-store',
         'x-content-type-options': 'nosniff',
+      },
+    })
+  }
+
+  /** `GET|HEAD /companion/export/calendar.ics`: the feed's events as a one-off downloadable file (needs a session). */
+  function exportResponse(params: URLSearchParams): Response {
+    const subjectParam = params.get('subject_id')
+    const courseParam = params.get('course_id')
+    if (subjectParam !== null && courseParam !== null && subjectParam !== courseParam) {
+      note({ kind: 'export', action: 'calendar.ics', outcome: 'error', reason: 'scope' })
+      const mismatch = ['course_id and subject_id must match.']
+      return json({ code: 'invalid_request', message: mismatch[0], retryable: false, errors: { subject_id: mismatch, course_id: mismatch } }, 422)
+    }
+    const raw = subjectParam ?? courseParam
+    let subject: Row | null = null
+    if (raw !== null) {
+      subject = UUID.test(raw) ? store.get('subjects', raw) : null
+      if (!subject) {
+        note({ kind: 'export', action: 'calendar.ics', outcome: 'error', reason: 'course' })
+        return json({ code: 'course_not_found', message: 'Course not found.', retryable: false }, 404)
+      }
+    }
+    const title = subject ? (String(subject.title ?? '').trim() || 'Course') : null
+    const options: FeedRenderOptions = { subscribe: false }
+    if (subject) {
+      options.subjectId = subject.id
+      options.calName = title ?? 'Course'
+    }
+    const { body, events, counts } = renderFeed(store, clock(), zoneFor(store), options)
+    const file = exportFileName(title)
+    note({ kind: 'export', action: 'calendar.ics', outcome: 'ok', scope: subject ? 'course' : 'all', events, ...counts })
+    return new Response(body, {
+      status: 200,
+      headers: {
+        'content-type': 'text/calendar; charset=utf-8',
+        'content-disposition': `attachment; filename="${file.ascii}"; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'content-length': String(Buffer.byteLength(body, 'utf8')),
       },
     })
   }
@@ -897,7 +992,7 @@ export function calendarApi(store: Store, deps: CalendarDeps = {}) {
         markConnectionError({ url: fetchUrl, importKey, label: connectionLabel(host) }, friendly)
         throw new UpstreamError(friendly, 502)
       }
-      if (!/BEGIN:VCALENDAR/i.test(body)) {
+      if (!startsVcalendar(body)) {
         const friendly = 'That link is not a calendar (.ics) feed.'
         markConnectionError({ url: fetchUrl, importKey, label: connectionLabel(host) }, friendly)
         throw new Invalid({ url: [friendly] })
@@ -908,7 +1003,7 @@ export function calendarApi(store: Store, deps: CalendarDeps = {}) {
       if (typeof input.ics_text !== 'string' || !input.ics_text.trim() || input.ics_text.length > MAX_ICS_TEXT) {
         throw new Invalid({ ics_text: ['Send the .ics text, up to 2,000,000 characters.'] })
       }
-      if (!/BEGIN:VCALENDAR/i.test(input.ics_text)) throw new Invalid({ ics_text: ['That text is not a calendar (.ics) file.'] })
+      if (!startsVcalendar(input.ics_text)) throw new Invalid({ ics_text: ['That text is not a calendar (.ics) file.'] })
       icsText = input.ics_text
       parsedText = parseIcs(icsText, zone)
       // Pasted text has no URL: a named calendar is the same source when pasted again after an edit.
@@ -927,6 +1022,7 @@ export function calendarApi(store: Store, deps: CalendarDeps = {}) {
     feedUrl,
     rotateFeed,
     feedResponse,
+    exportResponse,
     ingest,
     /** Matches `GET|HEAD /companion/feed/<token>.ics` (the only unauthenticated route under /api). */
     feedTokenPath(path: string): string | null {
