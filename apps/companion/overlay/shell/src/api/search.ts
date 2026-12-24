@@ -106,6 +106,17 @@ export function parseQuery(raw: string): ParsedQuery {
   return { phrases: phrases.filter((p) => p.length > 0), terms: [...new Set(terms)] }
 }
 
+const CJK_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu
+const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+
+/**
+ * CJK runs have no word spaces, so FTS would index "线性代数基础" as one token and miss a mid-run query like "代数".
+ * Splitting each CJK character into its own token lets a phrase query match any substring, as the scan path does.
+ */
+function ftsText(value: string): string {
+  return value.replace(CJK_RUN, (run) => ` ${[...run].join(' ')} `).replace(/\s+/g, ' ').trim()
+}
+
 function materialKind(kind: string): string {
   switch (kind) {
     case 'photo': return 'image'
@@ -283,7 +294,7 @@ function ensureIndex(store: Store, disableFts: boolean): IndexState {
       store.db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS companion_search USING fts5(key UNINDEXED, kind UNINDEXED, subject_id UNINDEXED, title, body, tokenize = 'unicode61 remove_diacritics 2')`)
       store.db.exec('DELETE FROM companion_search')
       const insert = store.db.prepare('INSERT INTO companion_search (key, kind, subject_id, title, body) VALUES (?, ?, ?, ?, ?)')
-      for (const doc of docs) insert.run(doc.key, doc.kind, doc.subjectId, doc.titleText, doc.body)
+      for (const doc of docs) insert.run(doc.key, doc.kind, doc.subjectId, ftsText(doc.titleText), ftsText(doc.body))
     } catch {
       fts = 'failed'
       try { store.db.exec('DROP TABLE IF EXISTS companion_search') } catch { /* the index stays absent; the scan answers */ }
@@ -302,18 +313,22 @@ interface Ranked {
 function ftsSearch(store: Store, state: IndexState, parsed: ParsedQuery, subjectId: string | null): Ranked[] {
   const byKey = new Map(state.docs.map((d) => [d.key, d]))
   const parts = [
-    ...parsed.phrases.map((p) => `"${p.replace(/"/g, '""')}"`),
-    ...parsed.terms.map((t) => `"${t.replace(/"/g, '""')}"*`),
+    ...parsed.phrases.map((p) => `"${ftsText(p).replace(/"/g, '""')}"`),
+    ...parsed.terms.map((t) => `"${ftsText(t).replace(/"/g, '""')}"*`),
   ]
   if (!parts.length) return []
   const match = parts.join(' AND ')
   const rows = (subjectId
     ? store.db.prepare('SELECT key, bm25(companion_search, 0, 0, 0, 8.0, 1.0) AS rank FROM companion_search WHERE companion_search MATCH ? AND subject_id = ? ORDER BY rank LIMIT ?').all(match, subjectId, MAX_MATCHES)
     : store.db.prepare('SELECT key, bm25(companion_search, 0, 0, 0, 8.0, 1.0) AS rank FROM companion_search WHERE companion_search MATCH ? ORDER BY rank LIMIT ?').all(match, MAX_MATCHES)) as { key: string; rank: number }[]
+  const cjkNeedles = [...parsed.phrases, ...parsed.terms].filter((s) => CJK_CHAR.test(s)).map((s) => s.toLowerCase())
   const out: Ranked[] = []
   for (const row of rows) {
     const doc = byKey.get(String(row.key))
-    if (doc) out.push({ doc, score: -Number(row.rank) })
+    if (!doc) continue
+    // FTS phrase matching ignores separators between tokens; keep the literal substring rule the scan path uses.
+    if (cjkNeedles.some((n) => !doc.titleText.toLowerCase().includes(n) && !doc.body.toLowerCase().includes(n))) continue
+    out.push({ doc, score: -Number(row.rank) })
   }
   return out
 }

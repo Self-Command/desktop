@@ -149,12 +149,14 @@ function absoluteHttp(raw: string | null | undefined, base: URL): string | null 
  * OG tags first, then Twitter cards, then `<title>` / meta description; the body's first paragraphs give `excerpt`.
  */
 export function parseLinkPreview(html: string, pageUrl: string): LinkPreviewData {
-  let parsedBase: URL
-  try { parsedBase = new URL(pageUrl) } catch { parsedBase = new URL('https://invalid.local/') }
+  let page: URL
+  try { page = new URL(pageUrl) } catch { page = new URL('https://invalid.local/') }
+  // `<base href>` only moves relative resource URLs; the preview's `url` stays the page's final URL.
+  let resourceBase = page
   const baseTag = html.match(/<base\b[^>]*>/i)
   if (baseTag) {
-    const href = absoluteHttp(attributes(baseTag[0]).href, parsedBase)
-    if (href) { try { parsedBase = new URL(href) } catch { /* keep the page URL */ } }
+    const href = absoluteHttp(attributes(baseTag[0]).href, page)
+    if (href) { try { resourceBase = new URL(href) } catch { /* keep the page URL */ } }
   }
 
   const meta: Record<string, string> = {}
@@ -176,10 +178,10 @@ export function parseLinkPreview(html: string, pageUrl: string): LinkPreviewData
   const siteName = text(first(meta['og:site_name'], meta['application-name']), 120)
   const type = text(first(meta['og:type']), 60)
   const imageRaw = first(meta['og:image:secure_url'], meta['og:image'], meta['twitter:image'], meta['twitter:image:src'])
-  const { provider, embed } = providerOf(parsedBase)
-  let thumbnail = absoluteHttp(imageRaw, parsedBase)
+  const { provider, embed } = providerOf(page)
+  let thumbnail = absoluteHttp(imageRaw, resourceBase)
   if (!thumbnail && provider === 'YouTube') {
-    const id = youtubeId(parsedBase)
+    const id = youtubeId(page)
     if (id) thumbnail = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
   }
 
@@ -205,7 +207,7 @@ export function parseLinkPreview(html: string, pageUrl: string): LinkPreviewData
   const finalExcerpt = excerpt ? (excerpt.length > TEXT_CAP ? `${excerpt.slice(0, TEXT_CAP - 1).trimEnd()}…` : excerpt) : null
 
   return {
-    url: parsedBase.toString(),
+    url: page.toString(),
     title,
     provider,
     thumbnail,

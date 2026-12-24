@@ -168,6 +168,13 @@ async function copy(): Promise<void> {
 
 const given = computed<AiAttachment[]>(() => props.message.attachments ?? [])
 
+/** A folder token (built from a folder) wears the folder glyph; everything else keeps its look. */
+function lookOf(a: AiAttachment): { icon: string; tone: string } {
+  const look = attachmentLook(a)
+  if (a.kind === 'moodle' && String(a.subject_id ?? '').startsWith('folder:')) return { ...look, icon: 'archive' }
+  return look
+}
+
 function canOpen(a: AiAttachment): boolean {
   if (a.kind === 'link' || a.kind === 'calendar') return Boolean(a.url)
   if (a.kind === 'moodle') return Boolean(a.subject_id && store.get('subjects', a.subject_id))
@@ -270,10 +277,10 @@ function stuck(): void {
         >
           <span
             class="grid size-7 shrink-0 place-items-center rounded-full bg-surface shadow-[0_0_0_1px_var(--border)]"
-            :class="attachmentLook(a).tone"
+            :class="lookOf(a).tone"
           >
             <CompanionIcon
-              :name="attachmentLook(a).icon"
+              :name="lookOf(a).icon"
               :size="14"
             />
           </span>
