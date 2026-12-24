@@ -504,13 +504,18 @@ try {
       await mcq.getByRole('radio', { name: /avere/ }).click()
       const mcqWrong = await submit(mcq)
       check('AC-PRC-01 mcq submits to the grading endpoint (wrong answer stored)', mcqWrong === 201, `status=${mcqWrong}`)
-      await mcq.getByRole('radio', { name: /essere/ }).click()
-      const mcqRight = await submit(mcq)
-      check('AC-PRC-01 mcq right answer submits', mcqRight === 201, `status=${mcqRight}`)
-      // DEFECT D-1: submitting an assessment in a lesson does not show its result until a reload.
-      const inSession = await pageA.waitForFunction(() => /Passed|Not yet/.test(document.querySelector('.lesson-section')?.parentElement?.innerText ?? ''), null, { timeout: 3000 }).then(() => true).catch(() => false)
-      xfail('DEFECT D-1 guard: a graded assessment shows its result in the same session, without a reload', inSession, 'the answer form returns and the block still says 0/10 passed until reload')
+      // D-1: a graded assessment shows its result at once, with a way to answer again.
+      const wrongShown = await mcq.getByText('Not yet', { exact: true }).waitFor({ timeout: 3000 }).then(() => true).catch(() => false)
+      check('AC-PRC-04 a wrong answer shows Not yet in the same session, without a reload', wrongShown, wrongShown ? '' : 'no Not yet in the block within 3s')
+      const tryAgain = mcq.getByRole('button', { name: 'Try again', exact: true })
+      check('AC-PRC-04 a wrong answer offers Try again in the same session', (await tryAgain.count()) > 0)
       await shot(pageA, '02-lesson-after-submit-reverted')
+      await tryAgain.click()
+      await mcq.getByRole('radio', { name: /essere/ }).click()
+      const mcqRight = await submit(mcq, 'Submit again')
+      check('AC-PRC-01 mcq right answer submits', mcqRight === 201, `status=${mcqRight}`)
+      const rightShown = await mcq.getByText('Passed', { exact: true }).waitFor({ timeout: 3000 }).then(() => true).catch(() => false)
+      check('AC-PRC-04 a passed answer shows Passed and Try a different answer at once, without a reload', rightShown && (await mcq.getByRole('button', { name: 'Try a different answer', exact: true }).count()) > 0, rightShown ? '' : 'no Passed in the block within 3s')
 
       const multi = card('Which verbs are motion verbs?')
       await multi.getByRole('checkbox', { name: /andare/ }).click()
@@ -558,8 +563,8 @@ try {
       await codeRun.click()
       await codeSection.getByText(/passing/).first().waitFor({ timeout: 30_000 })
       const codeRunText = await codeSection.innerText()
-      // DEFECT D-12: the JavaScript sandbox worker fails every run with QuickJSUseAfterFree.
-      xfail('DEFECT D-12 guard: a JavaScript code exercise runs its check in the browser sandbox (1/1 passing)', codeRunText.includes('1/1 passing'), (codeRunText.match(/QuickJSUseAfterFree[^\n·|]*|\d+\/\d+ passing/) ?? ['no result'])[0])
+      // D-12: the JavaScript sandbox runs the check instead of failing with QuickJSUseAfterFree.
+      check('AC-PRC-09 a JavaScript code exercise runs its check in the browser sandbox (1/1 passing)', codeRunText.includes('1/1 passing'), (codeRunText.match(/QuickJSUseAfterFree[^\n·|]*|\d+\/\d+ passing/) ?? ['no result'])[0])
       await shot(pageA, '03-code-exercise-run')
       const codeCard = card('Return the sum.')
       check('AC-PRC-01 code exercise submits the browser-reported results to the grader', (await submit(codeCard, 'Submit results')) === 201)
@@ -585,10 +590,10 @@ try {
       const projectAfter = await card('My day: Write six sentences about your day.').innerText()
       check('AC-PRC-01/AI-08 project is rubric-marked', projectAfter.includes('80 / 100') && projectAfter.includes('I wrote six sentences'))
       const codeAfter = await card('Return the sum.').innerText()
-      check('AC-PRC-01/PRC-04 the code attempt is stored and shown after a reload (marked Not yet, score kept)', /Not yet/.test(codeAfter), codeAfter.replace(/\s+/g, ' ').slice(0, 100))
+      check('AC-PRC-01/PRC-04 the code attempt is stored and shown after a reload (marked Passed, score kept)', /Passed/.test(codeAfter), codeAfter.replace(/\s+/g, ' ').slice(0, 100))
       const finalBody = await pageA.locator('body').innerText()
       check('AC-PRC-01 all eight quiz checks pass and show 8/8 passed', finalBody.includes('8/8 passed'), finalBody.replace(/\s+/g, ' ').match(/\d+\/\d+ passed/)?.[0] ?? '')
-      xfail('DEFECT D-12 guard: with the code check passing, all ten checks pass and the lesson completes itself', finalBody.includes('10/10 passed') || (finalBody.includes('You finished this lesson') && finalBody.includes('Completed')), finalBody.replace(/\s+/g, ' ').match(/\d+\/\d+ passed|\d+ of \d+ checks? passed/)?.[0] ?? '')
+      check('AC-PRC-09 with the code check passing, all ten checks pass and the lesson completes itself', finalBody.includes('10/10 passed') || (finalBody.includes('You finished this lesson') && finalBody.includes('Completed')), finalBody.replace(/\s+/g, ' ').match(/\d+\/\d+ passed|\d+ of \d+ checks? passed/)?.[0] ?? '')
       await shot(pageA, '04-lesson-results-after-reload')
     })
 
@@ -655,7 +660,7 @@ try {
       }
       pageA.on('request', countStart)
       const writesBefore = requests.filter((r) => r.kind === 'check_write').length
-      // A full page load opens the sitting once. Client-side entry fires startCheck twice (DEFECT D-11, guarded below).
+      // A full page load opens the sitting once; client-side entry (the teach-back click below) is guarded too.
       await pageA.goto(`${base}/app/check?subject=${seeded.subjectId}`)
       await waitText(pageA, 'Check yourself', 20_000)
       await waitText(pageA, '4 questions', 15_000)
@@ -742,7 +747,7 @@ try {
       await waitText(pageA, 'Explain Passato prossimo', 20_000)
       await pageA.waitForTimeout(1500)
       const entryWrites = requests.filter((r) => r.kind === 'check_write').length - writesBefore
-      xfail('DEFECT D-11 guard: opening a check from a lesson starts one sitting with one model call', entryStarts === 1 && entryWrites === 1, `POST /checks=${entryStarts} check_write=${entryWrites}`)
+      check('AC-PRC-03/PRC-11 opening a check from a lesson starts one sitting with one model call', entryStarts === 1 && entryWrites === 1, `POST /checks=${entryStarts} check_write=${entryWrites}`)
       pageA.off('request', countStart)
 
       // Continue from a full page load (one resumed sitting) so the offline-retry steps are deterministic.
@@ -771,7 +776,7 @@ try {
       const doneRows = rows.filter((c) => c.answered_at)
       const explainRow = doneRows.at(-1)
       check('AC-PRC-11 retrying after the connection is back marks the same check once', doneRows.length === 1 && explainRow?.result === 'right' && explainRow?.follow_up_answer === 'Because mangiare is not a verb of motion.', `answered=${doneRows.length} result=${explainRow?.result}`)
-      xfail('DEFECT D-11 guard: a teach-back sitting is one check, not a duplicate batch', rows.length === 1, `explain rows=${rows.length}`)
+      check('AC-PRC-11 a teach-back sitting is one check, not a duplicate batch', rows.length === 1, `explain rows=${rows.length}`)
       await shot(pageA, '15-check-mark-retried')
       // AC-PRC-06: the cited source opens the lesson it came from.
       const chip = pageA.getByRole('button', { name: 'Lesson · Passato prossimo' }).first()
