@@ -94,7 +94,6 @@ const ALL_BLOCK_TYPES = [
   'explainer', 'key_points', 'example', 'analogy', 'walkthrough', 'checklist', 'project', 'diagram', 'timeline',
   'comparison', 'reference_table', 'flashcards', 'scenario', 'worked_example', 'playground', 'quiz', 'misconception', 'reflection', 'code',
 ]
-const NON_CODE_TYPES = ALL_BLOCK_TYPES.filter((t) => t !== 'code')
 
 function lessonFor(user: string) {
   if (user.includes('- Title: Ordering food')) return LESSON_B
@@ -264,7 +263,7 @@ describe('M2-A lesson generation, blocks, editing and history (CRT-06/07/08/11/1
     const byType = new Map<string, any>()
     for (const node of nodes) for (const block of node.blocks) byType.set(block.type, block)
     // 19 types = ENABLED_TYPES (22) minus the voice types (audio, speaking, dialogue).
-    const missing = NON_CODE_TYPES.filter((t) => !byType.has(t))
+    const missing = ALL_BLOCK_TYPES.filter((t) => !byType.has(t))
     expect(missing).toEqual([])
     expect([...byType.keys()].filter((t) => ['audio', 'speaking', 'dialogue'].includes(t))).toEqual([])
     // Payloads arrive intact; interactive blocks carry their question.
@@ -277,14 +276,16 @@ describe('M2-A lesson generation, blocks, editing and history (CRT-06/07/08/11/1
     for (const node of nodes) expect(JSON.stringify(node)).not.toContain('correct_option_ids')
   }, 30_000)
 
-  // Defect D-1 (DEV-45 report, AC-CRT-06): a chat-created course is built by courseFor() with allows_code=false, so
-  // the prompt never offers a code block and stripCode() drops one the model returns. it.fails pins the expected
-  // behaviour; flip to it() and widen the 19-type check once D-1 is fixed.
-  it.fails('generates a code block in a course created from chat (defect D-1: allows_code is never set)', async () => {
+  // Regression guard for defect D-1 (fixed in PR #24, 8cc601d): chat-created courses allow code without being
+  // pushed to write it, so a code block the model returns is kept.
+  it('generates a code block in a course created from chat (D-1 guard)', async () => {
     const { h, token } = await start()
     const { bridge } = await lessonOf(h, token, 'Giving directions')
+    const course = (await api(h, token, 'GET', `/api/courses/${bridge.course_id}`)).json.data
+    expect(course.allows_code).toBe(true)
     const node = await expand(h, token, bridge)
     expect(node.blocks.map((b: any) => b.type)).toContain('code')
+    expect(node.blocks.find((b: any) => b.type === 'code').payload.instructions_markdown).toBe('Return the sum.')
   })
 
   it('a voice block the model returns is dropped, never stored', async () => {
@@ -665,11 +666,15 @@ describe('M2-A materials, extraction and Today (CRT-03, AI-04, HOME-02)', () => 
     expect((await api(h, token, 'GET', '/api/companion/today')).json.data.inbox_count).toBe(0)
   })
 
-  // Defect D-2 (DEV-45 report, AC-CRT-09 citation clause): a course created from uploads only links the items to the
-  // subject; chunksForLesson() reads course.folder (folder-built courses only), so the writer gets no grounding
-  // chunks and no block cites the material. it.fails pins the expected behaviour; flip to it() once D-2 is fixed.
-  it.fails('a course made from an uploaded PDF writes lessons that cite the material (defect D-2: no chunks reach the writer)', async () => {
-    const provider = await fakeProvider(replyFor())
+  // Regression guard for defect D-2 (fixed in PR #24, 8cc601d): a chat course made from uploads builds grounding
+  // chunks from its attached files, the writer prompt carries MATERIAL EXCERPTS, and returned citations are kept.
+  it('a course made from an uploaded PDF grounds its lessons in the material and keeps citations (D-2 guard)', async () => {
+    const cited = { blocks: LESSON_A.blocks.map((b, i) => (i === 0 ? { ...b, source_material_ids: [1] } : b)) }
+    const rewritten = { blocks: [{ type: 'explainer', payload: { markdown: 'Hash tables chain their collisions.' }, source_material_ids: [1] }] }
+    const provider = await fakeProvider(replyFor({
+      lesson: () => ({ pieces: [JSON.stringify(cited)] }),
+      rewrite: () => ({ pieces: [JSON.stringify(rewritten)] }),
+    }))
     providers.push(provider)
     const h = await startHost({ providerBaseUrl: provider.url })
     running.push(h)
@@ -691,11 +696,27 @@ describe('M2-A materials, extraction and Today (CRT-03, AI-04, HOME-02)', () => 
     await h.host.api.settled()
     const node = (await api(h, token, 'GET', `/api/nodes/${bridge.node_id}`)).json.data
     expect(node.status).toBe('ready')
-    // The lesson cites the PDF it was built from (source_material_ids point at a material chunk).
-    expect(node.blocks.some((b: any) => Array.isArray(b.source_material_ids) && b.source_material_ids.length > 0)).toBe(true)
+    // The prompt was grounded in the uploaded PDF and the returned citation was kept on the block.
+    const expandPrompt = String(provider.requests.filter((r) => String(r.body.messages.at(-1).content).includes('ARCHETYPE:')).at(-1)!.body.messages.at(-1).content)
+    expect(expandPrompt).toContain('MATERIAL EXCERPTS')
+    expect(expandPrompt).toContain('Hash tables resolve collisions with chaining.')
+    expect(node.blocks[0].source_material_ids).toEqual([1])
+
+    // A rewritten block is grounded in the same material and keeps the citation (AC-CRT-08 / AC-CRT-09).
+    const explainer = node.blocks.find((b: any) => b.type === 'explainer')
+    const rewrite = await api(h, token, 'POST', `/api/nodes/${node.id}/blocks/${explainer.id}/rewrite`, { instruction: 'shorter' })
+    expect(rewrite.status).toBe(202)
+    await h.host.api.settled()
+    const rewritePrompt = String(provider.requests.filter((r) => String(r.body.messages.at(-1).content).includes('THE PART TO REWRITE')).at(-1)!.body.messages.at(-1).content)
+    expect(rewritePrompt).toContain('MATERIAL EXCERPTS')
+    const after = (await api(h, token, 'GET', `/api/nodes/${node.id}`)).json.data
+    const rewrittenBlock = after.blocks.find((b: any) => b.id === explainer.id)
+    expect(rewrittenBlock.payload.markdown).toBe('Hash tables chain their collisions.')
+    expect(rewrittenBlock.source_material_ids).toEqual([1])
   }, 30_000)
 
-  it('reads an exam timetable PDF: extracts the exam for the student course and needs confirmation', async () => {    const row = '15/01/2027 09:00 DB101 Databases Hall A'
+  it('reads an exam timetable PDF: extracts the exam for the student course and needs confirmation', async () => {
+    const row = '15/01/2027 09:00 DB101 Databases Hall A'
     const { h, token } = await start({
       signals: () => ({ pieces: [JSON.stringify({ facts: [{ type: 'deadline.create', course_code: 'DB101', course_title: 'Databases', title: 'Final exam', kind: 'final', when: { day: 15, month: 1, year: 2027, time: '09:00' }, location: 'Hall A', weight_pct: 50, evidence: row }] })] }),
     })

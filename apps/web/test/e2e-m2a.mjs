@@ -115,6 +115,7 @@ const LESSON_B = { blocks: [
   ] },
   { type: 'misconception', payload: { belief: 'All past tense uses avere.', why_it_seems_right: 'Most verbs do.', what_is_true: 'Motion verbs take essere.', tell: 'If the verb is motion, check essere.' } },
   { type: 'reflection', payload: { prompt: 'Which verb will you check first?' } },
+  { type: 'code', payload: { mode: 'function', language: 'javascript', starter_code: 'function add(a, b) { return a + b; }', instructions_markdown: 'Return the sum.', tests: [{ name: 'adds', call: 'add(1, 2)', expect: 3 }] } },
 ] }
 
 let failChat = false
@@ -426,9 +427,16 @@ try {
     await steer.fill('shorter')
     await steer.press('Enter')
     await pageA.getByText('Pick the sentence.').waitFor({ timeout: 30_000 })
-    const retrySections = await pageA.locator('.lesson-section').count()
-    check('AC-CRT-11 retrying after a provider error produces the lesson', retrySections >= 9 && (await pageA.locator('main').innerText()).includes('Which helper does andare take?'))
+    await pageA.waitForFunction(() => (document.querySelector('main')?.innerText ?? '').includes('10 parts'), null, { timeout: 20_000 })
+    const retrySections = await pageA.locator('.lesson-section:visible').count()
+    const retryText = await pageA.locator('main').innerText()
+    check('AC-CRT-11/AC-CRT-06 retrying after a provider error produces the lesson, including its code block', retrySections === 10 && retryText.includes('Which helper does andare take?') && retryText.includes('Return the sum.'), `sections=${retrySections}`)
     await shot(pageA, '14-lesson-retry-ok.png', true)
+    const codeSection = pageA.locator('.lesson-section:visible').filter({ hasText: 'Return the sum.' }).first()
+    await codeSection.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await pageA.waitForTimeout(600)
+    await pageA.getByText('Return the sum.').last().waitFor({ timeout: 10_000 })
+    await shot(pageA, '14b-code-block-rendered.png')
 
     // --- AC-CRT-12: reloading mid-generation recovers without corruption ------------------------
     await pageA.goto(`${base}/app/courses/${italian.id}?open=lesson:${node3.id}`)
