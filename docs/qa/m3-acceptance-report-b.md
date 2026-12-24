@@ -14,7 +14,7 @@
 | 构建对象 | `apps/web/dist/main.cjs`（1.1.0，4823 KB）+ `pnpm --filter @bilimind/web spa` 生成的 SPA（`apiBase=/api`） |
 | 环境 | Windows 11 Pro for Workstations 10.0.26200（系统时区 `Asia/Shanghai`，UTC+8）· Node v24.22.2 · pnpm 10.18.1 · Chrome（playwright-core 1.64.1，headless，`channel: chrome`）· 本地 OpenAI 兼容 fake provider（零花费）· Docker daemon 不可用 · 无 Operator 真实 provider key |
 | 外网核对 | host 进程仅访问 `127.0.0.1`（fake provider）；M3-B 浏览器仅访问实例源，**0 次** `bilimind.com` 或第三方请求；D-9 同意门验证中仅在学习者点击 Allow 后访问 `cdn.jsdelivr.net`（AC-PRC-09 要求的运行时下载） |
-| API 级回归 | `apps/web/test/m3b-acceptance.test.ts`：**20 passed · 1 expected fail（D-15 缺陷守卫 `it.fails`）**（native 与 `TZ=UTC` 均通过；另修 T-1 测试时区缺陷，见 §3.2） |
+| API 级回归 | `apps/web/test/m3b-acceptance.test.ts`：**20 passed · 1 expected fail（D-15 缺陷守卫 `it.fails`）**（native 与 `TZ=UTC` 均通过；T-1 测试时区缺陷由 main 的 #57 `6f5f4af` 修复，见 §3.2） |
 | 浏览器 E2E（M3-B） | `apps/web/test/e2e-m3b.mjs`：**第 1 次 164 PASS / 1 FAIL / 0 XFAIL（exit 1）**；第 2 次（复跑，`M3B_SCREENSHOTS=0`）**165 PASS / 0 FAIL**。失败项为 **D-15**（见 §3.1），非确定性于浏览器时序，API 级 100% 复现。日志 `e2e-m3b-run.txt`、`e2e-m3b-run-rerun.txt`；截图 45 张（`docs/qa/m3-b-evidence/`，含新增 `42-reminders-phone-390.png`） |
 | 浏览器 E2E（D-9 同意门） | `apps/web/test/e2e-d9-consent.mjs`：**75 PASS / 0 FAIL**（exit 0）；日志 `d9-consent-e2e-run.txt` |
 | 时区边界回归 | `apps/companion/test/{zone,startup-zone}.test.ts`：**10 passed**（D-14 复验） |
@@ -25,7 +25,7 @@
 
 - **D-1..D-14 全部在 main `658ce19` 复验通过**：9 个修复子 issue（DEV-55..61、DEV-74、DEV-77）的修复 PR 均已合入，main 的 `m3b-acceptance.test.ts` 已无 `it.fails`，`e2e-m3b.mjs` 已无 XFAIL 守卫（转正后均通过），详见 §3 关闭表。
 - **终验新发现 D-15（阻断）**：Today Hero 对今日计划中 `check` 任务的后台预取批次（`deadline_id=Quiz`）与课程 Practice「Check now」（`subject_id` 范围）不会复用同一 sitting——服务端 `openSitting()` 严格要求 `deadline_id` 相等，导致**一批 4 题变成两批 8 行、2 次模型调用、1 个孤儿开放批次**。该缺陷在 main `658ce19` 上 API 级 100% 可复现，浏览器 E2E 2 次全量运行中 1 次失败（`rows=8 batches=2`）。它使 `AC-PRC-03`、`AC-PRC-11` 只能判为**部分**，故门槛不能判“达成”。详情与修复后复验步骤见 §3.1。
-- **T-1（测试缺陷，非产品缺陷）**：`m3b-acceptance.test.ts` 的 `day()` 用 UTC 日期，而 host 默认时区为机器本地时区（本机 Asia/Shanghai）；本地 00:00–08:00 期间两者跨日，导致 `AC-PLN-01`、`AC-PLN-02` 两条用例在 native 时区失败（2 failed / 18 passed；`TZ=UTC` 下 20 passed）。已在本 PR 修改测试日期助手为本地日期（与 `e2e-m3b.mjs` 的 `todayKey` 一致），未改产品代码、未弱化断言；修复后 native 与 UTC 均 20 passed。详见 §3.2。
+- **T-1（测试缺陷，非产品缺陷；已由 main 的 #57 修复）**：`m3b-acceptance.test.ts` 的 `day()` 用 UTC 日期，而 host 默认时区为机器本地时区（本机 Asia/Shanghai）；本地 00:00–08:00 期间两者跨日，导致 `AC-PLN-01`、`AC-PLN-02` 两条用例在 native 时区失败（2 failed / 18 passed；`TZ=UTC` 下 20 passed）。main 上的 #57（DEV-81，`6f5f4af`）已修复为 `hostZone` 版（同口径，未弱化断言）；本 PR 冲突解决采用 main 版本，仅保留 D-15 `it.fails` 守卫。修复后 native 与 UTC 均 20 passed。详见 §3.2。
 
 **遗留项（解除“未达成”的条件）**：修复 D-15 后，把 `m3b-acceptance.test.ts` 的 `it.fails` 守卫转正为普通断言，并重跑 `node apps/web/test/e2e-m3b.mjs` 与 `pnpm --filter @bilimind/web exec vitest run test/m3b-acceptance.test.ts` 复验通过。其余 unknown 项（U-1/U-3/U-6）见 §6，不阻塞本口径。
 
@@ -124,12 +124,12 @@ pnpm --filter @bilimind/companion exec vitest run test/zone.test.ts test/startup
 - **影响 AC**：`AC-PRC-03`（部分）、`AC-PRC-11`（部分）——single-sitting / 单次模型调用保证不满足。
 - **修复后复验**：`it.fails` 守卫转正；重跑 `pnpm --filter @bilimind/web exec vitest run test/m3b-acceptance.test.ts` 与 `node apps/web/test/e2e-m3b.mjs`，确认 `rows=4 batches=1`、`check_write=2` 与全部 165 项 PASS。
 
-### 3.2 T-1（测试缺陷，已在本 PR 修复；非产品缺陷）— `m3b-acceptance.test.ts` 的 `day()` 用 UTC 日期，与 host 本地时区在本地 00:00–08:00 跨日
+### 3.2 T-1（测试缺陷，非产品缺陷；已由 main 的 #57 修复）— `m3b-acceptance.test.ts` 的 `day()` 用 UTC 日期，与 host 本地时区在本地 00:00–08:00 跨日
 
 - **环境**：main `658ce19`；本机系统时区 `Asia/Shanghai`（UTC+8）；运行时刻本地 2026-12-25 00:17（UTC 2026-12-24 16:17）。
 - **复现**：`pnpm --filter @bilimind/web exec vitest run test/m3b-acceptance.test.ts`（native 时区）→ **2 failed / 18 passed**：`AC-PLN-02 / PLN-06 study slots and the goal drive the week plan …`（`lesson` 为 `undefined`）与 `AC-PLN-01 after DELETE /companion/samples …`（`tasks=0`）。同一命令 `TZ=UTC` → **20 passed**。证据：`vitest-acceptance-native-tz-before-fix.txt`。
 - **期望 / 实际**：测试应请求 host 认为的“今天”；实际 `day()` 取 UTC 日期（`toISOString().slice(0,10)` = 12-24），而 host 默认 `browserZone()`（`zone.ts` / `time.ts`）为本地时区，`dayKey(now)` = 12-25，于是 `rebuild(12-24)` 落在 `goal.starts_on=12-25` 之前，被 `lessons()` 跳过。
-- **修复**：`day()` 改为本地日期（与 `e2e-m3b.mjs` 的 `todayKey()` 一致），断言未改动。修复后 native：**20 passed | 1 expected fail**；`TZ=UTC`：**20 passed | 1 expected fail**；全量 `pnpm --filter @bilimind/web test`：**6 files, 87 passed | 1 expected fail**。
+- **修复**：main 的 #57（DEV-81，`6f5f4af`）将 `day()` 改为按 `hostZone` 计算（`Intl.DateTimeFormat(..., { timeZone: hostZone })`，与 host 默认时区同口径），断言未改动；本 PR 合入 main 时采用该版本，仅新增 D-15 `it.fails` 守卫。修复后 native：**20 passed | 1 expected fail**；`TZ=UTC`：**20 passed | 1 expected fail**；全量 `pnpm --filter @bilimind/web test`：**6 files, 87 passed | 1 expected fail**（终验时记录；main 后续新增测试后以最新 head 复跑为准）。
 - **说明**：产品侧时区口径（无 goal 时区/无设置时用本机时区）为既有设计（D-14 已验证设置时区优先级），不改产品代码。
 
 ## 4. 横切项核对
@@ -183,7 +183,7 @@ pnpm --filter @bilimind/companion exec vitest run test/zone.test.ts test/startup
   - 日历：`28-calendar-week.png`、`29-calendar-month.png`、`30-calendar-agenda.png`、`31-calendar-peek.png`、`32-calendar-plan-my-week.png`
   - 截止日期、设置与提醒：`33-deadline-page.png`、`34-course-deadlines.png`、`35-settings-preferences.png`、`42-reminders-phone-390.png`
   - 多端视口：`36-today-phone-390.png`、`37-calendar-phone-390.png`、`38-tasks-phone-390.png`、`39-grades-phone-390.png`、`40-today-tablet-768.png`、`41-calendar-tablet-768.png`
-- 测试：`apps/web/test/e2e-m3b.mjs`、`apps/web/test/m3b-acceptance.test.ts`（本 PR 修改 `day()` 并新增 D-15 `it.fails` 守卫）、`apps/web/test/e2e-d9-consent.mjs`。
+- 测试：`apps/web/test/e2e-m3b.mjs`、`apps/web/test/m3b-acceptance.test.ts`（本 PR 仅新增 D-15 `it.fails` 守卫；`day()` 采用 main #57 的 `hostZone` 版）、`apps/web/test/e2e-d9-consent.mjs`。
 
 ## 8. 合并状态与后续
 

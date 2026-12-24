@@ -1292,6 +1292,8 @@ try {
         return (id ? document.getElementById(id)?.textContent : el.getAttribute('aria-label'))?.replace(/\s+/g, ' ').trim() ?? ''
       }))
       const reminderLabels = ["Today's plan", 'Deadlines and exams', 'Flashcards due', 'Browser notifications']
+      // Since DEV-93 the Share row is a single-user fact, not a switch; the two older switches are Quiet AI and try-first.
+      const olderSwitches = ['Quiet AI', 'Make me try first']
       const reminderSwitches = reminderLabels.map((name) => pageA.getByRole('switch', { name }))
       const checked = []
       for (const sw of reminderSwitches) checked.push((await sw.count()) ? await sw.getAttribute('aria-checked') : null)
@@ -1301,7 +1303,9 @@ try {
       check(
         'AC-R-01 the Reminders group sits after the older switches and before Language, with the four defaults',
         /remind/i.test(prefsText) &&
-          switchLabels.slice(3, 7).join('|') === reminderLabels.join('|') &&
+          switchLabels.length === olderSwitches.length + reminderLabels.length &&
+          switchLabels.slice(0, olderSwitches.length).join('|') === olderSwitches.join('|') &&
+          switchLabels.slice(-4).join('|') === reminderLabels.join('|') &&
           checked.join(',') === 'true,true,true,false' &&
           order[0] >= 0 && order[1] > order[0] && order[2] > order[1],
         `labels=${switchLabels.join(', ')} checked=${checked.join(',')} order=${order.join('/')}`,
