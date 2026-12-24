@@ -361,6 +361,13 @@ function parseRrule(value: string): ParsedRrule | null {
   }
 }
 
+/** True only when the unfolded text opens with a `BEGIN:VCALENDAR` line; prose that mentions the name is not a calendar. */
+function startsVcalendar(text: string): boolean {
+  const unfolded = text.replace(/^\uFEFF/, '').replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '')
+  const first = unfolded.split('\n').find((line) => line.trim() !== '')
+  return first !== undefined && first.trim().toUpperCase() === 'BEGIN:VCALENDAR'
+}
+
 /** Parse an `.ics` calendar (unfolding, nested components ignored, cancelled events skipped). */
 export function parseIcs(text: string, userZone: string): ParsedCalendar {
   const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n[ \t]/g, '').split('\n')
@@ -492,13 +499,15 @@ function weeklySchedule(ev: ParsedIcsEvent, userZone: string, nowMs: number): We
   for (let date = startDate; date <= hardEnd && counted < 600; date = shiftDay(date, 1)) {
     const weekday = weekdayOf(date)
     if (!daySet.has(weekday)) continue
-    if (ev.exdates.includes(date)) continue
     const ms = msForDate(date)
     if (rrule.untilMs !== null && ms > rrule.untilMs) break
     counted++
-    if (!firstByDay.has(weekday)) firstByDay.set(weekday, { ms, dateKey: date })
-    last = { ms, dateKey: date }
-    if (date >= windowFrom && date <= windowTo && occurrences.length < 200) occurrences.push(ms)
+    // RFC 5545: COUNT bounds the RRULE occurrences; EXDATE then removes start times from that set.
+    if (!ev.exdates.includes(date)) {
+      if (!firstByDay.has(weekday)) firstByDay.set(weekday, { ms, dateKey: date })
+      last = { ms, dateKey: date }
+      if (date >= windowFrom && date <= windowTo && occurrences.length < 200) occurrences.push(ms)
+    }
     if (rrule.count !== null && counted >= rrule.count) break
   }
 
@@ -547,11 +556,10 @@ function expandOtherRecurrence(ev: ParsedIcsEvent, userZone: string, nowMs: numb
       const weekIndex = Math.floor(daysBetween(startMonday, mondayOf(date)) / 7)
       if (weekIndex % rrule.interval !== 0) continue
     }
-    if (ev.exdates.includes(date)) continue
     const ms = msForDate(date)
     if (rrule.untilMs !== null && ms > rrule.untilMs) break
     counted++
-    if (date >= windowFrom && date <= windowTo) out.push(ms)
+    if (!ev.exdates.includes(date) && date >= windowFrom && date <= windowTo) out.push(ms)
     if (rrule.count !== null && counted >= rrule.count) break
   }
   return out.sort((a, b) => a - b)
@@ -984,7 +992,7 @@ export function calendarApi(store: Store, deps: CalendarDeps = {}) {
         markConnectionError({ url: fetchUrl, importKey, label: connectionLabel(host) }, friendly)
         throw new UpstreamError(friendly, 502)
       }
-      if (!/BEGIN:VCALENDAR/i.test(body)) {
+      if (!startsVcalendar(body)) {
         const friendly = 'That link is not a calendar (.ics) feed.'
         markConnectionError({ url: fetchUrl, importKey, label: connectionLabel(host) }, friendly)
         throw new Invalid({ url: [friendly] })
@@ -995,7 +1003,7 @@ export function calendarApi(store: Store, deps: CalendarDeps = {}) {
       if (typeof input.ics_text !== 'string' || !input.ics_text.trim() || input.ics_text.length > MAX_ICS_TEXT) {
         throw new Invalid({ ics_text: ['Send the .ics text, up to 2,000,000 characters.'] })
       }
-      if (!/BEGIN:VCALENDAR/i.test(input.ics_text)) throw new Invalid({ ics_text: ['That text is not a calendar (.ics) file.'] })
+      if (!startsVcalendar(input.ics_text)) throw new Invalid({ ics_text: ['That text is not a calendar (.ics) file.'] })
       icsText = input.ics_text
       parsedText = parseIcs(icsText, zone)
       // Pasted text has no URL: a named calendar is the same source when pasted again after an edit.
