@@ -152,6 +152,7 @@ function dateParam(params: URLSearchParams): string {
 }
 
 // ---------- the handler ----------
+const PROVIDER_ERROR_CATEGORIES = new Set(['auth', 'balance', 'rate_limit', 'provider_error', 'content_refusal', 'timeout', 'network', 'empty_answer', 'interrupted', 'unsupported_capability'])
 
 export function createApi(options: ApiOptions) {
   mkdirSync(options.dataDir, { recursive: true })
@@ -277,11 +278,27 @@ export function createApi(options: ApiOptions) {
         }).catch((error: unknown) => {
           if (stop.signal.aborted) return
           if (!(error instanceof BilimindError)) console.error('ask', error)
-          // The chat's own day-cap guard runs before any provider call, so no model call was observed to fail.
-          if (error instanceof BilimindError && /\bcap\b|would cross/i.test(error.message)) {
-            note({ kind: 'ai', action: 'companion_ask', outcome: 'blocked', message: error.message })
+          const failure: { category: string; retryable: boolean; [key: string]: unknown } = error instanceof BilimindError
+            ? { category: error.category ?? 'provider_error', retryable: error.details?.retryable ?? true }
+            : { category: 'internal', retryable: true }
+          if (error instanceof BilimindError) {
+            for (const key of ['capability', 'capabilities', 'provider', 'model', 'switch'] as const) {
+              if (error.details?.[key] !== undefined) failure[key] = error.details[key]
+            }
           }
-          emit('error', { message: error instanceof BilimindError ? error.message : "That answer didn't come through. Try again in a minute." })
+          // The chat's own day-cap guard runs before any provider call, so no model call was observed to fail.
+          // Provider-call failures are already logged by observeLlm (with category); note only the ones that never
+          // reached the model, so one failure is one log event.
+          if (error instanceof BilimindError) {
+            const blocked = /\bcap\b|would cross/i.test(error.message)
+            if (blocked || !PROVIDER_ERROR_CATEGORIES.has(failure.category)) {
+              note({ kind: 'ai', action: 'companion_ask', outcome: blocked ? 'blocked' : 'error', ...failure, ...(blocked ? { message: error.message } : {}) })
+            }
+          }
+          emit('error', {
+            message: error instanceof BilimindError ? error.message : "That answer didn't come through. Try again in a minute.",
+            ...failure,
+          })
         }).finally(() => {
           if (!stop.signal.aborted) controller.close()
         })

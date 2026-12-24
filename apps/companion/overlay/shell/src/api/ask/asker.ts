@@ -7,7 +7,7 @@
 // attaching the deck still has the deck.
 import { BilimindError, type Ctx, type EngineConfig } from '@bilimind/engine/contracts'
 import { checkBudget } from '@bilimind/engine/ledger'
-import { estimateCost, streamChat, type Msg } from '@bilimind/engine/llm'
+import { contentChars, estimateCost, streamChat, type Msg } from '@bilimind/engine/llm'
 import { Invalid, UUID } from '../rules.ts'
 import { wireTime, type Raw, type Row, type Store } from '../store.ts'
 import { inProgress } from './actions.ts'
@@ -484,10 +484,15 @@ export function createAsker(store: Store, reader: Reader, deps: { key: () => Key
 
     const grounding = await buildGrounding(store, reader, turn.input, (t) => sink.status(t), attachedInThread(turn), deps.zone(), deps.tryFirstEverywhere())
     const open = openDraft(turn.thread.id)
+    const prompt = userPrompt(grounding, turn.input.message, turn.input.quote, turn.input.intent, turn.input.attachments.map((a) => String(a.label ?? '').trim()).filter(Boolean))
+    // Media parts ride on the user turn itself: text first (the prompt), then the image/audio/video the learner attached.
+    const content: Msg['content'] = grounding.media.length
+      ? [{ type: 'text' as const, text: prompt }, ...grounding.media.map((m) => m.part)]
+      : prompt
     const messages: Msg[] = [
       { role: 'system', content: systemPrompt(grounding, open?.proposal?.proposal ? courseSummary(open.proposal.proposal) : null) },
       ...history(turn),
-      { role: 'user', content: userPrompt(grounding, turn.input.message, turn.input.quote, turn.input.intent, turn.input.attachments.map((a) => String(a.label ?? '').trim()).filter(Boolean)) },
+      { role: 'user', content },
     ]
 
     await guardChat(key.config, messages)
@@ -531,7 +536,7 @@ export function createAsker(store: Store, reader: Reader, deps: { key: () => Key
       actions: done.actions,
       proposal: draft?.proposal ?? null,
       guard,
-      context: { scope: turn.input.scope, excerpts: grounding.excerpts.length, attached: grounding.attached },
+      context: { scope: turn.input.scope, excerpts: grounding.excerpts.length, attached: grounding.attached + grounding.media.length },
     })
   }
 
@@ -539,9 +544,9 @@ export function createAsker(store: Store, reader: Reader, deps: { key: () => Key
   async function guardChat(config: EngineConfig, messages: Msg[]): Promise<void> {
     const ctx: Ctx = { course: '', agent: 'Companion', noCache: true, spend: { usd: 0, calls: 0 }, now: () => new Date(), progress: () => undefined }
     try {
-      await checkBudget(ctx, config, estimateCost(config.provider, config.models.fast, messages.reduce((n, m) => n + m.content.length, 0), 8192, false))
+      await checkBudget(ctx, config, estimateCost(config.provider, config.models.fast, messages.reduce((n, m) => n + contentChars(m.content), 0), 8192, false))
     } catch (error) {
-      if (error instanceof BilimindError && /\bcap\b|would cross/i.test(error.message)) throw new BilimindError(`${error.message} You can change the limit in Settings, under Spending.`)
+      if (error instanceof BilimindError && /\bcap\b|would cross/i.test(error.message)) throw new BilimindError(`${error.message} You can change the limit in Settings, under Spending.`, undefined, { category: 'budget', details: { retryable: false, switch: { route: '/app/settings?section=spending', label: 'Change spending limit' } } })
       throw error
     }
   }

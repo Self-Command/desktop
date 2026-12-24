@@ -275,6 +275,107 @@ describe('attachments', () => {
   })
 })
 
+describe('media attachments', () => {
+  beforeEach(withKey)
+
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  const wav = () => {
+    const b = Buffer.alloc(44)
+    b.write('RIFF', 0, 'ascii'); b.writeUInt32LE(36, 4); b.write('WAVE', 8, 'ascii'); b.write('fmt ', 12, 'ascii')
+    return b
+  }
+  const mp4 = () => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42', 'ascii'), Buffer.from('video-bytes', 'ascii')])
+  const uploadBytes = async (bytes: Buffer, name: string) => {
+    const form = new FormData()
+    form.append('file', new File([bytes], name))
+    return (await t.call('POST', '/companion/items/upload', form)).data
+  }
+  const lastUserContent = (i = 0) => provider.requests[i].body.messages.at(-1).content
+
+  it('sends an image as an image_url data URL with base64 content, not as unread', async () => {
+    const image = await uploadBytes(PNG, 'diagram.png')
+    expect(image.kind).toBe('photo')
+    answer('A small red square.')
+    const { events } = await t.ask({ message: 'What does the picture show?', attachments: [{ kind: 'file', item_id: image.id, label: 'diagram.png' }] })
+    const content = lastUserContent()
+    expect(Array.isArray(content)).toBe(true)
+    expect(content[0]).toMatchObject({ type: 'text' })
+    expect(content[0].text).toContain('MEDIA ATTACHED TO THIS MESSAGE')
+    expect(content[0].text).toContain('diagram.png (image)')
+    expect(content[0].text).not.toContain('COULD NOT BE READ')
+    expect(content[1]).toEqual({ type: 'image_url', image_url: { url: `data:image/png;base64,${PNG.toString('base64')}` } })
+    expect(done(events).message.text).toBe('A small red square.')
+  })
+
+  it('sends audio as input_audio base64 and video as a video_url data URL', async () => {
+    const audio = await uploadBytes(wav(), 'lecture.wav')
+    answer('It says hello.')
+    await t.ask({ message: 'What does the recording say?', attachments: [{ kind: 'file', item_id: audio.id, label: 'lecture.wav' }] })
+    const audioContent = lastUserContent()
+    expect(audioContent).toContainEqual({ type: 'input_audio', input_audio: { data: wav().toString('base64'), format: 'wav' } })
+    expect(audioContent[0].text).toContain('lecture.wav (audio)')
+    expect(audioContent[0].text).not.toContain('COULD NOT BE READ')
+
+    const video = await uploadBytes(mp4(), 'clip.mp4')
+    answer('A short clip.')
+    await t.ask({ message: 'What happens in the video?', attachments: [{ kind: 'file', item_id: video.id, label: 'clip.mp4' }] })
+    const videoContent = lastUserContent(1)
+    expect(videoContent).toContainEqual({ type: 'video_url', video_url: { url: `data:video/mp4;base64,${mp4().toString('base64')}` } })
+    expect(videoContent[0].text).not.toContain('COULD NOT BE READ')
+  })
+
+  it('keeps media with the thread on later turns', async () => {
+    const image = await uploadBytes(PNG, 'diagram.png')
+    answer('A red square.')
+    const first = await t.ask({ message: 'What does the picture show?', attachments: [{ kind: 'file', item_id: image.id, label: 'diagram.png' }] })
+    const threadId = done(first.events).thread_id
+    answer('It is red.')
+    await t.ask({ message: 'And what colour is it?', thread_id: threadId })
+    const content = lastUserContent(1)
+    expect(content).toContainEqual({ type: 'image_url', image_url: { url: `data:image/png;base64,${PNG.toString('base64')}` } })
+    expect(content[0].text).not.toContain('COULD NOT BE READ')
+  })
+
+  it('returns an explicit unsupported-capability category when the model refuses media, and the same question can be retried', async () => {
+    const image = await uploadBytes(PNG, 'diagram.png')
+    const attachment = { kind: 'file', item_id: image.id, label: 'diagram.png' }
+    replies.push({ status: 400, error: 'messages[1].content[1].type: unsupported content type image_url' })
+    const first = await t.ask({ message: 'What does the picture show?', attachments: [attachment] })
+    const error = first.events.at(-1)!
+    expect(error.event).toBe('error')
+    expect(first.events.some((e) => e.event === 'done')).toBe(false)
+    expect(error.data).toMatchObject({
+      category: 'unsupported_capability',
+      capability: 'image',
+      capabilities: ['image'],
+      retryable: true,
+      provider: 'deepseek',
+      model: 'deepseek-flash',
+      switch: { route: '/app/settings?section=keys', label: 'Switch AI model' },
+    })
+    expect(error.data.message).toMatch(/can't read images/)
+    const threadId = first.events[0]!.data.thread_id
+    expect((await t.get(`/companion/ask/threads/${threadId}`)).data.messages).toHaveLength(1)
+
+    answer('Now I can see the red square.')
+    const retried = await t.ask({ message: 'What does the picture show?', thread_id: threadId, attachments: [attachment] })
+    expect(done(retried.events).message.text).toBe('Now I can see the red square.')
+    expect((await t.get(`/companion/ask/threads/${threadId}`)).data.messages.map((m: any) => m.role)).toEqual(['user', 'assistant'])
+  })
+
+  it('refuses an audio format the provider cannot take, and an oversized file, before calling the model', async () => {
+    const ogg = Buffer.concat([Buffer.from('OggS', 'ascii'), Buffer.alloc(32)])
+    const audio = await uploadBytes(ogg, 'voice.ogg')
+    const refused = await t.ask({ message: 'Listen', attachments: [{ kind: 'file', item_id: audio.id, label: 'voice.ogg' }] })
+    expect(refused.events.at(-1)).toMatchObject({ event: 'error', data: { category: 'unsupported_media_format', capability: 'audio', retryable: false } })
+
+    const big = await uploadBytes(Buffer.concat([PNG, Buffer.alloc(8 * 1024 * 1024)]), 'huge.png')
+    const tooBig = await t.ask({ message: 'Look', attachments: [{ kind: 'file', item_id: big.id, label: 'huge.png' }] })
+    expect(tooBig.events.at(-1)).toMatchObject({ event: 'error', data: { category: 'attachment_too_large', capability: 'image', retryable: false } })
+    expect(provider.requests).toHaveLength(0)
+  })
+})
+
 describe('attempt first', () => {
   beforeEach(withKey)
 
