@@ -27,9 +27,7 @@ const i18nShell = {
   },
 }
 
-await build({
-  entryPoints: [join(web, 'src', 'main.ts')],
-  outfile: join(dist, 'main.cjs'),
+const common = {
   bundle: true,
   platform: 'node',
   target: 'node22',
@@ -45,6 +43,10 @@ await build({
   banner: { js: "var __bmImportMetaUrl = require('node:url').pathToFileURL(__filename).href;" },
   logOverride: { 'empty-import-meta': 'silent' },
   plugins: [i18nShell],
-})
+}
 
-console.log(`dist/main.cjs ${Math.round(statSync(join(dist, 'main.cjs')).size / 1024)} KB`)
+await build({ ...common, entryPoints: [join(web, 'src', 'main.ts')], outfile: join(dist, 'main.cjs') })
+// The folder pipeline (runPipeline) runs in its own forked Node process, like the desktop's utilityProcess worker.
+await build({ ...common, entryPoints: [join(web, 'src', 'folder-worker.ts')], outfile: join(dist, 'folder-worker.cjs') })
+
+for (const name of ['main.cjs', 'folder-worker.cjs']) console.log(`dist/${name} ${Math.round(statSync(join(dist, name)).size / 1024)} KB`)

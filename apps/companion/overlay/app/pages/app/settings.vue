@@ -1,5 +1,12 @@
 <script setup lang="ts">
-/** Settings on this computer: the AI key, and how the app behaves. No account, plan or team here. */
+/**
+ * Settings. The desktop app keeps its M1 four sections (AI key, Spending, Preferences,
+ * Local logs); the self-hosted web host shows every official tab plus Spending and
+ * Local logs (DEV-88 §2). The section lives in the URL (`?section=`) so a link, refresh
+ * or second device lands on the same tab.
+ */
+import { isDesktopApp } from '~/companion/platform'
+
 definePageMeta({ layout: 'companion' })
 useSeoMeta({ title: 'Settings · BiliMind' })
 
@@ -7,17 +14,40 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
-const sections = computed(() => [
+const desktop = computed(() => isDesktopApp())
+
+const desktopSections = computed(() => [
   { id: 'keys', label: 'AI key' },
   { id: 'spending', label: 'Spending' },
   { id: 'preferences', label: 'Preferences' },
   { id: 'logs', label: t('selfhosted.logs.tab') },
 ] as const)
 
-const active = computed(() => sections.value.find((s) => s.id === route.query.section)?.id ?? 'keys')
+const webSections = computed(() => [
+  { id: 'usage', label: t('settings.tabs.usage') },
+  { id: 'spending', label: t('selfhosted.m4.tabs.spending') },
+  { id: 'preferences', label: t('settings.tabs.preferences') },
+  { id: 'integrations', label: t('settings.tabs.integrations') },
+  { id: 'account', label: t('settings.tabs.account') },
+  { id: 'plan', label: t('settings.tabs.plan') },
+  { id: 'keys', label: t('settings.tabs.keys') },
+  { id: 'team', label: t('settings.tabs.team') },
+  { id: 'logs', label: t('selfhosted.logs.tab') },
+] as const)
+
+const sections = computed(() => (desktop.value ? desktopSections.value : webSections.value))
+const fallback = computed(() => (desktop.value ? 'keys' : 'usage'))
+const active = computed(() => sections.value.find((s) => s.id === route.query.section)?.id ?? fallback.value)
 
 function open(id: string): void {
-  void router.replace({ query: { ...route.query, section: id } })
+  const query: Record<string, string | string[] | null> = {}
+  for (const [key, value] of Object.entries(route.query)) {
+    // `open` is an Integrations deep link; leaving that tab drops it so returning doesn't reopen the sheet.
+    if (key === 'open' && id !== 'integrations') continue
+    if (value !== undefined) query[key] = Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : value
+  }
+  query.section = id
+  void router.replace({ query })
 }
 </script>
 
@@ -56,6 +86,11 @@ function open(id: string): void {
         <CompanionSettingsPreferences />
         <CompanionSelfhostedNotice />
       </template>
+      <CompanionSettingsUsage v-else-if="active === 'usage'" />
+      <CompanionSettingsIntegrations v-else-if="active === 'integrations'" />
+      <CompanionSettingsAccount v-else-if="active === 'account'" />
+      <CompanionSettingsPlanBilling v-else-if="active === 'plan'" />
+      <CompanionSettingsTeam v-else-if="active === 'team'" />
       <CompanionSettingsLocalLogs v-else />
     </div>
   </div>

@@ -309,7 +309,8 @@ export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typ
     if (upload.size > MAX_UPLOAD_BYTES) throw new Invalid({ file: ['That file is over the 50 MB limit.'] })
     const bytes = Buffer.from(await upload.arrayBuffer())
     const kind = sniff(bytes, upload.name)
-    if (!kind) throw new Invalid({ file: [ACCEPTED] })
+    // Inline note attachments keep refusing HTML (R3b): only the items upload extracts it to plain text.
+    if (!kind || kind.mime === 'text/html') throw new Invalid({ file: [ACCEPTED] })
     const caption = form.get('caption')
     const uuid = crypto.randomUUID()
     const stored = `${uuid}.${kind.extension}`
