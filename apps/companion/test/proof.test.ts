@@ -285,6 +285,32 @@ describe('notes against the lecture', () => {
     expect(res.data.gaps[0].sources[0].item_id).toBeTruthy()
   })
 
+  it('compares a topic note with a file uploaded straight to that topic, with no class session', async () => {
+    const t = await setup((s, u) => {
+      if (!s.includes('check their lecture notes')) return null
+      const id = u.match(/\[(E\d+) · joins\.txt/)![1]
+      return { pieces: [JSON.stringify({ gaps: [
+        { title: 'Left joins keep rows', body: 'A left join keeps every left row.', why: 'in the reading', sources: [{ excerpt: id, quote: 'keeps every row from the left table' }] },
+      ] })] }
+    })
+    const subject = (await t.call('POST', '/companion/subjects', { title: 'Databases' })).data
+    const topic = (await t.call('POST', '/companion/topics', { subject_id: subject.id, title: 'Joins' })).data
+    const form = new FormData()
+    form.set('file', new File(['A left join keeps every row from the left table, and unmatched columns come back as NULL values in the result.'], 'joins.txt'))
+    form.set('subject_id', subject.id)
+    form.set('topic_id', topic.id)
+    const uploaded = await t.call('POST', '/companion/items/upload', form)
+    expect(uploaded.status).toBe(201)
+    expect(uploaded.data.topic_id).toBe(topic.id)
+    const page = (await t.call('POST', '/companion/items', { id: crypto.randomUUID(), kind: 'page', title: 'Topic notes', subject_id: subject.id, topic_id: topic.id, source: 'made' })).data
+    const res = await t.call('POST', `/companion/items/${page.id}/gaps`, { text: 'Joins match rows.' })
+    expect(res.status).toBe(200)
+    expect(res.data.reason).toBeNull()
+    expect(res.data.compared).toBe('Your notes, compared with joins.txt.')
+    expect(res.data.gaps.map((g: any) => g.title)).toEqual(['Left joins keep rows'])
+    expect(res.data.gaps[0].sources[0].item_id).toBe(uploaded.data.id)
+  })
+
   it('says when there is no material to compare with, and spends nothing', async () => {
     const t = await setup()
     const subject = (await t.call('POST', '/companion/subjects', { title: 'Databases' })).data
