@@ -1125,7 +1125,7 @@ try {
       const switchThreadId = pageA.url().match(/chat\/([0-9a-f-]{36})$/)?.[1] ?? ''
       await switchAlert.getByRole('link', { name: 'Switch AI model' }).click()
       await pageA.waitForURL((url) => url.pathname === '/app/settings' && url.searchParams.get('section') === 'keys', { timeout: 15_000 })
-      const aiKeyTab = pageA.getByRole('button', { name: 'AI key', exact: true })
+      const aiKeyTab = pageA.getByRole('button', { name: 'API keys', exact: true })
       check('AC-AI-20 unsupported capability (UI): clicking Switch AI model opens Settings at the AI key section',
         (await aiKeyTab.getAttribute('aria-current')) === 'page',
         pageA.url().replace(base, ''))
