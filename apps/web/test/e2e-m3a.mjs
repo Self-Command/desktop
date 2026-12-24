@@ -235,6 +235,8 @@ try {
   }
   if (!skipped) {
     const external = []
+    // A restart binds a fresh local port: both origins are this self-hosted instance, never an outside host.
+    const ownOrigins = new Set([new URL(base).origin])
     const track = (page) => {
       page.on('request', (request) => {
         const raw = request.url()
@@ -242,7 +244,7 @@ try {
         let url
         try { url = new URL(raw) } catch { return }
         if (url.protocol !== 'http:' && url.protocol !== 'https:') return
-        if (url.origin !== new URL(base).origin) external.push(raw)
+        if (!ownOrigins.has(url.origin)) external.push(raw)
       })
     }
     const login = async (page, password = PASSWORD) => {
@@ -276,6 +278,7 @@ try {
       await exited
       host = await startHost()
       base = host.base
+      ownOrigins.add(new URL(base).origin)
       return base
     }
 

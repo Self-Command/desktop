@@ -4,8 +4,10 @@
 // Every request goes through the real web host (createWebHost -> createApi -> SQLite store) against a local
 // OpenAI-compatible fake provider: no external calls, no spend.
 import { afterEach, describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { fakeProvider, inPieces, type FakeReply } from '../../companion/test/fake-provider.ts'
 // The row-patch helper store.upsert uses (apps/companion/overlay/app/companion/row-patch.ts, generated into merged/).
@@ -495,5 +497,74 @@ describe('M3-A chat actions and imports (AC-NOTE-03/06/08, AC-NOTE-09/11, AC-BRD
     expect(htmlAsTxt.status).toBe(422)
     const svg = await upload(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'pic.svg', 'image/svg+xml')
     expect(svg.status).toBe(422)
+  })
+})
+
+describe('M3-A D-1 file links and media cookie boundary (DEV-66)', () => {
+  it('builds file links on the instance origin and accepts the session cookie only on GET/HEAD file routes', async () => {
+    const { h, token } = await start()
+    const upload = (bytes: Uint8Array | Buffer, name: string, type: string) => call(h.base, 'POST', '/api/companion/items/upload', { token, body: uploadForm(bytes, name, type) })
+    const md = await upload(Buffer.from(MATERIAL_MD), 'lecture.md', 'text/markdown')
+    expect(md.status).toBe(201)
+    expect(md.json.data.file_url).toBe(`${h.base}/api/companion-files/${md.json.data.id}`)
+    expect((await api(h, token, 'GET', `/api/companion/items/${md.json.data.id}`)).json.data.file_url).toBe(md.json.data.file_url)
+    expect((await api(h, token, 'GET', '/api/companion/bootstrap')).json.data.items.find((i: any) => i.id === md.json.data.id).file_url).toBe(md.json.data.file_url)
+
+    const course = (await api(h, token, 'POST', '/api/companion/courses', {
+      proposal: { title: 'D-1 course', kind: 'self', units: [{ title: 'Unit 1', topics: [{ title: 'Topic 1' }] }] },
+    })).json.data
+    const topic = (await api(h, token, 'GET', '/api/companion/topics')).json.data.find((t: any) => t.subject_id === course.subject_id)
+    const bridge = (await api(h, token, 'POST', `/api/companion/topics/${topic.id}/lesson`)).json.data
+    const att = await call(h.base, 'POST', `/api/nodes/${bridge.node_id}/attachments`, { token, body: uploadForm(PNG, 'board.png', 'image/png') })
+    expect(att.status).toBe(201)
+    expect(att.json.data.url).toBe(`${h.base}/api/attachments/${att.json.data.uuid}/file`)
+
+    const filePath = `/api/companion-files/${md.json.data.id}`
+    const attPath = `/api/attachments/${att.json.data.uuid}/file`
+    const cookie = { cookie: `theme=dark; bilimind_token=${token}` }
+
+    // No credentials: both file routes stay closed.
+    expect((await call(h.base, 'GET', filePath)).status).toBe(401)
+    expect((await call(h.base, 'GET', attPath)).status).toBe(401)
+
+    // What <img> and a[download] send: the SPA session cookie, no Authorization header, on GET and HEAD only.
+    const byCookie = await fetch(`${h.base}${filePath}`, { headers: cookie })
+    expect(byCookie.status).toBe(200)
+    expect(await byCookie.text()).toBe(MATERIAL_MD)
+    expect((await fetch(`${h.base}${filePath}`, { method: 'HEAD', headers: cookie })).status).toBe(200)
+    const attByCookie = await fetch(`${h.base}${attPath}`, { headers: cookie })
+    expect(attByCookie.status).toBe(200)
+    expect(Buffer.from(await attByCookie.arrayBuffer()).equals(PNG)).toBe(true)
+    expect((await call(h.base, 'GET', attPath, { token })).status).toBe(200)
+
+    // The cookie authorizes no other route and no write, including writes aimed at the file routes themselves.
+    for (const path of ['/api/auth/me', '/api/companion/bootstrap', '/api/companion/items', `/api/companion/items/${md.json.data.id}`, '/api/credentials', `/api/nodes/${bridge.node_id}`]) {
+      expect((await call(h.base, 'GET', path, { headers: cookie })).status, `cookie GET ${path}`).toBe(401)
+    }
+    for (const path of [`${filePath}/extra`, `${attPath}/extra`, `/api/attachments/${att.json.data.uuid}`, '/api/companion-files/']) {
+      expect((await call(h.base, 'GET', path, { headers: cookie })).status, `cookie GET ${path}`).toBe(401)
+    }
+    expect((await call(h.base, 'POST', '/api/companion/items/upload', { headers: cookie, body: uploadForm(PNG, 'cookie.png', 'image/png') })).status).toBe(401)
+    expect((await call(h.base, 'PATCH', `/api/companion/items/${md.json.data.id}`, { headers: cookie, body: { title: 'Cookie edit' } })).status).toBe(401)
+    expect((await call(h.base, 'DELETE', `/api/companion/items/${md.json.data.id}`, { headers: cookie })).status).toBe(401)
+    expect((await call(h.base, 'POST', '/api/auth/logout', { headers: cookie })).status).toBe(401)
+    expect((await call(h.base, 'POST', filePath, { headers: cookie })).status).toBe(401)
+    expect((await call(h.base, 'DELETE', attPath, { headers: cookie })).status).toBe(401)
+
+    // Bad cookie, and a bad Bearer beside a good cookie: 401 (no fallback from Bearer to cookie).
+    expect((await call(h.base, 'GET', filePath, { headers: { cookie: `bilimind_token=${'f'.repeat(64)}` } })).status).toBe(401)
+    expect((await call(h.base, 'GET', filePath, { headers: { cookie: 'bilimind_token=' } })).status).toBe(401)
+    expect((await call(h.base, 'GET', filePath, { headers: { ...cookie, authorization: `Bearer ${'f'.repeat(64)}` } })).status).toBe(401)
+
+    // An expired session is refused exactly like a revoked one.
+    const stale = await login(h.base)
+    const db = new DatabaseSync(join(h.dataDir, 'companion.db'))
+    db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').run('2020-01-01T00:00:00.000Z', createHash('sha256').update(stale).digest('hex'))
+    db.close()
+    expect((await call(h.base, 'GET', filePath, { headers: { cookie: `bilimind_token=${stale}` } })).status).toBe(401)
+    expect((await call(h.base, 'GET', filePath, { token: stale })).status).toBe(401)
+    expect((await call(h.base, 'POST', '/api/auth/logout', { token })).status).toBe(204)
+    expect((await call(h.base, 'GET', filePath, { headers: cookie })).status).toBe(401)
+    expect((await call(h.base, 'GET', filePath, { token })).status).toBe(401)
   })
 })
