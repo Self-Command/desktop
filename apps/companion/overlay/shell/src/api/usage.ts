@@ -27,7 +27,7 @@ export function usageView(configDir: string, now = Date.now()) {
   const byStage = new Map<string, number>()
   for (const entry of entries) {
     const at = Date.parse(String(entry.ts ?? ''))
-    if (!Number.isFinite(at) || at < week.start || at >= week.end) continue
+    if (!Number.isFinite(at) || at < week.start || at >= week.end || at > now) continue
     const usd = Number(entry.cost_usd) || 0
     if (usd <= 0) continue
     weekUsd += usd
