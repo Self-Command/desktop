@@ -182,7 +182,7 @@ export const RULES: Record<Exclude<Collection, 'checks'>, Record<string, Field>>
     done_at: instant(NUL),
   },
   signals: {
-    channel: oneOf(['email', 'share', 'transcript', 'ics', 'moodle', 'photo', 'pdf', 'telegram', 'manual'], { req: true }),
+    channel: oneOf(['email', 'share', 'transcript', 'ics', 'moodle', 'photo', 'pdf', 'telegram', 'manual', 'import'], { req: true }),
     raw_excerpt: text(20000, { req: true }),
     item_id: ref('items', NUL),
     at_seconds: int(0, 2 ** 31, NUL),
