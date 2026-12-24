@@ -14,6 +14,7 @@ import { chunksForLesson, type FolderDeps } from '../merged/shell/src/api/lesson
 import { worldOf } from '../merged/shell/src/api/rows.ts'
 import { fakeProvider, inPieces, type FakeReply } from './fake-provider.ts'
 import { fakeVault, testApi } from './helpers.ts'
+import { makePdf } from '../../../packages/engine/test/wp1-helpers.ts'
 
 const PROPOSAL = {
   title: 'Italian to B1',
@@ -621,6 +622,91 @@ describe('building from a folder', () => {
     expect(chunks.length).toBeGreaterThan(0)
     expect(chunksForLesson({ id: 1 }, { id: 2, title: 'x' })).toEqual([])
   })
+})
+
+describe('code and source material on a chat course', () => {
+  const PROCEDURAL = {
+    blocks: [
+      { type: 'walkthrough', payload: { intro: 'Choose the helper.', steps: [
+        { n: 1, title: 'Spot the verb', detail_markdown: 'Find the main verb.' },
+        { n: 2, title: 'Ask if it is motion', detail_markdown: 'Motion usually takes essere.' },
+        { n: 3, title: 'Match the participle', detail_markdown: 'Agree it with the subject.' },
+      ] } },
+      { type: 'checklist', payload: { title: 'Before the exam', items: [{ text: 'One' }, { text: 'Two' }, { text: 'Three' }] } },
+      { type: 'code', payload: { mode: 'function', language: 'javascript', starter_code: 'function add(a, b) { return a + b; }', instructions_markdown: 'Return the sum.', tests: [{ name: 'adds', call: 'add(1, 2)', expect: 3 }] } },
+    ],
+  }
+
+  it('allows code blocks in a course from the chat without pushing code on every lesson', async () => {
+    const { t, provider } = await setup({
+      classify: () => ({ pieces: [JSON.stringify({ archetype: 'procedural' })] }),
+      lesson: () => ({ pieces: [JSON.stringify(PROCEDURAL)] }),
+    })
+    const { courseId, node } = await writtenLesson(t)
+    expect(node.blocks.map((b: any) => b.type)).toContain('code')
+    const course = (await t.get(`/courses/${courseId}`)).data
+    expect(course.allows_code).toBe(true)
+    expect(course.code_language).toBeNull()
+    const prompt = String(provider.requests.filter((r) => String(r.body.messages.at(-1).content).includes('ARCHETYPE:')).at(-1)!.body.messages.at(-1).content)
+    expect(prompt).toContain('OPTIONAL FORMATS you may add 1–3 of: example, code, diagram')
+    expect(prompt).not.toContain('CODE PRACTICE')
+  })
+
+  it('treats a chat course about programming as a coding course', async () => {
+    const { t, provider } = await setup({
+      classify: () => ({ pieces: [JSON.stringify({ archetype: 'procedural' })] }),
+      lesson: () => ({ pieces: [JSON.stringify(PROCEDURAL)] }),
+    })
+    const subject = (await t.post('/companion/subjects', { title: 'Python programming basics' })).data
+    const topic = (await t.post('/companion/topics', { subject_id: subject.id, title: 'Writing functions', summary: 'Define and call functions in Python.' })).data
+    const bridge = (await t.post(`/companion/topics/${topic.id}/lesson`)).data
+    expect((await t.post(`/courses/${bridge.course_id}/expand`, { node_ids: [bridge.node_id] })).status).toBe(202)
+    await t.settled()
+    const course = (await t.get(`/courses/${bridge.course_id}`)).data
+    expect(course.allows_code).toBe(true)
+    expect(course.code_language).toBe('javascript')
+    const prompt = String(provider.requests.filter((r) => String(r.body.messages.at(-1).content).includes('ARCHETYPE:')).at(-1)!.body.messages.at(-1).content)
+    expect(prompt).toContain('CODE PRACTICE')
+  })
+
+  it('grounds lessons in an uploaded PDF and keeps the citations the model returns', async () => {
+    const pdf = makePdf([{ lines: ['Hash tables resolve collisions with chaining.'] }])
+    const cited = LESSON.blocks.map((b, i) => (i === 0 ? { ...b, source_material_ids: [1] } : b))
+    const { t, provider } = await setup({
+      lesson: () => ({ pieces: [JSON.stringify({ blocks: cited })] }),
+      rewrite: () => ({ pieces: [JSON.stringify({ blocks: [{ type: 'explainer', payload: { markdown: 'Hash tables chain their collisions.' }, source_material_ids: [1] }] })] }),
+    })
+    const form = new FormData()
+    form.set('file', new File([pdf as unknown as BlobPart], 'lecture.pdf', { type: 'application/pdf' }))
+    const uploaded = await t.call('POST', '/companion/items/upload', form)
+    expect(uploaded.status).toBe(201)
+    const proposed = await t.post('/companion/courses/propose', { text: 'Make a course from this lecture', item_ids: [uploaded.data.id] })
+    expect(proposed.status).toBe(200)
+    expect(proposed.data.sources.find((s: any) => s.item_id === uploaded.data.id).read).toBe(true)
+    const created = await t.post('/companion/courses', { proposal: proposed.data, item_ids: [uploaded.data.id] })
+    expect(created.status).toBe(201)
+    const topics = (await t.get('/companion/topics')).data.filter((x: any) => x.subject_id === created.data.subject_id)
+    const topic = topics.find((x: any) => x.parent_id)
+    const bridge = (await t.post(`/companion/topics/${topic.id}/lesson`)).data
+    expect((await t.post(`/courses/${bridge.course_id}/expand`, { node_ids: [bridge.node_id] })).status).toBe(202)
+    await t.settled()
+
+    const node = (await t.get(`/nodes/${bridge.node_id}`)).data
+    expect(node.status).toBe('ready')
+    expect(node.blocks[0].source_material_ids).toEqual([1])
+    const prompt = String(provider.requests.filter((r) => String(r.body.messages.at(-1).content).includes('ARCHETYPE:')).at(-1)!.body.messages.at(-1).content)
+    expect(prompt).toContain('Source of truth: their own attached materials')
+    expect(prompt).toContain('MATERIAL EXCERPTS')
+    expect(prompt).toContain('Hash tables resolve collisions with chaining.')
+
+    // A rewritten part is grounded in the same material and keeps the citation.
+    const explainer = node.blocks.find((b: any) => b.type === 'explainer')
+    expect((await t.post(`/nodes/${node.id}/blocks/${explainer.id}/rewrite`, { instruction: 'shorter' })).status).toBe(202)
+    await t.settled()
+    const rewritePrompt = String(provider.requests.filter((r) => String(r.body.messages.at(-1).content).includes('THE PART TO REWRITE')).at(-1)!.body.messages.at(-1).content)
+    expect(rewritePrompt).toContain('MATERIAL EXCERPTS')
+    expect((await t.get(`/nodes/${node.id}`)).data.blocks.find((b: any) => b.id === explainer.id).source_material_ids).toEqual([1])
+  }, 30_000)
 })
 
 describe('reading a link', () => {

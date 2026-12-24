@@ -10,6 +10,7 @@
 // Run: node apps/web/test/e2e-m1.mjs
 // Needs a Chrome/Edge binary (or a Playwright-managed Chromium); when none is found the run reports SKIP
 // and exits 0, so the script can sit next to the node-only suites without failing a browserless machine.
+// Under CI (CI=true) or with BILIMIND_E2E_STRICT=1, a skipped browser run fails instead of passing silently.
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -26,6 +27,7 @@ const dir = mkdtempSync(join(tmpdir(), 'bm-web-e2e-'))
 
 let failed = 0
 let skipped = false
+const strict = process.env.BILIMIND_E2E_STRICT === '1' || process.env.CI === 'true'
 function check(name, ok, extra = '') {
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? `  ${extra}` : ''}`)
@@ -197,6 +199,8 @@ try {
     // --- About this instance + language persistence (AC-UI-05/06, AC-SU-13) --------------------
     await pageA.goto(`${base}/app/settings?section=preferences`)
     await pageA.getByRole('heading', { name: 'About this instance' }).waitFor({ timeout: 15_000 })
+    // The Version row renders only after Notice.vue's async /api/health response, so wait for it before reading the section.
+    await pageA.locator('main').getByText(`v${version}`, { exact: true }).waitFor({ timeout: 10_000 }).catch(() => undefined)
     const prefsText = await pageA.locator('main').innerText()
     check('About this instance declares unofficial self-hosted status, license and version', prefsText.includes('Self-hosted, for one user. Not a BiliMind official product or service.') && prefsText.includes('AGPL-3.0') && prefsText.includes('bilimind/desktop') && prefsText.includes(`v${version}`))
     await pageA.locator('select').selectOption('es')
@@ -292,5 +296,13 @@ try {
   rmSync(dir, { recursive: true, force: true })
 }
 
-if (!skipped) console.log(`e2e-m1: ${failed === 0 ? 'all checks passed' : `${failed} check(s) failed`}`)
-process.exit(skipped ? 0 : failed === 0 ? 0 : 1)
+if (skipped) {
+  if (strict) {
+    console.log('e2e-m1: FAIL browser run was skipped in strict mode (CI / BILIMIND_E2E_STRICT=1)')
+    process.exit(1)
+  }
+  console.log('e2e-m1: skipped (no browser run; set BILIMIND_E2E_STRICT=1 to make a skip fail)')
+  process.exit(0)
+}
+console.log(`e2e-m1: ${failed === 0 ? 'all checks passed' : `${failed} check(s) failed`}`)
+process.exit(failed === 0 ? 0 : 1)

@@ -472,6 +472,117 @@ describe('actions', () => {
   })
 })
 
+describe('quiz marks', () => {
+  beforeEach(withKey)
+
+  const TWO = [
+    { q: 'What does an inner join keep?', a: 'Only matching rows.' },
+    { q: 'What does a left join keep?', a: 'All rows of the left table.' },
+  ]
+  const quizOf = () => `Your quiz is ready.\n\`\`\`actions\n${JSON.stringify([{ type: 'quiz', subject_id: null, questions: TWO }])}\n\`\`\``
+
+  async function quizThread() {
+    answer(quizOf())
+    const { events } = await t.ask({ message: 'Quiz me on joins' })
+    const { thread_id: threadId, message } = done(events)
+    return { threadId, message }
+  }
+
+  it('an unanswered quiz reads as empty marks and zero score, and a PUT lands on the thread for every device', async () => {
+    const { threadId, message } = await quizThread()
+    expect(message.actions[0]).toEqual({
+      type: 'quiz',
+      subject_id: null,
+      questions: TWO,
+      marks: [],
+      score: { got: 0, total: 2 },
+      answered_at: null,
+    })
+
+    const put = await t.call('PUT', `/companion/ask/messages/${message.id}/quiz`, { marks: ['got', 'missed'] })
+    expect(put.status).toBe(200)
+    expect(put.data).toMatchObject({ message_id: message.id, action_index: 0, marks: ['got', 'missed'], score: { got: 1, total: 2 } })
+    expect(put.data.answered_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/)
+
+    const onThread = (await t.get(`/companion/ask/threads/${threadId}`)).data.messages[1].actions[0]
+    expect(onThread).toEqual({
+      type: 'quiz',
+      subject_id: null,
+      questions: TWO,
+      marks: ['got', 'missed'],
+      score: { got: 1, total: 2 },
+      answered_at: put.data.answered_at,
+    })
+
+    // The database, not process memory: reopening the app reads the same sheet.
+    t.restart()
+    const reopened = (await t.get(`/companion/ask/threads/${threadId}`)).data.messages[1].actions[0]
+    expect(reopened).toMatchObject({ marks: ['got', 'missed'], score: { got: 1, total: 2 }, answered_at: put.data.answered_at })
+  })
+
+  it('keeps a part-answered quiz as a prefix, replays an identical PUT unchanged, and clears on Again', async () => {
+    const { threadId, message } = await quizThread()
+    const path = `/companion/ask/messages/${message.id}/quiz`
+    const first = await t.call('PUT', path, { marks: ['got'] })
+    expect(first.data).toMatchObject({ marks: ['got'], score: { got: 1, total: 2 } })
+    const replay = await t.call('PUT', path, { marks: ['got'] })
+    expect(replay.status).toBe(200)
+    expect(replay.data).toEqual(first.data)
+
+    const cleared = await t.call('PUT', path, { marks: [] })
+    expect(cleared.data).toMatchObject({ marks: [], score: { got: 0, total: 2 }, answered_at: null })
+    const stored = (await t.get(`/companion/ask/threads/${threadId}`)).data.messages[1].actions[0]
+    expect(stored).toMatchObject({ marks: [], answered_at: null })
+  })
+
+  it('refuses bad marks, wrong targets and unknown messages in the ask routes’ own shapes', async () => {
+    const { threadId, message } = await quizThread()
+    const path = `/companion/ask/messages/${message.id}/quiz`
+    for (const body of [{}, { marks: 'got' }, { marks: ['yes'] }, { marks: ['got', 'missed', 'got'] }]) {
+      const res = await t.call('PUT', path, body)
+      expect(res.status).toBe(422)
+      expect(res.json.errors.marks).toHaveLength(1)
+      expect(res.json.message).toBe(res.json.errors.marks[0])
+    }
+    expect((await t.call('PUT', path, null)).status).toBe(422)
+    expect((await t.call('PUT', path, { marks: [], action_index: -1 })).status).toBe(422)
+    expect((await t.call('PUT', path, { marks: [], action_index: '0' })).status).toBe(422)
+    expect((await t.call('PUT', path, { marks: [], action_index: 9 })).status).toBe(404)
+
+    const missing = await t.call('PUT', `/companion/ask/messages/${uuid()}/quiz`, { marks: [] })
+    expect([missing.status, missing.json.message]).toEqual([404, 'Message not found.'])
+    expect((await t.call('PUT', '/companion/ask/messages/not-a-uuid/quiz', { marks: [] })).status).toBe(404)
+
+    answer('Plain answer.')
+    const plain = done((await t.ask({ message: 'Just tell me' })).events).message
+    const noQuiz = await t.call('PUT', `/companion/ask/messages/${plain.id}/quiz`, { marks: [] })
+    expect([noQuiz.status, noQuiz.json.message]).toEqual([404, 'Quiz not found.'])
+
+    // A deleted thread's message is gone, so its quiz cannot be marked or read.
+    await t.del(`/companion/ask/threads/${threadId}`)
+    const gone = await t.call('PUT', path, { marks: ['got'] })
+    expect([gone.status, gone.json.message]).toEqual([404, 'Message not found.'])
+  })
+
+  it('addresses one of two quizzes on a message by action_index, and asks which when omitted', async () => {
+    answer(`Two quizzes.\n\`\`\`actions\n${JSON.stringify([
+      { type: 'quiz', subject_id: null, questions: [{ q: 'Q1', a: 'A1' }] },
+      { type: 'quiz', subject_id: null, questions: [{ q: 'Q2', a: 'A2' }, { q: 'Q3', a: 'A3' }] },
+    ])}\n\`\`\``)
+    const { thread_id: threadId, message } = done((await t.ask({ message: 'Two quizzes' })).events)
+    const path = `/companion/ask/messages/${message.id}/quiz`
+    const ambiguous = await t.call('PUT', path, { marks: ['got'] })
+    expect(ambiguous.status).toBe(422)
+    expect(ambiguous.json.errors.action_index).toHaveLength(1)
+
+    expect((await t.call('PUT', path, { action_index: 0, marks: ['got'] })).data).toMatchObject({ action_index: 0, score: { got: 1, total: 1 } })
+    expect((await t.call('PUT', path, { action_index: 1, marks: ['missed'] })).data).toMatchObject({ action_index: 1, score: { got: 0, total: 2 } })
+    const actions = (await t.get(`/companion/ask/threads/${threadId}`)).data.messages[1].actions
+    expect(actions[0]).toMatchObject({ marks: ['got'], score: { got: 1, total: 1 } })
+    expect(actions[1]).toMatchObject({ marks: ['missed'], score: { got: 0, total: 2 } })
+  })
+})
+
 describe('live graphics', () => {
   beforeEach(withKey)
 

@@ -140,6 +140,8 @@ export function createAsker(store: Store, reader: Reader, deps: { key: () => Key
   const insertMessage = db.prepare('INSERT INTO messages (id, thread_id, role, body) VALUES (?, ?, ?, ?)')
   const putThread = db.prepare(`INSERT INTO threads (id, body, updated_ms, deleted) VALUES (?, ?, ?, ?)
     ON CONFLICT (id) DO UPDATE SET body = excluded.body, updated_ms = excluded.updated_ms, deleted = excluded.deleted`)
+  const liveMessage = db.prepare('SELECT m.body FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.id = ? AND t.deleted = 0')
+  const updateMessage = db.prepare('UPDATE messages SET body = ? WHERE id = ?')
 
   function saveThread(thread: Row, touch = true): Row {
     const now = Date.now()
@@ -156,10 +158,26 @@ export function createAsker(store: Store, reader: Reader, deps: { key: () => Key
   const messagesOf = (threadId: string) => (db.prepare('SELECT seq, body FROM messages WHERE thread_id = ? ORDER BY seq').all(threadId) as { seq: number; body: string }[])
     .map((m) => ({ seq: m.seq, row: JSON.parse(m.body) as Row }))
 
+  /**
+   * What a stored quiz action sends back: the marks kept on it, the score they imply, and when the sheet last changed.
+   * Older messages have neither field, so an unanswered quiz reads the same everywhere: empty marks, zero score, no time.
+   */
+  function actionWire(a: Row): Row {
+    if (a?.type !== 'quiz') return a
+    const total = Array.isArray(a.questions) ? a.questions.length : 0
+    const marks = Array.isArray(a.marks) ? a.marks.filter((m: unknown) => m === 'got' || m === 'missed').slice(0, total) : []
+    const got = marks.filter((m: string) => m === 'got').length
+    return { ...a, marks, score: { got, total }, answered_at: marks.length ? a.answered_at ?? null : null }
+  }
+
   /** What a stored message sends back: everything but pasted text, which the chip's label already names. */
   function messageWire(m: Row): Row {
     const { context: _context, ...rest } = m
-    return { ...rest, attachments: (m.attachments ?? []).map(({ text: _text, ...a }: Row) => a) }
+    return {
+      ...rest,
+      ...(Array.isArray(m.actions) ? { actions: m.actions.map(actionWire) } : {}),
+      attachments: (m.attachments ?? []).map(({ text: _text, ...a }: Row) => a),
+    }
   }
 
   function threadWire(t: Row, messages?: Row[]): Row {
@@ -171,6 +189,57 @@ export function createAsker(store: Store, reader: Reader, deps: { key: () => Key
       updated_at: t.updated_at,
       has_proposal: hasProposal,
       ...(messages ? { messages: messages.map(messageWire) } : {}),
+    }
+  }
+
+  /**
+   * Replace the marks on one quiz of a stored message. A quiz is an action on the answer, and the learner's sheet is
+   * one-to-one with it, so the marks live on the action itself: no table, no join, nothing to keep in step. `PUT`
+   * replaces the whole list, so a retry with the same body is a no-op that returns the stored moment.
+   */
+  function markQuiz(id: string, raw: Record<string, any>): { ok: true; wire: Raw } | { ok: false; missing: 'message' | 'quiz' } {
+    if (!UUID.test(id)) return { ok: false, missing: 'message' }
+    const found = liveMessage.get(id) as { body: string } | undefined
+    if (!found) return { ok: false, missing: 'message' }
+    const body = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+    const message = JSON.parse(found.body) as Row
+    const actions: Row[] = Array.isArray(message.actions) ? message.actions : []
+    const fail = (field: string, why: string): never => { throw new Invalid({ [field]: [why] }) }
+
+    let index: number
+    if (body.action_index === undefined || body.action_index === null) {
+      const quizzes = actions.flatMap((a, i) => (a?.type === 'quiz' ? [i] : []))
+      if (!quizzes.length) return { ok: false, missing: 'quiz' }
+      if (quizzes.length > 1) fail('action_index', 'This message has more than one quiz. Send action_index to say which.')
+      index = quizzes[0]!
+    } else {
+      if (!Number.isInteger(body.action_index) || body.action_index < 0) fail('action_index', 'Send action_index as a non-negative whole number.')
+      index = body.action_index as number
+      if (actions[index]?.type !== 'quiz') return { ok: false, missing: 'quiz' }
+    }
+
+    const action = actions[index]!
+    const total = Array.isArray(action.questions) ? action.questions.length : 0
+    const marks = body.marks
+    if (!Array.isArray(marks)) fail('marks', 'Send marks as a list of got or missed.')
+    if ((marks as unknown[]).some((m) => m !== 'got' && m !== 'missed')) fail('marks', 'Each mark must be got or missed.')
+    if (marks.length > total) fail('marks', `This quiz has ${total} question${total === 1 ? '' : 's'}, so at most ${total} mark${total === 1 ? '' : 's'}.`)
+
+    const previous: unknown[] = Array.isArray(action.marks) ? action.marks : []
+    const same = marks.length === previous.length && marks.every((m: string, i: number) => previous[i] === m)
+    const answeredAt = marks.length ? (same && typeof action.answered_at === 'string' ? action.answered_at : wireTime(Date.now())) : null
+    const next: Row = { ...action, marks: [...marks], answered_at: answeredAt }
+    if (!marks.length) {
+      delete next.marks
+      delete next.answered_at
+    }
+    if (!same || (action.answered_at ?? null) !== answeredAt) {
+      updateMessage.run(JSON.stringify({ ...message, actions: actions.map((a, i) => (i === index ? next : a)) }), id)
+    }
+    const wire = actionWire(next)
+    return {
+      ok: true,
+      wire: { message_id: id, action_index: index, marks: wire.marks, score: wire.score, answered_at: wire.answered_at },
     }
   }
 
@@ -486,6 +555,7 @@ export function createAsker(store: Store, reader: Reader, deps: { key: () => Key
     begin,
     answer,
     messageWire,
+    markQuiz,
     threads: () => (db.prepare('SELECT body FROM threads WHERE deleted = 0 ORDER BY updated_ms DESC, id LIMIT 50').all() as { body: string }[])
       .map((r) => threadWire(JSON.parse(r.body) as Row)),
     thread(id: string): Row | null {

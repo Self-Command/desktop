@@ -9,7 +9,8 @@ import { createAsker, readInput } from './ask/asker.ts'
 import { materialReader } from './ask/material.ts'
 import { credentials, type Vault } from './credentials.ts'
 import { proofApi } from './proof/routes.ts'
-import { chunksForLesson, folderBuilds, type FolderDeps } from './lessons/folder.ts'
+import { folderBuilds, type FolderDeps } from './lessons/folder.ts'
+import { chunksForCourse } from './lessons/grounding.ts'
 import { ACCEPTED, cleanName, MAX_UPLOAD_BYTES, serveFile, sniff } from './files.ts'
 import { lessonApi } from './lessons/routes.ts'
 import { createWriter } from './lessons/writer.ts'
@@ -174,7 +175,7 @@ export function createApi(options: ApiOptions) {
     draftLedger: () => join(options.dataDir, 'drafts', crypto.randomUUID()),
     folders,
   })
-  const writer = createWriter(store, { key: () => keys.keyState(), dataDir: options.dataDir, fallbackFetch: options.fallbackFetch, chunksFor: chunksForLesson })
+  const writer = createWriter(store, { key: () => keys.keyState(), dataDir: options.dataDir, fallbackFetch: options.fallbackFetch, chunksFor: (course, node) => chunksForCourse(store, reader, course, node) })
   const lessons = lessonApi(store, filesDir, writer, { key: () => keys.keyState(), dataDir: options.dataDir, fallbackFetch: options.fallbackFetch, reader, zone: () => {
     const zone = zoneFor(store)
     setZone(zone)
@@ -370,6 +371,12 @@ export function createApi(options: ApiOptions) {
     }
     if (key === 'GET /notifications') return ok([])
     if (key === 'GET /companion/ask/threads') return ok(asker.threads())
+    const quizMark = path.match(/^\/companion\/ask\/messages\/([^/]+)\/quiz$/)
+    if (quizMark && method === 'PUT') {
+      const marked = asker.markQuiz(quizMark[1]!, input)
+      if (marked.ok) return ok(marked.wire)
+      return notFound(marked.missing === 'message' ? 'Message not found.' : 'Quiz not found.')
+    }
     const thread = path.match(/^\/companion\/ask\/threads\/([^/]+)$/)
     if (thread) {
       const id = thread[1]!
