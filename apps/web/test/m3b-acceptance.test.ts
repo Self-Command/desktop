@@ -606,6 +606,20 @@ describe('AC-PLN-01 / PLN-06 / PLN-08 today plan and rebuild', () => {
     expect(dupes).toHaveLength(0)
     const tomorrow = (await api(h, token, 'GET', `/api/companion/today?date=${day(1)}`)).json.data
     expect(tomorrow.plan.tasks.find((t: any) => t.id === block.id)).toMatchObject({ date: day(1), moved_from: day() })
+
+    // Moved on from tomorrow to the day after: moved_from follows the most recent source, and neither day it
+    // left plans a second copy.
+    const again = await api(h, token, 'PATCH', `/api/companion/plan-tasks/${block.id}`, { date: day(2) })
+    expect(again.status).toBe(200)
+    expect(again.json.data).toMatchObject({ date: day(2), moved_from: day(1) })
+    await api(h, token, 'POST', `/api/companion/plan/rebuild?date=${day()}`)
+    await api(h, token, 'POST', `/api/companion/plan/rebuild?date=${day(1)}`)
+    const todayAfter = (await api(h, token, 'GET', `/api/companion/today?date=${day()}`)).json.data
+    const tomorrowAfter = (await api(h, token, 'GET', `/api/companion/today?date=${day(1)}`)).json.data
+    expect(todayAfter.plan.tasks.filter((t: any) => t.title.includes('Quiz 1'))).toHaveLength(0)
+    expect(tomorrowAfter.plan.tasks.filter((t: any) => t.title.includes('Quiz 1'))).toHaveLength(0)
+    const later = (await api(h, token, 'GET', `/api/companion/today?date=${day(2)}`)).json.data
+    expect(later.plan.tasks.filter((t: any) => t.id === block.id)).toHaveLength(1)
   })
 })
 

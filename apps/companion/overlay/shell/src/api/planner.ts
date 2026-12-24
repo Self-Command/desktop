@@ -58,6 +58,11 @@ const reviewMinutes = (cards: number) => Math.min(MAX_REVIEW_MINUTES, Math.max(1
 const flashcards = (n: number) => (n === 1 ? 'flashcard' : 'flashcards')
 const planKey = (t: Row | Candidate) =>
   [t.kind, t.deadline_id ?? '', t.topic_id ?? '', t.subject_id ?? ''].join('|')
+/** A planned block the learner has moved off its planned day (or days) and pinned elsewhere. */
+const moved = (t: Row) => Boolean(t.moved_from) || (Array.isArray(t.moved_days) && t.moved_days.length > 0)
+/** Whether this task left `date` in some move and now sits on another day. */
+const leftDay = (t: Row, date: string) =>
+  t.date !== date && (t.moved_from === date || (Array.isArray(t.moved_days) && t.moved_days.includes(date)))
 const inOrder = (a: Row, b: Row) =>
   (a.position ?? 0) - (b.position ?? 0) || String(a.created_at).localeCompare(String(b.created_at)) || a.id.localeCompare(b.id)
 
@@ -292,10 +297,10 @@ export function rebuild(store: Store, date: string, now = Date.now()): Row[] {
   // A task the learner wrote is neither the plan's to replace nor to delete; it only takes its minutes out of the day.
   const own = existing.filter((t) => t.kind === 'own' && !t.done_at)
   // A planned block the learner moved here is pinned: it keeps its minutes and satisfies its key, untouched.
-  const pinned = existing.filter((t) => t.kind !== 'own' && t.moved_from && !t.done_at)
-  const pending = new Map(existing.filter((t) => t.kind !== 'own' && !t.moved_from && !t.done_at).map((t) => [planKey(t), t]))
+  const pinned = existing.filter((t) => t.kind !== 'own' && moved(t) && !t.done_at)
+  const pending = new Map(existing.filter((t) => t.kind !== 'own' && !moved(t) && !t.done_at).map((t) => [planKey(t), t]))
   // Work the learner moved off this day is planned around here, not again on top of itself.
-  const movedAway = store.live('plan-tasks').filter((t) => t.kind !== 'own' && t.moved_from === date && t.date !== date)
+  const movedAway = store.live('plan-tasks').filter((t) => t.kind !== 'own' && leftDay(t, date))
   const satisfied = new Set([...done, ...pinned, ...movedAway].map(planKey))
 
   const sum = (rows: Row[]) => rows.reduce((total, t) => total + t.minutes, 0)

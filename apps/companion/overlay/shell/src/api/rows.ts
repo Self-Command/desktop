@@ -211,11 +211,19 @@ export function updateRow(store: Store, collection: Writable, row: Row, data: Re
   const { snapshot, merged_through: mergedThrough, ...fields } = data
   if (collection === 'items' && snapshot !== undefined) compact(store, row.id, snapshot, mergedThrough)
   if (collection === 'plan-tasks') {
-    // moved_from is the server's: a planned block moved to another day is pinned there for good, and a stale
-    // whole-row PATCH from another screen must not clear the pin.
-    if (row.kind === 'own') fields.moved_from = null
-    else if (row.date && 'date' in fields && fields.date !== row.date) fields.moved_from = row.moved_from ?? row.date
-    else if ('moved_from' in fields) fields.moved_from = row.moved_from ?? null
+    // moved_from and moved_days are the server's: a planned block moved to another day is pinned there, and every
+    // day it has been moved off stays remembered so the planner leaves those days alone. A stale whole-row PATCH
+    // from another screen must not clear either.
+    if (row.kind === 'own') {
+      fields.moved_from = null
+      fields.moved_days = null
+    } else if (row.date && 'date' in fields && fields.date !== row.date) {
+      const left = Array.isArray(row.moved_days) ? row.moved_days : []
+      fields.moved_from = row.date
+      fields.moved_days = [...new Set([...left, ...(row.moved_from ? [row.moved_from] : []), row.date])]
+    } else if ('moved_from' in fields) {
+      fields.moved_from = row.moved_from ?? null
+    }
   }
   const next: Row = { ...row, ...fields }
   notNull(collection, next, fields)
