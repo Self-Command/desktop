@@ -1,7 +1,7 @@
 # ADR-002: /app 全局搜索采用官方 ShellSearchPalette，⌘/Ctrl+K 归全局搜索
 
 - **Date:** 2026-12-25 · **Status:** Proposed（Operator 待确认）
-- **Deciders:** @wire（DEV-97 裁定 R5）；Operator（hualuo9700）待确认 · **Informed by:** DEV-97 R5 裁定、PR #71 R5.1–R5.6
+- **Deciders:** @wire（DEV-97 裁定 R7）；Operator（hualuo9700）待确认 · **Informed by:** DEV-97 R7 裁定、PR #71 R7.1–R7.6
 - **Supersedes:** — · **Superseded by:** —
 - **Issue:** DEV-103（父 issue DEV-86；裁定来源 DEV-97）· **Implementation:** DEV-99
 
@@ -21,7 +21,7 @@ DEV-33 §5.9/§7 要求搜索覆盖课程、课时、内容块、笔记、文档
 
 ## Decision
 
-`/app` 全局搜索采用官方 `ShellSearchPalette` + `useSearch.ts` + `GET /api/search`（选项 1），不扩展 `CompanionPalette`（DEV-97 裁定 R5，2026-12-25；验收与实现口径见 PR #71 R5.1–R5.5）：
+`/app` 全局搜索采用官方 `ShellSearchPalette` + `useSearch.ts` + `GET /api/search`（选项 1），不扩展 `CompanionPalette`（DEV-97 裁定 R7，2026-12-25；验收与实现口径见 PR #71 R7.1–R7.6）：
 
 1. **搜索面板**：在 `overlay/` 挂载官方 `ShellSearchPalette` 并启用 `useSearchHotkey`，数据源 `GET /api/search`；`SearchPalette.vue` 不改。入口统一打开并聚焦它：`⌘/Ctrl+K`（`/app` 任意路由）、侧栏 `Search` 行、手机顶栏搜索按钮、`ShellPageHead` 搜索按钮。
 2. **快捷键分工**：`⌘/Ctrl+K` 归全局搜索（关闭→打开并聚焦，打开→关闭），不再打开 `CompanionPalette`；`CompanionPalette` 保留（Ask Bili、建议、新建页/板/文件/链接、命令；`⌥Space` 与 `⌘J` 不变），角色收窄为快捷启动/命令面板，入口保留官方 `/` 绑定（全局搜索打开时不触发）。
@@ -50,11 +50,11 @@ DEV-33 §5.9/§7 要求搜索覆盖课程、课时、内容块、笔记、文档
 
 **Neutral**
 - `GET /api/search` 是共享 overlay API，桌面端也拥有该端点，但桌面 UI 未挂载面板，无行为变化。
-- 既有 `m4a-acceptance.test.ts` 的 AC-SRC-03 `it.fails` 断言 `empty.json.groups` 为 `[]`，与 R5.2 契约不符，由 DEV-99 / @filter 转正时更新。
+- 既有 `m4a-acceptance.test.ts` 的 AC-SRC-03 `it.fails` 断言 `empty.json.groups` 为 `[]`，与 R7.2 契约不符，由 DEV-99 / @filter 转正时更新。
 
 ## Revisit triggers
 
-- Operator 不确认 R5，或要求 M4 内提供录音时间点/幻灯片页码定位 → 复审决策 3（需扩展 `SearchHit` 字段与前端定位）。
+- Operator 不确认 R7，或要求 M4 内提供录音时间点/幻灯片页码定位 → 复审决策 3（需扩展 `SearchHit` 字段与前端定位）。
 - 上游同步把 `ShellSearchPalette` + `useSearchHotkey` 重新挂回 `app.vue` → 评估撤掉 overlay 挂载，并重核 `⌘/Ctrl+K` 归属。
 - 验收表明官方 `SearchPalette.vue` 在不改它的前提下无法满足范围或定位判据 → 复审决策 1 与 overlay 改动边界。
 - `CompanionPalette` 的 `/` 入口与全局搜索冲突，或上游移除该绑定 → 复审决策 2，另定快捷启动入口。
@@ -62,7 +62,7 @@ DEV-33 §5.9/§7 要求搜索覆盖课程、课时、内容块、笔记、文档
 
 ## 关联
 
-- 裁定与验收口径：DEV-97 评论 R5（`01a2a92a-ead3-7ed0-87ab-becc83f8011f`）· PR #71（`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` R5.1–R5.6）
+- 裁定与验收口径：DEV-97 评论 R7（`01a2a92a-ead3-7ed0-87ab-becc83f8011f`）· PR #71（`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` R7.1–R7.6）
 - 验收缺陷：PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-1、§4 O-1
 - 实现与契约：DEV-99（搜索 UI，@palette）· DEV-89（`GET /api/search`，PR #67）
 - 上层依据：[ADR-001](001-self-hosted-web-architecture.md) · DEV-33 §5.9/§7 · DEV-88 设计基线 §8
