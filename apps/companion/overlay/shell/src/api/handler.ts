@@ -14,12 +14,15 @@ import { chunksForCourse } from './lessons/grounding.ts'
 import { ACCEPTED, cleanName, MAX_UPLOAD_BYTES, serveFile, sniff } from './files.ts'
 import { lessonApi } from './lessons/routes.ts'
 import { createWriter } from './lessons/writer.ts'
+import { NOTION_PICKER_UNAVAILABLE, importNotionZip, notionStatus } from './imports/notion.ts'
+import { listNotifications, markRead } from './notifications.ts'
 import { empty, json, message, notFound, ok } from './respond.ts'
 import { removeStarterKit, seedStarterKit } from './starter.ts'
 import { setCaps, spendView } from './spend.ts'
 import { rebuild } from './planner.ts'
 import { Invalid, UUID } from './rules.ts'
 import { createRow, deleteRow, instantOf, isWritable, listRows, updateRow, validated, wire, worldOf } from './rows.ts'
+import { ORIGIN } from './origin.ts'
 import { COLLECTIONS, openStore, wireTime, type Collection, type Row, type Store } from './store.ts'
 import { todayView } from './today.ts'
 import { zoneFor } from './zone.ts'
@@ -75,19 +78,44 @@ export function me(store: Store, name: string) {
   }
 }
 
-/** `reading` and `companion` merge key by key, so turning one switch never resets another; the rest replaces. */
-function updateProfile(store: Store, name: string, input: Record<string, any>) {
+const REMINDER_KEYS = ['plan', 'deadlines', 'reviews', 'browser'] as const
+
+const isPlain = (value: unknown): value is Record<string, any> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+/** Only the four known switches take boolean values; unknown keys and non-booleans keep what was saved. */
+function mergeReminders(previous: unknown, patch: Record<string, any>): unknown {
+  const next: Record<string, any> = isPlain(previous) ? { ...previous } : {}
+  for (const key of REMINDER_KEYS) if (typeof patch[key] === 'boolean') next[key] = patch[key]
+  return next
+}
+
+/** `reading`, `companion` and `companion.reminders` merge key by key, so turning one switch never resets another; the rest replaces. */
+function updateProfile(store: Store, name: string, input: Record<string, any>, note?: NonNullable<ApiOptions['observe']>) {
   const user = userOf(store, name)
+  if (!isPlain(user.preferences)) user.preferences = {}
   if (typeof input.name === 'string' && input.name.trim() && input.name.length <= 120) user.name = input.name.trim()
   if (typeof input.locale === 'string' && input.locale && input.locale.length <= 12) user.locale = input.locale
   const prefs = input.preferences
-  if (prefs && typeof prefs === 'object' && !Array.isArray(prefs)) {
+  let reminders = false
+  if (isPlain(prefs)) {
     for (const [key, value] of Object.entries(prefs)) {
-      const mergeable = (key === 'reading' || key === 'companion') && value && typeof value === 'object'
-      user.preferences[key] = mergeable ? { ...user.preferences[key], ...(value as object) } : value
+      const mergeable = (key === 'reading' || key === 'companion') && isPlain(value)
+      if (mergeable && key === 'companion' && 'reminders' in value) {
+        const previous = isPlain(user.preferences.companion) ? user.preferences.companion : {}
+        const { reminders: patch, ...rest } = value
+        user.preferences.companion = {
+          ...previous,
+          ...rest,
+          reminders: isPlain(patch) ? mergeReminders(previous.reminders, patch) : previous.reminders,
+        }
+        if (isPlain(patch)) reminders = true
+      } else {
+        user.preferences[key] = mergeable ? { ...user.preferences[key], ...value } : value
+      }
     }
   }
   store.setMeta('user', user)
+  if (reminders) note?.({ kind: 'prefs', action: 'reminders.update', outcome: 'ok' })
   return me(store, name)
 }
 
@@ -115,7 +143,7 @@ function cardCounts(store: Store, now: number) {
 const serverTime = (at: number) => new Date(at).toISOString().replace('Z', '+00:00')
 
 /** Bounded where a table grows without limit: classes 8 weeks back to 16 ahead, tasks 21 days back to 7 ahead, signals pending or from 30 days, due cards. */
-function bootstrap(store: Store) {
+function bootstrap(store: Store, origin = ORIGIN) {
   const now = Date.now()
   const today = dayKey(now)
   const keep: Partial<Record<Collection, (row: Row) => boolean>> = {
@@ -129,16 +157,16 @@ function bootstrap(store: Store) {
   for (const [key, collection] of SNAPSHOT_KEYS) {
     const rows = store.live(collection)
     const filter = keep[collection]
-    out[key] = (filter ? rows.filter(filter) : rows).map((r) => wire(collection, r))
+    out[key] = (filter ? rows.filter(filter) : rows).map((r) => wire(collection, r, origin))
   }
   return { ...out, card_counts: cardCounts(store, now), server_time: serverTime(now) }
 }
 
-function changes(store: Store, since: number) {
+function changes(store: Store, since: number, origin = ORIGIN) {
   const now = Date.now()
   const out: Record<string, unknown> = {}
   // Reach a little past the cursor, as the hosted API does; the client upserts what it gets twice.
-  for (const [key, collection] of SNAPSHOT_KEYS) out[key] = store.changedSince(collection, since - OVERLAP_MS).map((r) => wire(collection, r))
+  for (const [key, collection] of SNAPSHOT_KEYS) out[key] = store.changedSince(collection, since - OVERLAP_MS).map((r) => wire(collection, r, origin))
   return { ...out, card_counts: cardCounts(store, now), server_time: serverTime(now) }
 }
 
@@ -153,6 +181,19 @@ function dateParam(params: URLSearchParams): string {
 
 // ---------- the handler ----------
 const PROVIDER_ERROR_CATEGORIES = new Set(['auth', 'balance', 'rate_limit', 'provider_error', 'content_refusal', 'timeout', 'network', 'empty_answer', 'interrupted', 'unsupported_capability'])
+
+/**
+ * The origin the client reached this request on: `app://bilimind` on the desktop, the public URL on the web host.
+ * Links handed back (file_url, attachment urls) are built on it, so media tags load them from the same origin.
+ */
+function requestOrigin(req: Request): string {
+  try {
+    const url = new URL(req.url)
+    if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin
+    if (url.protocol === 'app:' && url.host === 'bilimind') return ORIGIN
+  } catch { /* use the desktop origin */ }
+  return ORIGIN
+}
 
 export function createApi(options: ApiOptions) {
   mkdirSync(options.dataDir, { recursive: true })
@@ -202,17 +243,18 @@ export function createApi(options: ApiOptions) {
     return store.get(collection, id) ?? notFound(what)
   }
 
-  async function route(req: Request, url: URL, path: string): Promise<Response> {
+  async function route(req: Request, url: URL, path: string, origin = ORIGIN): Promise<Response> {
     const method = req.method
     const params = url.searchParams
 
     // Files first: the only route with a body that isn't JSON, and the only streams.
-    if (method === 'POST' && path === '/companion/items/upload') return uploadItem(req)
+    if (method === 'POST' && path === '/companion/items/upload') return uploadItem(req, origin)
+    if (method === 'POST' && path === '/companion/imports/notion') return notionZip(req)
     if (method === 'POST' && path === '/companion/ask') return ask(req)
     if (method === 'POST' && path === '/companion/folders/pick') return ok(await folders.pick())
     const proved = await proof.early(req, method, path)
     if (proved) return proved
-    const early = await lessons.early(req, method, path)
+    const early = await lessons.early(req, method, path, origin)
     if (early) return early
     const fileMatch = path.match(/^\/companion-files\/([^/]+)$/)
     if (fileMatch && (method === 'GET' || method === 'HEAD')) {
@@ -238,7 +280,7 @@ export function createApi(options: ApiOptions) {
     // From here everything is synchronous, in one transaction.
     return store.tx(() => {
       setZone(zoneFor(store))
-      return answer(method, path, params, input)
+      return answer(method, path, params, input, origin)
     })
   }
 
@@ -310,7 +352,7 @@ export function createApi(options: ApiOptions) {
     return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' } })
   }
 
-  async function uploadItem(req: Request): Promise<Response> {
+  async function uploadItem(req: Request, origin = ORIGIN): Promise<Response> {
     let form: FormData
     try {
       form = await req.formData()
@@ -334,6 +376,7 @@ export function createApi(options: ApiOptions) {
       }
       const subject = refOf('subject_id', 'subjects')
       const session = refOf('session_id', 'sessions')
+      const topic = refOf('topic_id', 'topics')
       const id = crypto.randomUUID()
       const stored = `${id}.${kind.extension}`
       // Written before the row, so a failed write leaves no row pointing at nothing.
@@ -344,22 +387,40 @@ export function createApi(options: ApiOptions) {
         id,
         subject_id: subject?.id ?? null,
         session_id: session?.id ?? null,
+        topic_id: topic?.id ?? null,
         kind: kind.mime.startsWith('image/') ? 'photo' : 'file',
         title: cleanName(file.name, kind.extension),
         meta: { path: stored, mime: kind.mime, size: bytes.length, ...(suggested ? { suggested_subject_id: suggested } : {}) },
         source: 'made',
       })
-      return ok(wire('items', item), 201)
+      return ok(wire('items', item, origin), 201)
     })
   }
 
-  function answer(method: string, path: string, params: URLSearchParams, input: Record<string, any>): Response {
+  /** The Notion export zip: one form field `file`, an optional `subject_id` where the pages go. */
+  async function notionZip(req: Request): Promise<Response> {
+    let form: FormData
+    try {
+      form = await req.formData()
+    } catch {
+      throw new Invalid({ file: ['The file field is required.'] })
+    }
+    const file = form.get('file')
+    if (!(file instanceof File)) throw new Invalid({ file: ['The file field is required.'] })
+    if (file.size > MAX_UPLOAD_BYTES) throw new Invalid({ file: ['That file is over the 50 MB limit.'] })
+    const subjectField = form.get('subject_id')
+    const subjectId = typeof subjectField === 'string' && subjectField ? subjectField : null
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    return store.tx(() => ok(importNotionZip(store, bytes, subjectId)))
+  }
+
+  function answer(method: string, path: string, params: URLSearchParams, input: Record<string, any>, origin = ORIGIN): Response {
     const zone = currentZone()
     const key = `${method} ${path}`
 
     // The local user and the stubs that make the hosted app's account screens stand down.
     if (key === 'GET /auth/me') return json(me(store, name))
-    if (key === 'PATCH /auth/profile') return json(updateProfile(store, name, input))
+    if (key === 'PATCH /auth/profile') return json(updateProfile(store, name, input, note))
     if (key === 'POST /auth/logout') return empty()
     if (key === 'GET /allowance') {
       const meter = (m: string) => ({ meter: m, metered: false, plan_limit: null, plan_used: 0, plan_remaining: 0, topup_remaining: 0, remaining: null, percent_used: 0, unmetered: true })
@@ -369,7 +430,16 @@ export function createApi(options: ApiOptions) {
       const window = { percent: 0, resets_at: null }
       return ok({ session: window, week: window, credits: 0, credits_expire_at: null, on: [], own_key: true, plan: 'local', packs: [] })
     }
-    if (key === 'GET /notifications') return ok([])
+    if (key === 'GET /notifications') return ok(listNotifications(store, Date.now(), note))
+    const readMatch = path.match(/^\/notifications\/([^/]+)\/read$/)
+    if (readMatch && method === 'POST') {
+      const raw = readMatch[1]!
+      const id = /^\d+$/.test(raw) ? Number(raw) : NaN
+      const found = Number.isSafeInteger(id) ? markRead(store, id, Date.now()) : null
+      return found ? ok(found) : notFound('Notification not found.')
+    }
+    if (key === 'GET /companion/imports/notion') return ok(notionStatus())
+    if (path.startsWith('/companion/imports/notion/')) return message(NOTION_PICKER_UNAVAILABLE, 503)
     if (key === 'GET /companion/ask/threads') return ok(asker.threads())
     const quizMark = path.match(/^\/companion\/ask\/messages\/([^/]+)\/quiz$/)
     if (quizMark && method === 'PUT') {
@@ -402,7 +472,7 @@ export function createApi(options: ApiOptions) {
       note({ kind: 'config', action: 'spending.caps', outcome: 'ok', run_usd: caps.run_usd, day_usd: caps.day_usd })
       return ok(caps)
     }
-    const lesson = lessons.answer(method, path, params, input)
+    const lesson = lessons.answer(method, path, params, input, origin)
     if (lesson) return lesson
 
     if (key === 'GET /credentials') return ok(keys.list())
@@ -429,11 +499,11 @@ export function createApi(options: ApiOptions) {
     }
 
     // The plan and Today.
-    if (key === 'GET /companion/bootstrap') return ok(bootstrap(store))
+    if (key === 'GET /companion/bootstrap') return ok(bootstrap(store, origin))
     if (key === 'GET /companion/changes') {
       const since = instantOf(params.get('since') ?? '')
       if (since === null) throw new Invalid({ since: ['Send the server_time of your last bootstrap or changes call.'] })
-      return ok(changes(store, since))
+      return ok(changes(store, since, origin))
     }
     if (key === 'GET /companion/today') return ok(todayView(store, dateParam(params), zone))
     if (key === 'POST /companion/plan/rebuild') {
@@ -474,17 +544,17 @@ export function createApi(options: ApiOptions) {
     const row = path.match(/^\/companion\/([a-z-]+)(?:\/([^/]+))?$/)
     const written = method === 'POST' && (row?.[2] || row?.[1] === 'checks')
     if (row && (COLLECTIONS as readonly string[]).includes(row[1]!) && !written) {
-      return collection(method, row[1] as Collection, row[2], params, input)
+      return collection(method, row[1] as Collection, row[2], params, input, origin)
     }
 
     return notFound('Not found.')
   }
 
-  function collection(method: string, name: Collection, id: string | undefined, params: URLSearchParams, input: Record<string, any>): Response {
+  function collection(method: string, name: Collection, id: string | undefined, params: URLSearchParams, input: Record<string, any>, origin = ORIGIN): Response {
     if (method === 'GET') {
-      if (!id) return ok(listRows(store, name, params))
+      if (!id) return ok(listRows(store, name, params, origin))
       const row = byId(name, id)
-      return row instanceof Response ? row : ok(wire(name, row))
+      return row instanceof Response ? row : ok(wire(name, row, origin))
     }
     if (!isWritable(name)) return message('Method not allowed.', 405)
 
@@ -493,14 +563,14 @@ export function createApi(options: ApiOptions) {
       // update it now is. A deleted one is refused, because quietly bringing back what was removed is worse than asking.
       const existing = typeof input.id === 'string' && UUID.test(input.id) ? store.find(name, input.id) : null
       if (existing?.deleted_at) return message('This was deleted.', 409)
-      if (existing) return ok(wire(name, updateRow(store, name, existing, validated(store, name, input, false))))
-      return ok(wire(name, createRow(store, name, validated(store, name, input, true))), 201)
+      if (existing) return ok(wire(name, updateRow(store, name, existing, validated(store, name, input, false)), origin))
+      return ok(wire(name, createRow(store, name, validated(store, name, input, true)), origin), 201)
     }
     if (!id) return message('Method not allowed.', 405)
 
     const row = byId(name, id)
     if (row instanceof Response) return row
-    if (method === 'PATCH') return ok(wire(name, updateRow(store, name, row, validated(store, name, input, false))))
+    if (method === 'PATCH') return ok(wire(name, updateRow(store, name, row, validated(store, name, input, false)), origin))
     if (method === 'DELETE') {
       deleteRow(store, name, row)
       return empty()
@@ -558,7 +628,7 @@ export function createApi(options: ApiOptions) {
       const url = new URL(req.url)
       const path = url.pathname.replace(/^\/api/, '').replace(/\/+$/, '') || '/'
       try {
-        return await route(req, url, path)
+        return await route(req, url, path, requestOrigin(req))
       } catch (error) {
         if (error instanceof Invalid) return json({ message: error.message, errors: error.errors }, 422)
         console.error('api', req.method, path, error)

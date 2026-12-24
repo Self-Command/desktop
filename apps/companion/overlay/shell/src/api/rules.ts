@@ -46,6 +46,8 @@ const url = (max: number, o: Opts = {}): Field => ({ ...o, check: (v) => isUrl(v
 const ref = (collection: Collection, o: Opts = {}): Field => ({ ...o, ref: collection })
 const obj = (o: Opts = {}): Field => ({ ...o, check: isObj })
 const list = (max: number, item: (v: any) => boolean, o: Opts = {}): Field => ({ ...o, check: (v) => Array.isArray(v) && v.length <= max && v.every(item) })
+const checklist = (o: Opts = {}): Field =>
+  list(100, (i) => isObj(i) && typeof i.id === 'string' && i.id.length <= 64 && typeof i.text === 'string' && i.text.length <= 300 && typeof i.done === 'boolean', o)
 
 const NUL = { nul: true }
 const CONFIDENCES = ['official', 'heard', 'shared', 'own']
@@ -74,6 +76,8 @@ export const RULES: Record<Exclude<Collection, 'checks'>, Record<string, Field>>
     title: text(200, { req: true }),
     code: text(40, NUL),
     color: { def: 'c8', check: (v) => COLORS.includes(v) || (typeof v === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(v)) },
+    // A glyph key, one emoji (the picker caps input at 16 units), or `img:<28 hex>` from a logo upload (32).
+    icon: text(64, NUL),
     lecturer: text(200, NUL),
     source: oneOf(['moodle', 'canvas', 'teams', 'ics', 'manual', 'generated', 'public', 'import'], { def: 'manual' }),
     source_ref: text(500, NUL),
@@ -85,6 +89,7 @@ export const RULES: Record<Exclude<Collection, 'checks'>, Record<string, Field>>
     archived_at: instant(NUL),
     group_name: text(60, NUL),
     try_first: bool({ def: false }),
+    grade_target: num(0, 100, NUL),
   },
   slots: {
     subject_id: ref('subjects', { req: true }),
@@ -150,6 +155,11 @@ export const RULES: Record<Exclude<Collection, 'checks'>, Record<string, Field>>
     confirmed: bool({ def: false }),
     scope_note: text(2000, NUL),
     grade: { nul: true, check: (v) => typeof v === 'number' },
+    // The learner's own tracker fields (Tasks board): never the school's, so no source history is written for them.
+    started_at: instant(NUL),
+    priority: int(0, 4, { def: 0 }),
+    notes: text(5000, NUL),
+    checklist: checklist(NUL),
     source_ref: text(500, NUL),
     topic_ids: list(200, (id) => typeof id === 'string' && UUID.test(id), { def: [] }),
     sources: list(20, (s) => isObj(s) && SOURCE_KINDS.includes(s.kind) && CONFIDENCES.includes(s.confidence), { def: [] }),
@@ -179,9 +189,14 @@ export const RULES: Record<Exclude<Collection, 'checks'>, Record<string, Field>>
     minutes: int(1, 600, { req: true }),
     position: int(0, 2 ** 31, { def: 0 }),
     done_at: instant(NUL),
+    moved_from: day(NUL),
+    started_at: instant(NUL),
+    starts_at: clock(NUL),
+    priority: int(0, 4, { def: 0 }),
+    checklist: checklist(NUL),
   },
   signals: {
-    channel: oneOf(['email', 'share', 'transcript', 'ics', 'moodle', 'photo', 'pdf', 'telegram', 'manual'], { req: true }),
+    channel: oneOf(['email', 'share', 'transcript', 'ics', 'moodle', 'photo', 'pdf', 'telegram', 'manual', 'import'], { req: true }),
     raw_excerpt: text(20000, { req: true }),
     item_id: ref('items', NUL),
     at_seconds: int(0, 2 ** 31, NUL),

@@ -147,6 +147,8 @@ try {
     await login(pageA, PASSWORD)
     await pageA.waitForURL((url) => url.pathname === '/app/settings' && url.searchParams.get('section') === 'logs', { timeout: 15_000 })
     await pageA.getByRole('heading', { name: 'Local logs' }).waitFor({ timeout: 15_000 })
+    // The heading renders before GET /api/logs resolves; LocalLogs shows a skeleton until the rows are rendered.
+    await pageA.locator('main ul > li').first().waitFor({ timeout: 15_000 })
     const logsText = await pageA.locator('main').innerText()
     check('login returns to the deep link and Local logs lists real events', logsText.includes('Server started') && logsText.includes('Sign-in') && logsText.includes('Failed'))
     check('Local logs states logs stay on the server and never record keys or messages', logsText.includes('Kept on this server only.') && logsText.includes('API keys and message contents are never recorded.'))
@@ -203,13 +205,13 @@ try {
     await pageA.locator('main').getByText(`v${version}`, { exact: true }).waitFor({ timeout: 10_000 }).catch(() => undefined)
     const prefsText = await pageA.locator('main').innerText()
     check('About this instance declares unofficial self-hosted status, license and version', prefsText.includes('Self-hosted, for one user. Not a BiliMind official product or service.') && prefsText.includes('AGPL-3.0') && prefsText.includes('bilimind/desktop') && prefsText.includes(`v${version}`))
-    await pageA.locator('select').selectOption('es')
+    await pageA.getByLabel(/Language|Idioma/).selectOption('es')
     await pageA.waitForFunction(() => document.documentElement.lang === 'es', { timeout: 10_000 })
     await pageA.reload()
     await pageA.getByRole('heading', { name: 'About this instance' }).waitFor({ timeout: 15_000 })
     const prefsEs = await pageA.locator('main').innerText()
     check('language switch to es applies and persists across a reload', (await pageA.evaluate(() => document.documentElement.lang)) === 'es' && prefsEs.includes('IA discreta'))
-    await pageA.locator('select').selectOption('en')
+    await pageA.getByLabel(/Language|Idioma/).selectOption('en')
     await pageA.waitForFunction(() => document.documentElement.lang === 'en', { timeout: 10_000 })
 
     // --- Device B: phone viewport, same account, same data (AC-SU-03/14, AC-UI-03) -------------

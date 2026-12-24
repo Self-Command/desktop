@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { testApi, uuid } from './helpers.ts'
+import { attachmentWire } from '../merged/shell/src/api/lessons/wire.ts'
 
 let t: ReturnType<typeof testApi>
 beforeEach(() => { t = testApi() })
@@ -201,6 +202,27 @@ describe('files', () => {
     expect(part.headers.get('content-range')).toBe('bytes 0-3/12')
   })
 
+  it('files an upload under a course topic and validates topic_id like subject_id / session_id', async () => {
+    const s = await subject()
+    const topic = (await t.post('/companion/topics', { subject_id: s.id, title: 'Joins' })).data
+    const res = await t.call('POST', '/companion/items/upload', form(PNG, 'joins.png', { subject_id: s.id, topic_id: topic.id }))
+    expect(res.status).toBe(201)
+    expect(res.data).toMatchObject({ kind: 'photo', subject_id: s.id, session_id: null, topic_id: topic.id })
+    expect((await t.get(`/companion/items/${res.data.id}`)).data.topic_id).toBe(topic.id)
+    expect((await t.get(`/companion/items?topic_id=${topic.id}`)).data.map((r: any) => r.id)).toContain(res.data.id)
+
+    for (const topic_id of [uuid(), 'not-a-uuid']) {
+      const bad = await t.call('POST', '/companion/items/upload', form(PNG, 'bad.png', { topic_id }))
+      expect(bad.status).toBe(422)
+      expect(bad.json.errors.topic_id[0]).toMatch(/topic_id is invalid/i)
+    }
+    // A topic alone is filed as topic only: the course is never inferred from it, same as a session alone.
+    const only = await t.call('POST', '/companion/items/upload', form(PNG, 'only.png', { topic_id: topic.id }))
+    expect(only.status).toBe(201)
+    expect(only.data).toMatchObject({ subject_id: null, topic_id: topic.id })
+    expect(only.data.meta.suggested_subject_id).toBeUndefined()
+  })
+
   it('refuses script and unknown types, whatever they are called', async () => {
     for (const [body, name] of [['<svg onload="x()"/>', 'a.svg'], ['<html></html>', 'a.txt'], ['<!doctype html>', 'a.md'], ['plain', 'a.exe']] as const) {
       expect((await t.call('POST', '/companion/items/upload', form(body, name))).status).toBe(422)
@@ -212,6 +234,24 @@ describe('files', () => {
     const item = (await t.post('/companion/items', { id: uuid(), kind: 'file', meta: { path: '../companion.db', mime: 'text/plain' } })).data
     expect((await t.get(`/companion-files/${item.id}`)).status).toBe(404)
     readFileSync(join(t.dir, 'data', 'companion.db'))
+  })
+
+  it('builds file links on the origin the request came in on', async () => {
+    const origin = 'http://127.0.0.1:4100'
+    const made = await t.call('POST', '/companion/items/upload', form(PNG, 'board photo.png'), {}, origin)
+    expect(made.status).toBe(201)
+    const expected = `${origin}/api/companion-files/${made.data.id}`
+    expect(made.data.file_url).toBe(expected)
+    expect((await t.call('GET', `/companion/items/${made.data.id}`, undefined, {}, origin)).data.file_url).toBe(expected)
+    expect((await t.call('GET', '/companion/items', undefined, {}, origin)).data.find((i: any) => i.id === made.data.id).file_url).toBe(expected)
+    // The desktop still gets its own scheme.
+    expect((await t.get(`/companion/items/${made.data.id}`)).data.file_url).toBe(`app://bilimind/api/companion-files/${made.data.id}`)
+  })
+
+  it('builds attachment links on the request origin', () => {
+    const rec = { uuid: 'a-1', node_id: 1, name: 'pic.png', mime: 'image/png', bytes: 3, position: 0, created_at: '' }
+    expect(attachmentWire(rec as never).url).toBe('app://bilimind/api/attachments/a-1/file')
+    expect(attachmentWire(rec as never, 'http://127.0.0.1:4100').url).toBe('http://127.0.0.1:4100/api/attachments/a-1/file')
   })
 })
 
@@ -236,6 +276,18 @@ describe('survival', () => {
       throw new Error('boom')
     })).toThrow('boom')
     expect(t.store.db.prepare('SELECT count(*) AS n FROM rows').get()).toEqual(before)
+  })
+
+  it('an older goal with finish_kind "none" is normalised to null on open, so a whole-row PATCH is accepted', async () => {
+    const goal = (await t.post('/companion/goals', { title: 'Italian', kind: 'self' })).data
+    // As an older build stored it.
+    t.store.db.prepare(`UPDATE rows SET body = json_set(body, '$.finish_kind', 'none') WHERE id = ?`).run(goal.id)
+    t.restart()
+    const row = (await t.get(`/companion/goals/${goal.id}`)).data
+    expect(row.finish_kind).toBeNull()
+    const patched = await t.patch(`/companion/goals/${goal.id}`, { ...row, ends_on: '2027-01-31' })
+    expect(patched.status).toBe(200)
+    expect(patched.data.ends_on).toBe('2027-01-31')
   })
 })
 
