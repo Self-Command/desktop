@@ -326,7 +326,7 @@ describe('AI, spending and the local acceptance log', () => {
     expect(tags).toContain('config:spending.caps:ok')
     expect(tags).toContain('server:start:ok')
     expect(data.events.some((e: any) => e.kind === 'ai' && e.outcome === 'ok' && e.provider === 'deepseek' && typeof e.cost_usd === 'number' && e.duration_ms >= 0)).toBe(true)
-    expect(data.events.some((e: any) => e.kind === 'ai' && e.outcome === 'error' && /key/i.test(String(e.message)))).toBe(true)
+    expect(data.events.some((e: any) => e.kind === 'ai' && e.outcome === 'error' && /key/i.test(String(e.message)) && e.category === 'auth')).toBe(true)
     expect(data.events.some((e: any) => e.kind === 'ai' && e.outcome === 'blocked')).toBe(true)
     const credential = data.events.find((e: any) => e.kind === 'config' && e.action === 'credential.add')
     expect(credential).toMatchObject({ provider: 'deepseek', last_four: KEY.slice(-4) })

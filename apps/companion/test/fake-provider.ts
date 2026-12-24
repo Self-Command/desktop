@@ -8,6 +8,8 @@ export interface FakeReply {
   pieces?: string[]
   /** Sent instead: an error status. */
   status?: number
+  /** Sent as the error body's `error.message` (default "fake failure"). */
+  error?: string
   /** Waits between pieces, to leave time to stop it or see `making`. */
   delayMs?: number
   /** Sent first, as a reasoning model's thinking. */
@@ -32,7 +34,7 @@ export async function fakeProvider(reply: (body: any) => FakeReply) {
       const out = reply(body)
       if (out.status) {
         res.writeHead(out.status, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ error: { message: 'fake failure' } }))
+        res.end(JSON.stringify({ error: { message: out.error ?? 'fake failure' } }))
         return
       }
       if (!body.stream) {
