@@ -753,3 +753,59 @@ describe('AC-PLN-01 defect guard: removing the starter samples must not freeze t
     expect(today.plan.tasks.length).toBeGreaterThan(0)
   })
 })
+
+/* ---------- DEV-64: course icons written by the app must survive the subjects row rule ---------- */
+
+describe('DEV-64 defect guard: course icons written by the app persist on the web host', () => {
+  it.fails('DEFECT DEV-64 guard (LookDialog): a picked course icon is saved, survives a reload, and can be cleared', async () => {
+    const { h, token } = await start()
+    const { subjectId } = await seedCourse(h, token, ['Passato prossimo'])
+    // What LookDialog.vue saves: the stored row plus the picked glyph, sent as a whole-row PATCH.
+    const course = (await api(h, token, 'GET', `/api/companion/subjects/${subjectId}`)).json.data
+    expect(course.created_at).toBeTruthy()
+    const picked = await api(h, token, 'PATCH', `/api/companion/subjects/${subjectId}`, { ...course, icon: 'brain' })
+    expect(picked.status).toBe(200)
+    expect(picked.json.data.icon).toBe('brain')
+
+    // A reload reads the icon back, on the row and in the bootstrap the SPA starts from.
+    expect((await api(h, token, 'GET', `/api/companion/subjects/${subjectId}`)).json.data.icon).toBe('brain')
+    const boot = (await api(h, token, 'GET', '/api/companion/bootstrap')).json.data
+    expect(boot.subjects.find((s: any) => s.id === subjectId).icon).toBe('brain')
+
+    // A typed emoji is kept the same way, and clearing the pick stores null.
+    const row = (await api(h, token, 'GET', `/api/companion/subjects/${subjectId}`)).json.data
+    const emoji = await api(h, token, 'PATCH', `/api/companion/subjects/${subjectId}`, { ...row, icon: '🐝' })
+    expect(emoji.status).toBe(200)
+    expect(emoji.json.data.icon).toBe('🐝')
+    const cleared = await api(h, token, 'PATCH', `/api/companion/subjects/${subjectId}`, { ...row, icon: null })
+    expect(cleared.status).toBe(200)
+    expect(cleared.json.data.icon).toBeNull()
+  })
+
+  it.fails('DEFECT DEV-64 guard (create.ts): a course made from scratch with a picked icon keeps it', async () => {
+    const { h, token } = await start()
+    const id = uuid()
+    // Exactly what createLocally() posts to /companion/subjects for a scratch course with icon 'bulb'.
+    const created = await api(h, token, 'POST', '/api/companion/subjects', {
+      id,
+      goal_id: null,
+      title: 'Beekeeping basics',
+      code: null,
+      color: 'c8',
+      icon: 'bulb',
+      lecturer: null,
+      source: 'generated',
+      source_ref: null,
+      source_url: null,
+      format: 'path',
+      generated_course_id: null,
+      recording_allowed: true,
+      position: 0,
+    })
+    expect(created.status).toBe(201)
+    expect(created.json.data.icon).toBe('bulb')
+    expect((await api(h, token, 'GET', `/api/companion/subjects/${id}`)).json.data.icon).toBe('bulb')
+    const boot = (await api(h, token, 'GET', '/api/companion/bootstrap')).json.data
+    expect(boot.subjects.find((s: any) => s.id === id).icon).toBe('bulb')
+  })
+})
