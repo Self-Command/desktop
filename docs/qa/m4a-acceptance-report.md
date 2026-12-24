@@ -4,7 +4,7 @@
 - **验收人**：@filter（独立验收，未参与 M4 实现）
 - **验收范围**：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 中 M4 切片属于本包的 17 条 AC：`AC-SRC-01`..`AC-SRC-13`、`AC-HOST-02`、`AC-HOST-05`、`AC-CRT-04`、`AC-SET-05`。不含 DEV-87（M4 验收 B：导出/备份/恢复/设置与数据可靠性）。
 - **验收对象**：**main `46399f7`**（`git log -1`：`ci(web): gate M3-A browser e2e in web smoke (DEV-83) (#60)`，2026-12-25T01:03Z 检出），加本 PR 仅测试/报告/证据文件（`apps/web/test/m4a-*.{ts,mjs}`、`docs/qa/m4a-*`；`exported/`、`overlay/`、`packages/`、`apps/web/src`、CI 0 改动）。
-- **交付 PR**：见 issue 评论中的 PR 链接（仅测试、证据与报告）。
+- **交付 PR**：https://github.com/Self-Command/desktop/pull/66（仅测试、证据与报告）。
 - **环境**：Windows 11 Pro for Workstations 10.0.26200 · Node v24.22.2 · pnpm 10.18.1 · Chrome（playwright-core，headless）· 本地 fake 场景，无外部网络、无 Operator 账号/付费调用。
 - **构建对象**：`apps/web/dist/main.cjs` 4823 KB（`pnpm --filter @bilimind/web spa && pnpm --filter @bilimind/web build`）。
 - **前置说明（并行在办）**：M4 服务端缺口由 DEV-89（全局搜索、链接导入、自定义 provider、日历订阅 ICS）、DEV-90（备份/恢复/删除、升级迁移）、DEV-88（完整设置页 7 标签 + Integrations 设计）并行实现中；本报告按「当前 main」如实判定，缺失能力记为失败/部分通过/unknown，并标注归属，不重复实现。
