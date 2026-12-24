@@ -2,8 +2,8 @@
 
 - **Status:** Draft（与 PRD 同步评审）
 - **Owner:** @wire
-- **Date:** 2026-12-23
-- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）
+- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76，见下）
+- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76
 - **配套 PRD:** [`bilimind-self-hosted-web-prd.md`](./bilimind-self-hosted-web-prd.md)
 
 ## 使用方式
@@ -25,6 +25,26 @@
 1. **自配 AI 与用量/费用**：M1 使用现有设置 `AI key` 节（OpenRouter / DeepSeek preset 凭据）与 `Spending` 节（真实账本费用 + 单课程/单日上限）——AC-SET-03/04 的 M1 收窄口径，AC-AI-17/19 同步。自定义 OpenAI 兼容 provider/模型选择 → AC-SET-11（M4）；托管式 Usage 页（`/companion/usage` 真实数据）→ AC-SET-12（M4）。
 2. **文件夹建课**：AC-CRT-04 从 M2 移到 M4（Phase 1 folder zip 上传 / 决策 4）；多份单文件资料建课仍属 M2（AC-CRT-03）。
 3. **全部内容块**：AC-CRT-06 留在 M2，仅覆盖不依赖外部语音/图像/研究服务的 19 类块；其余 8 类（audio/speaking/dialogue/illustration/annotated_media/video/resource/exam）→ AC-CRT-13（M5，Phase 2，依赖 RFC Q3）。
+
+## 验收口径裁定（M3-A · DEV-68 · 2026-12-24）
+
+M3-A 验收（PR #30 `docs/qa/m3a-acceptance-report.md` §2、§3 D-3、§4 O-1 / O-3）暴露涉及 6 条 AC 的「AC 措辞 / 官方 Web UI 差异」（5 项裁定 R1、R2、R3a–R3c）。完整证据、理由、白板增量工具最小规格与 @filter 复核清单见 [`m3a-ac-rulings.md`](./m3a-ac-rulings.md)。裁定原则：① 以 `exported/` 官方 Web UI 的实际能力为判定基准（PRD §7）；② DEV-33 原文明确要求且仓库缺失的能力（§5.6 荧光笔、直线）按 §2 补齐为增量工具，不修改、不删减、不替换官方既有入口与交互；③ AC 措辞不得高于 DEV-33 原文。
+
+| 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
+|---|---|---|---|---|---|
+| R1 | D-3 | AC-BRD-01 | **补齐**（增量工具，P1） | 新增 `[data-tool=highlighter]`（半透明宽笔迹）与 `[data-tool=line]`（无箭头 connector）；官方既有 11 个 `[data-tool]` 不变；可撤销/擦除/持久化/导出。规格与 12 条验收判据见 `m3a-ac-rulings.md` §7 | 待 @palette 实现后复验 |
+| R2 | O-1 | AC-NOTE-06 | **收窄 AC 措辞** | 经官方入口真实调模型，结果可保存为独立对象、可编辑、可再次生成；不要求原地改写或编辑器内 Undo | 现有证据满足，可即时转通过 |
+| R3a | O-3 归档 | AC-NOTE-01 | **收窄 AC 措辞**（Operator 待确认） | 不要求独立「归档」状态；移动/归入课程/My notes/置顶/嵌套/删除+Undo 即满足 | 现有证据满足，可即时转通过（备注待确认） |
+| R3b | O-3 导入 | AC-NOTE-09 / AC-NOTE-11 | **收窄 AC 措辞**（Operator 待确认） | 导入 = 附件项上传 + 「From Notion」入口；不要求文档→可编辑页面转换；HTML/SVG 422 拒绝属合规 | D-1 / D-2 修复后复验 |
+| R3c | O-3 课程页 | AC-CRS-03 | **确认口径** | 固定 home tab + 文档 tab；home 视图 Path / Grades / Notes / Materials / Practice；不要求独立水平标签条 | 现有证据满足，可即时转通过 |
+
+## AC-DATA-03 并发口径裁定（M3-A · DEV-76 · 2026-12-24）
+
+DEV-67（PR #38）修复 D-5 后，AC-DATA-03 仅余「同一行同一字段并发后写胜、无版本校验/冲突提示」一项口径待定。裁定 R4：接受「文档 Yjs CRDT 合并 + 行字段字段级合并 + 同字段并发到达序后写胜（重新操作恢复）」为 AC-DATA-03 的「明确定义策略」，不新增版本校验/409/冲突提示 UI。完整证据、理由、可执行口径与「若 Operator 改判」的备选最小规格见 [`m3a-ac-rulings.md`](./m3a-ac-rulings.md) §9；§4-6 架构表述同步更新于 `docs/architecture/self-hosted-web.md:137`。
+
+| 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
+|---|---|---|---|---|---|
+| R4 | D-5 残余 / §8.4 | AC-DATA-03 | **确认口径**（定义策略；Operator 待确认） | 文档正文/白板经 Yjs CRDT 合并（双方编辑都保留）；行字段按字段级合并（不同字段互不覆盖）；同一行同一字段并发按到达顺序后写胜——两设备在下次同步或刷新后显示同一最终值，被替代字段经重新操作恢复（期限保留变更记录；卡片只接受较新复习；删除拒绝旧副本重建）。不要求版本校验/409/冲突提示/行历史 UI。判据见 `m3a-ac-rulings.md` §9.7 | PR #38 修复并复验；按 R4 口径可转「通过」（备注 Operator 待确认） |
 
 ## 追踪矩阵（DEV-33 → AC）
 
@@ -115,7 +135,7 @@
 |---|---|---|---|---|---|
 | M2 | AC-CRS-01 | P0 | 打开课程库/列表：显示全部课程及封面、分组、课程状态；切换视图、筛选、排序行为与官方一致 | 走查 + E2E | `pages/app/courses/index.vue`、`components/companion/courses/*` |
 | M2 | AC-CRS-02 | P0 | 打开课程首页：显示课程信息、学习目标、结构、学习路径、进度；进入章节/主题/课时后按学习顺序与前置关系显示完成状态与学习时间 | E2E | `pages/app/courses/[id].vue`、`components/companion/course/*`、`companion/course-home.ts` |
-| M3 | AC-CRS-03 | P0 | 逐一打开课程的全部官方标签页（内容/课时、练习、成绩、笔记、白板、日历等，以官方课程页实际标签为准）：每个标签存在、可切换，读取并写入真实数据，刷新后保留 | 走查 + E2E | `components/companion/course/Tabs.vue`、`BoardTab.vue`、`NoteTab.vue`、`Practice.vue`、`Deadlines.vue` |
+| M3 | AC-CRS-03 | P0 | 逐一打开课程的全部官方标签页（以官方课程页实际标签为准，口径见 R3c）：固定 home tab + 可打开的文档 tab（lesson/note/board）；home 内视图 Path / Grades（课程有成绩或权重时）/ Notes / Materials / Practice，截止日期位于 home 内；每个标签/视图存在、可切换，读取并写入真实数据，刷新后保留 | 走查 + E2E | `components/companion/course/Tabs.vue`、`Home.vue`、`BoardTab.vue`、`NoteTab.vue`、`Practice.vue`、`Deadlines.vue` |
 | M2 | AC-CRS-04 | P0 | 新建课程（官方入口/对话框/流程）后出现在课程库；编辑官方允许的课程字段（名称、封面/外观、目标、分组等）后生效并跨刷新保留 | E2E | `components/companion/courses/{GroupDialog,LookDialog,LookFields}.vue`、`companion/create.ts` |
 | M2 | AC-CRS-05 | P0 | 对课程执行移动分组、排序/拖拽、归档/取消归档、删除：每项真实生效；归档后按官方规则从活跃列表移除/可找回；删除后课程库与相关入口一致，不出现悬挂链接 | E2E | `courses/{MoveDialog,DeleteDialog}.vue`、`companion/course-menu.ts` |
 | M2 | AC-CRS-06 | P0 | 对删除/归档等破坏性操作触发官方确认对话框；点取消后数据不变 | E2E | `DeleteDialog.vue` |
@@ -167,17 +187,17 @@
 
 | 切片 | 编号 | 优先级 | 验收标准（操作/输入 → 预期结果） | 验证方式 | 基准/来源 |
 |---|---|---|---|---|---|
-| M3 | AC-NOTE-01 | P0 | 笔记列表、分组、搜索、新建、编辑、删除、移动、归档：每项真实生效并在刷新后保留 | E2E | `pages/app/notes/*`、`notes/{index,[id]}.vue`、`components/companion/notes/*` |
+| M3 | AC-NOTE-01 | P0 | 笔记列表、分组（Recent/Pinned/My notes/课程）、搜索、新建、编辑、删除（含 Undo）、移动（归入课程或 My notes）、置顶、嵌套：每项真实生效并在刷新后保留。官方笔记无独立「归档」状态，归档语义由移动/归组/置顶/嵌套/删除+Undo 承接（口径见 R3a） | E2E | `pages/app/notes/*`、`notes/{index,[id]}.vue`、`components/companion/notes/*` |
 | M3 | AC-NOTE-02 | P0 | 在富文本编辑器中逐项插入并编辑官方支持的节点：标题、段落、列表、引用、表格、代码块、数学公式、图片、附件、链接、提及、Callout、Card、Cite、File、PageLink、Question 等（以 `exported` page 节点与 slash 菜单为准）；每个节点保存后重开保持 | E2E + 代码对照 | `components/page/*`、`components/page/node/*`、`companion/doc/editor/*` |
 | M3 | AC-NOTE-03 | P0 | 通过笔记模板、空白页面、从资料生成笔记、手动编辑四种路径创建笔记：均得到可编辑页面并保存 | E2E | `components/companion/notes/NewList.vue`、`notes/new.ts` |
 | M3 | AC-NOTE-04 | P0 | 编辑笔记后不点保存直接刷新/重登/重启：内容完整保留（自动保存）；模拟保存失败时显示提示可重试，不静默丢内容 | 往返 + E2E | `companion/notes/*`、`doc/editor/env.ts` |
 | M3 | AC-NOTE-05 | P0 | 将笔记关联到课程、课时、主题、任务、资料：关联建立并可跳转；被引用对象删除后页面仍可打开且不崩溃（显示官方缺失态） | E2E | `components/page/node/{Mention,PageLink,Card,Cite}.vue` |
-| M3 | AC-NOTE-06 | P0 | 对笔记执行 AI 生成、补全、改写、局部操作：真实调用自配模型，结果可保存、可撤回/再生成 | E2E | `notes/actions.ts`、`proof/notes-ai.ts`、`doc/gap.ts` |
+| M3 | AC-NOTE-06 | P0 | 通过官方入口对笔记执行 AI 生成、补全、改写、局部操作（助手快捷动作 Summarise / Continue writing 等、选区 Ask、BubbleBar「Make a card」、缺口分析「Add callout」、对话动作卡）：真实调用自配模型；结果可保存为独立对象（新页面/卡片/批注/白板）、可编辑、可再次生成（Ask again / Compare again / 重新运行）；不要求在原笔记正文内原地应用或编辑器内 Undo（口径见 R2） | E2E | `notes/actions.ts`、`proof/notes-ai.ts`、`doc/gap.ts`、`components/page/BubbleBar.vue` |
 | M3 | AC-NOTE-07 | P0 | 对笔记执行"对照课程资料分析遗漏/理解程度"：输出带引用依据且引用可定位到真实资料；资料不足时明确说明，不编造引用 | E2E + 走查 | `doc/gap.ts`、`ai/grounding.ts`；DEV-33 §5.5、§6 |
 | M3 | AC-NOTE-08 | P0 | 从笔记生成思维导图、闪卡、测验和复习内容：生成结果真实创建到对应模块并可打开使用 | E2E | `notes/actions.ts`、`ai/make.ts`、`companion/fsrs.ts` |
-| M3 | AC-NOTE-09 | P0 | 导入 Word/Markdown/HTML 等官方支持文档；导出/打印/输出 PDF 与 docx：导出文件可打开，内容与当前页面一致 | E2E + 走查 | `companion/export/{docx,formats,use-export}.ts`、`companion/imports/*`；DEV-33 §5.5 |
+| M3 | AC-NOTE-09 | P0 | 导入官方支持的文档：上传 md/docx/图片等作为附件项保存且可在笔记中打开/下载；官方文档导入入口「From Notion」可达并产生可打开的导入结果（不落 404/空白页）；HTML/SVG 按安全策略 422 拒绝并给出明确原因属合规，不要求 Word/Markdown/HTML → 可编辑页面的转换（口径见 R3b）。导出 Word（.docx）/Markdown/纯文本与打印/输出 PDF：导出文件可打开，内容与当前页面一致 | E2E + 走查 | `companion/export/{docx,formats,use-export}.ts`、`companion/imports/*`；DEV-33 §5.5 |
 | M3 | AC-NOTE-10 | P1 | 在手机浏览器执行文档导出/打印：按官方能力可用，或给出明确限制说明；不出现点击无反应 | 走查 | DEV-33 §3、§4 |
-| M3 | AC-NOTE-11 | P0 | 在笔记中粘贴/拖拽图片、文件、链接：按官方行为处理并可保存；长文档（≥数万字/多节点）编辑、滚动与重开不丢内容、不卡死 | E2E | `doc/editor/*`、`components/editor/*` |
+| M3 | AC-NOTE-11 | P0 | 在笔记中粘贴/拖拽图片、文件、链接：按官方行为处理——图片/文件作为附件项上传并插入对应 image/file 节点（呈现与下载见 AC-NOTE-02/09），链接经 BubbleBar/斜杠菜单施加；HTML/SVG 按安全策略拒绝并给原因，不转为可编辑页面内容（口径见 R3b）；长文档（≥数万字/多节点）编辑、滚动与重开不丢内容、不卡死 | E2E | `doc/editor/*`、`components/editor/*` |
 
 ---
 
@@ -185,7 +205,7 @@
 
 | 切片 | 编号 | 优先级 | 验收标准（操作/输入 → 预期结果） | 验证方式 | 基准/来源 |
 |---|---|---|---|---|---|
-| M3 | AC-BRD-01 | P0 | 打开白板，逐一使用画笔、荧光笔、橡皮、文字、便签、箭头、直线、形状、自由绘制：每项工具可用并产生可见对象/笔迹 | E2E + 走查 | `components/board/Toolbar.vue`、`companion/board/{draw,ink,ops}.ts` |
+| M3 | AC-BRD-01 | P0 | 打开白板，逐一使用画笔、荧光笔、橡皮、文字、便签、箭头、直线、形状、自由绘制：每项工具可用并产生可见对象/笔迹。其中荧光笔、直线为按 DEV-33 §5.6 补齐的增量工具（`[data-tool=highlighter]` 半透明宽笔迹、`[data-tool=line]` 无箭头直线；官方既有 11 个工具不变、不删改），规格见 R1 | E2E + 走查 | `components/board/Toolbar.vue`、`companion/board/{draw,ink,ops}.ts`；`m3a-ac-rulings.md` §7 |
 | M3 | AC-BRD-02 | P0 | 对对象执行选择、移动、复制、删除、调整大小、编辑文本：每项真实生效；多选与批量操作按官方 SelectionBar 行为 | E2E | `components/board/{Canvas,SelectionBar,TextEditor}.vue`、`board/ops.ts` |
 | M3 | AC-BRD-03 | P0 | 通过拖拽平移画布、缩放、小地图定位内容：视图变化正确，对象位置与缩放关系正确，不丢对象 | E2E | `components/board/{Canvas,Minimap}.vue`、`board/geometry.ts` |
 | M3 | AC-BRD-04 | P0 | 连续绘制/编辑后执行撤销、重做、恢复操作：按官方步数/行为回退与前进；刷新后显示已保存状态 | E2E | `companion/board/controller.ts` |
@@ -341,7 +361,7 @@
 |---|---|---|---|---|---|
 | M1→M5 | AC-DATA-01 | P0 | 清单化确认以下对象全部持久化在自托管存储：课程、课时、内容块、练习、答案、成绩、笔记、文档、白板、闪卡、聊天记录、文件/附件/录音、设置与偏好 | 往返 + 存储检查 | DEV-33 §8 |
 | M1→M5 | AC-DATA-02 | P0 | 对每类对象执行生命周期矩阵：写入 → 刷新页面 → 关闭浏览器重开 → 退出重新登录 → 重启服务 → 升级版本（含数据迁移）；每一步后数据与学习进度一致，无丢失、无回退 | 往返矩阵 | DEV-33 §3、§8 |
-| M3 | AC-DATA-03 | P0 | 两台设备先后/并发编辑同一对象（如任务、笔记、白板、进度）：不出现分裂副本、重复记录或丢失；冲突按明确定义策略处理且结果可见、可恢复，不静默覆盖 | E2E 并发 + 走查 | DEV-33 §8；PRD §8 |
+| M3 | AC-DATA-03 | P0 | 两台设备先后/并发编辑同一对象（如任务、笔记、白板、进度）：不出现分裂副本、重复记录或丢失。并发写按定义策略处理（口径见 R4）：文档正文与白板经 Yjs CRDT 合并（双方编辑都保留）；行字段按字段级合并（不同字段互不覆盖）；同一行同一字段并发按到达顺序后写胜——两设备在下次同步（focus / online / ≤60s）或刷新后显示同一最终值，被替代的单字段值由用户重新操作恢复（期限类人工修改保留变更记录；卡片复习只接受较新复习；删除拒绝旧副本重建）。不要求版本校验/409、冲突提示或行级历史 UI | E2E 并发 + 走查 | DEV-33 §8；PRD §8；`m3a-ac-rulings.md` §9（R4） |
 | M4 | AC-DATA-04 | P0 | 上传文件、附件与录音在刷新、重登、重启后仍存在，且可下载或预览；可迁移存储目录后仍可访问 | 往返 | DEV-33 §8 |
 | M2→M5 | AC-DATA-05 | P0 | 触发课程生成、AI 对话、长文本生成、录音转写、图片生成等耗时操作：显示真实进度/处理中状态；失败显示明确原因并允许重试；已完成结果不无故丢失 | E2E + 走查 | DEV-33 §8 |
 | M4 | AC-DATA-06 | P0 | 备份包含完整业务数据和必要文件；恢复到备份时环境后，产品状态与备份时一致（含设置与偏好） | 往返 | DEV-33 §8；AC-EXP-05/06 |

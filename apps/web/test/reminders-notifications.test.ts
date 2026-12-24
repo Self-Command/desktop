@@ -1,7 +1,5 @@
 // D-8 reminders (AC-PLN-09) host API guards: notification materialization and read endpoints, and the reminders
 // preferences merge. Every request goes through the real web host (createWebHost -> createApi -> SQLite store).
-// T1 plan.ready is deferred until DEV-56 fixes ensure()'s tombstone check (spec §15 kill criteria), so the AC-R-04
-// guard is an expected failure here.
 import { afterEach, describe, expect, it } from 'vitest'
 import { call, login, startHost, type ApiResult, type Running } from './helpers.ts'
 
@@ -55,6 +53,12 @@ async function card(api: Api, subjectId: string, fields: Record<string, unknown>
   return res.json.data
 }
 
+/** T1 has its own suite (AC-R-04); silence it so the exact row lists in the T2/T3 and list tests stay about their type. */
+async function planOff(api: Api) {
+  const res = await api('PATCH', '/api/auth/profile', { preferences: { companion: { reminders: { plan: false } } } })
+  expect(res.status).toBe(200)
+}
+
 /* ---------- AC-R-02: reminders preferences ---------- */
 
 describe('AC-R-02 reminders preferences', () => {
@@ -105,6 +109,7 @@ describe('AC-R-02 reminders preferences', () => {
 describe('AC-R-06 deadline.due_soon', () => {
   it('fires once for each live upcoming deadline inside 24 hours, skips done/dateless/outside ones, and fires again after rescheduling', async () => {
     const { api } = await start()
+    await planOff(api)
     const subjectId = await subject(api, 'Italian')
     const now = Date.now()
     const dueWire = wire(now + 12 * HOUR)
@@ -155,6 +160,7 @@ describe('AC-R-06 deadline.due_soon', () => {
 describe('AC-R-07 reviews.due', () => {
   it('counts only unsuspended, non-question cards due by the end of the local day and generates one row per day', async () => {
     const { api } = await start()
+    await planOff(api)
     const subjectId = await subject(api)
     await card(api, subjectId)
     await card(api, subjectId)
@@ -180,6 +186,7 @@ describe('AC-R-07 reviews.due', () => {
 
   it('uses the singular wording and minutes for one card', async () => {
     const { api } = await start()
+    await planOff(api)
     const subjectId = await subject(api)
     await card(api, subjectId)
     const rows = (await api('GET', '/api/notifications')).json.data as any[]
@@ -195,9 +202,9 @@ describe('AC-R-05 reminder switches gate generation', () => {
   it('does not generate a type while it is off, keeps rows already generated, and interprets missing keys as on', async () => {
     const { api } = await start()
     const subjectId = await subject(api, 'Italian')
-    const off = await api('PATCH', '/api/auth/profile', { preferences: { companion: { reminders: { deadlines: false } } } })
+    const off = await api('PATCH', '/api/auth/profile', { preferences: { companion: { reminders: { plan: false, deadlines: false } } } })
     expect(off.status).toBe(200)
-    expect(off.json.user.preferences.companion.reminders).toEqual({ deadlines: false })
+    expect(off.json.user.preferences.companion.reminders).toEqual({ plan: false, deadlines: false })
     const due = await deadline(api, subjectId, { kind: 'quiz', title: 'Quiz 1', due_at: wire(Date.now() + 5 * HOUR) })
     expect((await api('GET', '/api/notifications')).json.data).toEqual([])
 
@@ -223,15 +230,15 @@ describe('AC-R-05 reminder switches gate generation', () => {
     expect(garbage.json.user.preferences.companion.reminders).toEqual({})
     await deadline(api, subjectId, { kind: 'quiz', title: 'Quiz 1', due_at: wire(Date.now() + 5 * HOUR) })
     await card(api, subjectId)
-    expect(((await api('GET', '/api/notifications')).json.data as any[]).map((r) => r.type).sort()).toEqual(['deadline.due_soon', 'reviews.due'])
+    expect(((await api('GET', '/api/notifications')).json.data as any[]).map((r) => r.type).sort()).toEqual(['deadline.due_soon', 'plan.ready', 'reviews.due'])
 
     const off = await start()
     const other = await subject(off.api)
     await off.api('PATCH', '/api/auth/profile', { preferences: { companion: { reminders: { reviews: false } } } })
     await card(off.api, other)
-    expect((await off.api('GET', '/api/notifications')).json.data).toEqual([])
+    expect(((await off.api('GET', '/api/notifications')).json.data as any[]).map((r) => r.type).sort()).toEqual(['plan.ready'])
     await off.api('PATCH', '/api/auth/profile', { preferences: { companion: { reminders: { reviews: true } } } })
-    expect(((await off.api('GET', '/api/notifications')).json.data as any[]).map((r) => r.type)).toEqual(['reviews.due'])
+    expect(((await off.api('GET', '/api/notifications')).json.data as any[]).map((r) => r.type).sort()).toEqual(['plan.ready', 'reviews.due'])
   })
 })
 
@@ -240,6 +247,7 @@ describe('AC-R-05 reminder switches gate generation', () => {
 describe('AC-R-08 notifications list and read endpoint', () => {
   it('returns the newest 50 first, marks read idempotently and 404s unknown ids', async () => {
     const { api } = await start()
+    await planOff(api)
     const subjectId = await subject(api, 'Italian')
     const base = Date.now()
     for (let i = 0; i < 60; i++) {
@@ -313,6 +321,7 @@ describe('reminder instrumentation and unchanged endpoints', () => {
     const generated = events.filter((e) => e.kind === 'reminder' && e.action === 'generate')
     expect(generated.map((e) => [e.outcome, e.type, e.count]).sort()).toEqual([
       ['ok', 'deadline.due_soon', 1],
+      ['ok', 'plan.ready', 1],
       ['ok', 'reviews.due', 1],
     ])
     const prefs = events.filter((e) => e.kind === 'prefs' && e.action === 'reminders.update')
@@ -323,21 +332,105 @@ describe('reminder instrumentation and unchanged endpoints', () => {
   })
 })
 
-/* ---------- AC-R-04: deferred on DEV-56 (D-10) ---------- */
+/* ---------- AC-R-04: T1 plan.ready ---------- */
 
-describe('AC-R-04 plan.ready (deferred on DEV-56)', () => {
-  // Spec §15 kill criteria: T1 calls ensure(store, date), which on main counts tombstoned plan-tasks as written
-  // (D-10, fixed by DEV-56). T2 + T3 ship first; enable T1 together with AC-R-04 once DEV-56 is on main.
-  it.fails('AC-R-04 (deferred until DEV-56): T1 plan.ready is generated for a day whose plan has tasks', async () => {
+describe('AC-R-04 plan.ready', () => {
+  it('generates one plan.ready row for a day whose plan has tasks, with the task count and minutes, and stays idempotent', async () => {
     const { api } = await start()
-    const own = await api('POST', '/api/companion/plan-tasks', { id: crypto.randomUUID(), date: utcDay(Date.now()), kind: 'own', title: 'Revise joins', minutes: 20, position: 0 })
+    const date = utcDay(Date.now())
+    const own = await api('POST', '/api/companion/plan-tasks', { id: crypto.randomUUID(), date, kind: 'own', title: 'Revise joins', minutes: 20, position: 0 })
     expect(own.status).toBe(201)
-    const rows = (await api('GET', '/api/notifications')).json.data as any[]
-    expect(rows.map((r) => r.type)).toEqual(['plan.ready'])
-    expect(rows[0]).toMatchObject({
+
+    const first = await api('GET', '/api/notifications')
+    expect(first.status).toBe(200)
+    const rows = first.json.data as any[]
+    expect(rows).toHaveLength(1)
+    const [row] = rows
+    expect(row).toMatchObject({
+      type: 'plan.ready',
       title: "Today's plan is ready",
       body: '1 task · about 20 min',
-      payload: { date: utcDay(Date.now()), tasks: 1, minutes: 20, href: '/app' },
+      read_at: null,
+      payload: { date, tasks: 1, minutes: 20, href: '/app' },
     })
+    expect(Number.isInteger(row.id)).toBe(true)
+    expect(row.created_at).toBe(wire(Date.parse(row.created_at)))
+    expect(row).not.toHaveProperty('user_id')
+
+    // Idempotent: plan.ready:{date} already exists, so another read returns the same row and adds nothing.
+    const again = await api('GET', '/api/notifications')
+    expect(again.status).toBe(200)
+    expect(again.json.data.map((r: any) => r.id)).toEqual([row.id])
+  })
+
+  it('builds the day plan through ensure() and writes the plural wording with the summed minutes', async () => {
+    const { api } = await start()
+    const subjectId = await subject(api, 'Italian')
+    await deadline(api, subjectId, { kind: 'quiz', title: 'Quiz 1', due_at: wire(Date.now() + 6 * HOUR) })
+    await deadline(api, subjectId, { kind: 'final', title: 'Final', due_at: wire(Date.now() + 10 * HOUR) })
+
+    const res = await api('GET', '/api/notifications')
+    expect(res.status).toBe(200)
+    const rows = (res.json.data as any[]).filter((r) => r.type === 'plan.ready')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      title: "Today's plan is ready",
+      body: '2 tasks · about 50 min',
+      payload: { date: utcDay(Date.now()), tasks: 2, minutes: 50, href: '/app' },
+    })
+
+    // Today sees the same plan ensure() built for the reminder.
+    const today = await api('GET', '/api/companion/today')
+    expect(today.status).toBe(200)
+    expect(today.json.data.plan.tasks).toHaveLength(2)
+    expect(today.json.data.plan.minutes).toBe(50)
+  })
+
+  it('does not generate plan.ready while the plan switch is off, and keeps rows that already exist', async () => {
+    const { api } = await start()
+    const date = utcDay(Date.now())
+    const own = await api('POST', '/api/companion/plan-tasks', { id: crypto.randomUUID(), date, kind: 'own', title: 'Revise joins', minutes: 20, position: 0 })
+    expect(own.status).toBe(201)
+
+    const off = await api('PATCH', '/api/auth/profile', { preferences: { companion: { reminders: { plan: false } } } })
+    expect(off.status).toBe(200)
+    expect(off.json.user.preferences.companion.reminders).toEqual({ plan: false })
+    expect((await api('GET', '/api/notifications')).json.data).toEqual([])
+
+    await api('PATCH', '/api/auth/profile', { preferences: { companion: { reminders: { plan: true } } } })
+    const generated = await api('GET', '/api/notifications')
+    expect(generated.status).toBe(200)
+    expect(generated.json.data).toHaveLength(1)
+    expect(generated.json.data[0].type).toBe('plan.ready')
+    const keptId = generated.json.data[0].id
+
+    await api('PATCH', '/api/auth/profile', { preferences: { companion: { reminders: { plan: false } } } })
+    const kept = await api('GET', '/api/notifications')
+    expect(kept.json.data).toHaveLength(1)
+    expect(kept.json.data[0].id).toBe(keptId)
+  })
+
+  it('logs one reminder.generate event per inserted row, only when the switch is on, and never logs the title or body', async () => {
+    const { h, api } = await start()
+    const date = utcDay(Date.now())
+    await api('PATCH', '/api/auth/profile', { preferences: { companion: { reminders: { plan: false } } } })
+    const own = await api('POST', '/api/companion/plan-tasks', { id: crypto.randomUUID(), date, kind: 'own', title: 'Revise joins', minutes: 20, position: 0 })
+    expect(own.status).toBe(201)
+
+    const generates = () => h.host.log.all().filter((e) => e.kind === 'reminder' && e.action === 'generate')
+    expect((await api('GET', '/api/notifications')).json.data).toEqual([])
+    expect(generates()).toHaveLength(0)
+
+    await api('PATCH', '/api/auth/profile', { preferences: { companion: { reminders: { plan: true } } } })
+    expect((await api('GET', '/api/notifications')).json.data).toHaveLength(1)
+    expect(generates()).toEqual([expect.objectContaining({ outcome: 'ok', type: 'plan.ready', count: 1 })])
+
+    // A second read finds the dedupe_key and inserts nothing: no second event.
+    expect((await api('GET', '/api/notifications')).json.data).toHaveLength(1)
+    expect(generates()).toHaveLength(1)
+
+    const logged = JSON.stringify(h.host.log.all())
+    expect(logged).not.toContain("Today's plan is ready")
+    expect(logged).not.toContain('Revise joins')
   })
 })

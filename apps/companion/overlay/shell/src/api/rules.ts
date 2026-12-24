@@ -76,6 +76,8 @@ export const RULES: Record<Exclude<Collection, 'checks'>, Record<string, Field>>
     title: text(200, { req: true }),
     code: text(40, NUL),
     color: { def: 'c8', check: (v) => COLORS.includes(v) || (typeof v === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(v)) },
+    // A glyph key, one emoji (the picker caps input at 16 units), or `img:<28 hex>` from a logo upload (32).
+    icon: text(64, NUL),
     lecturer: text(200, NUL),
     source: oneOf(['moodle', 'canvas', 'teams', 'ics', 'manual', 'generated', 'public', 'import'], { def: 'manual' }),
     source_ref: text(500, NUL),
