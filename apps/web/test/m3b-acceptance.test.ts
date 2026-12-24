@@ -129,10 +129,14 @@ async function start(state: Parameters<typeof replyFor>[0] = {}, hostOverrides: 
 
 const api = (h: Running, token: string, method: string, path: string, body?: unknown) => call(h.base, method, path, { token, body })
 const uuid = () => crypto.randomUUID()
-// The host's default zone is the machine's own, so "today" is the local date, not the UTC date.
-const day = (offset = 0) => {
-  const d = new Date(Date.now() + offset * 86_400_000)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+// The host reads "today" in its own zone (the active goal's zone, else the saved preference, else the host zone), so
+// day keys must use the host zone too: a UTC key names yesterday east of UTC after local midnight, and the planner
+// skips past days.
+const hostZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+function day(offset = 0): string {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: hostZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())
+  const num = (type: string) => Number(parts.find((p) => p.type === type)!.value)
+  return new Date(Date.UTC(num('year'), num('month') - 1, num('day') + offset)).toISOString().slice(0, 10)
 }
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString().replace(/\.\d+Z$/, '+00:00')
 
