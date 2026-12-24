@@ -114,7 +114,24 @@ const id = computed(() => String(route.params.id))
 const subject = computed(() => c.get('subjects', id.value))
 const goal = computed(() => c.goalOf(subject.value))
 const isPath = computed(() => subject.value?.format === 'path')
-const notFound = computed(() => c.status.ready && !subject.value)
+
+// A link to a course this device has not pulled yet — a folder build that just finished, another
+// device — gets one sync before the page says the course is not here; the skeleton holds meanwhile.
+const checking = ref(0)
+const notFound = computed(() => c.status.ready && !subject.value && checking.value === 0)
+watch(
+  () => [c.status.ready, id.value, Boolean(subject.value)] as const,
+  ([ready, , found]) => {
+    if (!ready || found) return
+    checking.value += 1
+    void c.sync()
+      .catch(() => undefined)
+      .finally(() => {
+        checking.value -= 1
+      })
+  },
+  { immediate: true },
+)
 
 // Deleted while open (from the Courses page in another tab, another device): back to Courses.
 c.onGone('subjects', () => id.value, () => void navigateTo('/app/courses', { replace: true }))
