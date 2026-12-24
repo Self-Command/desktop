@@ -570,11 +570,19 @@ try {
       await shot(pageA, '25-check-intro')
       await startBtn.click()
       let firstQuestion = true
-      for (const [prompt, answer] of [['What does an inner join keep?', 'Only the rows that match in both tables.'], ['What does a left join keep?', 'All rows of the left table.']]) {
+      const SURE = ['Sure', 'Think so', 'Guessing']
+      for (const [prompt, answer, hintLabel] of [
+        ['What does an inner join keep?', 'Only the rows that match in both tables.', 'In your own words'],
+        ['What does a left join keep?', 'All rows of the left table.', 'Work it out'],
+      ]) {
         await waitText(pageA, prompt, 20_000)
+        // D-4 guard: the exported check locale never shipped `check.hint.*` / `check.sure.*`, so any raw key here is a regression.
+        const hint = (await pageA.locator('main label[for^="check-"]').first().innerText()).trim()
+        const sure = (await pageA.getByRole('group', { name: 'How sure are you?' }).getByRole('button').allInnerTexts())
+          .map((text) => text.replace(/\s+/g, ' ').replace(/^\d+\s*/, '').trim())
+        const echoed = (await pageA.locator('main').innerText()).match(/check\.(?:hint|sure)\.[a-z]+/g) ?? []
+        check('AC-AI-01 R-1 Check: question hint and confidence labels are translated, not raw i18n keys', echoed.length === 0 && hint === hintLabel && JSON.stringify(sure) === JSON.stringify(SURE), `hint="${hint}" sure=${JSON.stringify(sure)} raw=${echoed.join(',') || 'none'}`)
         if (firstQuestion) {
-          const qText = await pageA.locator('main').innerText()
-          if (qText.includes('check.sure.') || qText.includes('check.hint.')) console.log('INFO check question renders raw i18n keys: check.hint.* / check.sure.*')
           await shot(pageA, '25b-check-question')
           firstQuestion = false
         }
