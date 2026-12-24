@@ -199,6 +199,8 @@ try {
     // --- About this instance + language persistence (AC-UI-05/06, AC-SU-13) --------------------
     await pageA.goto(`${base}/app/settings?section=preferences`)
     await pageA.getByRole('heading', { name: 'About this instance' }).waitFor({ timeout: 15_000 })
+    // The Version row renders only after Notice.vue's async /api/health response, so wait for it before reading the section.
+    await pageA.locator('main').getByText(`v${version}`, { exact: true }).waitFor({ timeout: 10_000 }).catch(() => undefined)
     const prefsText = await pageA.locator('main').innerText()
     check('About this instance declares unofficial self-hosted status, license and version', prefsText.includes('Self-hosted, for one user. Not a BiliMind official product or service.') && prefsText.includes('AGPL-3.0') && prefsText.includes('bilimind/desktop') && prefsText.includes(`v${version}`))
     await pageA.locator('select').selectOption('es')
