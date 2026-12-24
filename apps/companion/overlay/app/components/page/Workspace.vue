@@ -10,6 +10,7 @@ import type { DocStatus } from '~/companion/doc/persistence'
 import type { MenuAction } from '~/components/ui/Menu.vue'
 import { usePagesRepo } from '~/companion/doc/repo'
 import { useCompanion } from '~/companion/store'
+import { saveFailureOf } from '~/companion/save-failure'
 import { storageFailureText } from '~/companion/storage-error'
 import { useQuietAi } from '~/companion/quiet-ai'
 import { openCompanionTab, renameCompanionTab } from '~/companion/tabs'
@@ -304,6 +305,12 @@ watch(quiet, (on) => {
   }
 })
 
+const saveFailure = computed(() => saveFailureOf(props.page.id))
+const saveFailureTitle = computed(() => {
+  const failure = saveFailure.value
+  return failure ? `${failure.message} ${failure.hint}` : 'Changes are not saved yet.'
+})
+
 const statusLabel = computed(() => {
   switch (props.status) {
     case 'saving':
@@ -312,6 +319,8 @@ const statusLabel = computed(() => {
       return 'Saved'
     case 'offline':
       return 'Offline, kept on this device'
+    case 'failed':
+      return 'Not saved'
     default:
       return ''
   }
@@ -588,9 +597,9 @@ function addBelow(): void {
         <div class="pg-top-actions">
           <span
             class="pg-status"
-            :class="`is-${status}`"
+            :class="status === 'failed' ? 'is-offline' : `is-${status}`"
             role="status"
-            :title="status === 'saved' ? 'Everything you type is saved as you go' : undefined"
+            :title="status === 'failed' ? saveFailureTitle : status === 'saved' ? 'Everything you type is saved as you go' : undefined"
           >{{ statusLabel }}</span>
           <UiBtn
             v-if="!quiet && canCompare"

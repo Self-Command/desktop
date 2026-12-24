@@ -11,25 +11,30 @@ export interface StorageFailureInfo {
   code: StorageCode
   message: string
   hint: string
+  retryable: boolean
 }
 
-// Shown only when a response names the code but omits its message or hint; mirrors the host's contract copy.
-const FALLBACK: Record<StorageCode, { message: string; hint: string }> = {
+// Shown only when a response names the code but omits its message, hint or retryable flag; mirrors the host's contract copy.
+const FALLBACK: Record<StorageCode, { message: string; hint: string; retryable: boolean }> = {
   storage_full: {
     message: 'There is no space left on the server to write this. Nothing was saved.',
     hint: 'Free disk space on the server, then try again.',
+    retryable: true,
   },
   storage_denied: {
     message: 'The server could not write to its data folder because permission was refused. Nothing was saved.',
     hint: 'Make the data directory writable by the user the server runs as, then try again.',
+    retryable: false,
   },
   storage_io: {
     message: 'The server could not read or write its data on disk. Nothing was saved.',
     hint: 'Check the disk and the data directory, then try again.',
+    retryable: true,
   },
   storage_corrupt: {
     message: 'The database file is damaged and cannot be read.',
     hint: 'Restore a backup (Settings → Restore, or the restore runbook). Do not keep writing to this data folder.',
+    retryable: false,
   },
 }
 
@@ -58,6 +63,7 @@ export function storageFailureOf(error: unknown): StorageFailureInfo | null {
     code: body.code,
     message: text(body.message) ?? fallback.message,
     hint: text(body.hint) ?? fallback.hint,
+    retryable: typeof body.retryable === 'boolean' ? body.retryable : fallback.retryable,
   }
 }
 
