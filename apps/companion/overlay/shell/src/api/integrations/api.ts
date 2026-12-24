@@ -3,8 +3,7 @@
 // inside the handler's transaction. Every failure carries the shared vocabulary from `errors.ts`.
 import { publicFetch } from '../ask/public-fetch.ts'
 import { deleteRow, wire } from '../rows.ts'
-// `Invalid` is rethrown so the handler's standard 422 `{ message, errors }` shape answers bad field values.
-import { Invalid, UUID } from '../rules.ts'
+import { UUID } from '../rules.ts'
 import { empty, message, ok } from '../respond.ts'
 import { wireTime, type Row, type Store } from '../store.ts'
 import { classroomConnect, classroomNotConfigured, classroomStatus, syncClassroom, type ClassroomSource } from './classroom.ts'
@@ -146,10 +145,6 @@ export function integrationsApi(store: Store, options: IntegrationOptions & { ob
       })
       return ok(result)
     } catch (error) {
-      if (error instanceof Invalid) {
-        note({ kind: 'integrations', action: 'youtube.import', outcome: 'blocked', code: 'invalid_input', duration_ms: Date.now() - started })
-        throw error
-      }
       const failure = classifyFailure(error, 'YouTube did not answer. Try again in a minute.')
       const refused = failure.code === 'invalid_url' || failure.code === 'refused' || failure.code === 'not_found'
       note({ kind: 'integrations', action: 'youtube.import', outcome: refused ? 'blocked' : 'error', code: failure.code, duration_ms: Date.now() - started })

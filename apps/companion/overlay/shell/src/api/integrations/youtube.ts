@@ -6,7 +6,7 @@
 import { isIP } from 'node:net'
 import { isPrivateAddress, publicFetch } from '../ask/public-fetch.ts'
 import { createRow, wire } from '../rows.ts'
-import { Invalid, UUID } from '../rules.ts'
+import { UUID } from '../rules.ts'
 import type { Row, Store } from '../store.ts'
 import { IntegrationError, classifyFailure } from './errors.ts'
 
@@ -141,11 +141,13 @@ async function apiGet<T>(url: string, apiKey: string, fetcher: typeof fetch, sig
   }
 }
 
+const BAD_SUBJECT = 'The selected subject_id is invalid.'
+
 function resolveSubject(store: Store, raw: unknown): Row | null {
   if (raw === undefined || raw === null || raw === '') return null
-  if (typeof raw !== 'string' || !UUID.test(raw)) throw new Invalid({ subject_id: ['The selected subject_id is invalid.'] })
+  if (typeof raw !== 'string' || !UUID.test(raw)) throw new IntegrationError('invalid_url', BAD_SUBJECT, { errors: { subject_id: [BAD_SUBJECT] } })
   const subject = store.get('subjects', raw)
-  if (!subject) throw new Invalid({ subject_id: ['The selected subject_id is invalid.'] })
+  if (!subject) throw new IntegrationError('invalid_url', BAD_SUBJECT, { errors: { subject_id: [BAD_SUBJECT] } })
   return subject
 }
 
