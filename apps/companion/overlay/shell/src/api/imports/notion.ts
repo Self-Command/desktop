@@ -282,6 +282,7 @@ export function importNotionZip(store: Store, bytes: Uint8Array, subjectId: stri
   const items: Row[] = []
   let pages = 0
   let unchanged = 0
+  const created = new Set<string>()
   for (const path of pageKeys) {
     const stem = path.replace(/\.md$/i, '')
     const ref = refs.get(stem)!
@@ -291,7 +292,7 @@ export function importNotionZip(store: Store, bytes: Uint8Array, subjectId: stri
       continue
     }
     const id = ids.get(ref)
-    if (!id) continue
+    if (!id || created.has(id)) continue
     const markdown = strFromU8(entries[path]!)
     const parentStem = stem.includes('/') ? stem.slice(0, stem.lastIndexOf('/')) : ''
     const parentRef = parentStem ? refs.get(parentStem) : undefined
@@ -315,6 +316,7 @@ export function importNotionZip(store: Store, bytes: Uint8Array, subjectId: stri
       pinned: false,
     })
     items.push(wire('items', row))
+    created.add(id)
     pages++
   }
 
