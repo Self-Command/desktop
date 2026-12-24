@@ -28,6 +28,7 @@ import { useCompanion } from '~/companion/store'
 import { useQuietAi } from '~/companion/quiet-ai'
 import { browserZone, currentDateFormat, currentZone, dateFormatOf, setDateFormat, setZone, type DateFormat } from '~/companion/time'
 import { activeGoalOf, isZone, refreshDisplay, zoneList } from '~/companion/display'
+import { storageFailureText } from '~/companion/storage-error'
 import {
   browserChannel,
   browserPermission,
@@ -56,6 +57,11 @@ type PrefKey = keyof AccountCompanionPrefs
 const prefs = computed<CompanionPrefs>(() => auth.user.value?.preferences?.companion ?? {})
 const saving = reactive<Partial<Record<PrefKey | ReminderKey, boolean>>>({})
 
+function saveFailed(error: unknown, fallback: string): void {
+  const storage = storageFailureText(error)
+  toast.error(storage ? { title: fallback, body: storage } : fallback)
+}
+
 async function setPref(key: PrefKey, on: boolean): Promise<void> {
   const user = auth.user.value
   if (!user || saving[key]) return
@@ -65,9 +71,9 @@ async function setPref(key: PrefKey, on: boolean): Promise<void> {
   try {
     // The server merges `companion` key by key: send only this one.
     await auth.updateProfile({ preferences: { companion: { [key]: on } } })
-  } catch {
+  } catch (error) {
     if (auth.user.value) auth.user.value = { ...auth.user.value, preferences: before }
-    toast.error(t('settings.prefs.errSave'))
+    saveFailed(error, t('settings.prefs.errSave'))
   } finally {
     saving[key] = false
   }
@@ -143,10 +149,10 @@ async function pickZone(event: Event): Promise<void> {
     refreshDisplay()
     toast.success(t('selfhosted.settings.prefs.zoneSaved'))
     void c.loadToday()
-  } catch {
+  } catch (error) {
     zone.value = before
     el.value = before
-    toast.error(t('selfhosted.settings.prefs.errZone'))
+    saveFailed(error, t('selfhosted.settings.prefs.errZone'))
   } finally {
     savingZone.value = false
   }
@@ -172,10 +178,10 @@ function pickFormat(event: Event): void {
       refreshDisplay()
       toast.success(t('selfhosted.settings.prefs.formatSaved'))
     })
-    .catch(() => {
+    .catch((error) => {
       format.value = before
       el.value = before
-      toast.error(t('selfhosted.settings.prefs.errFormat'))
+      saveFailed(error, t('selfhosted.settings.prefs.errFormat'))
     })
     .finally(() => {
       savingFormat.value = false
@@ -202,12 +208,12 @@ async function setReminder(key: ReminderKey, on: boolean): Promise<void> {
   try {
     // The exported ProfilePayload predates `companion.reminders`; the host stores the object as sent.
     await auth.updateProfile(remindersPatch(next) as unknown as Parameters<typeof auth.updateProfile>[0])
-  } catch {
+  } catch (error) {
     if (auth.user.value) {
       const current = readReminders(auth.user.value)
       auth.user.value = withReminders(auth.user.value, { ...current, [key]: before[key] })
     }
-    toast.error(t('settings.prefs.errSave'))
+    saveFailed(error, t('settings.prefs.errSave'))
   }
 }
 

@@ -10,6 +10,7 @@ import type { DocStatus } from '~/companion/doc/persistence'
 import type { MenuAction } from '~/components/ui/Menu.vue'
 import { usePagesRepo } from '~/companion/doc/repo'
 import { useCompanion } from '~/companion/store'
+import { storageFailureText } from '~/companion/storage-error'
 import { useQuietAi } from '~/companion/quiet-ai'
 import { openCompanionTab, renameCompanionTab } from '~/companion/tabs'
 import { contextFrom } from '~/companion/doc/context'
@@ -150,8 +151,8 @@ const actions: PageActions = {
         subject_id: page.value.subject_id ?? undefined,
         session_id: page.value.session_id ?? undefined,
       })
-    } catch {
-      toast.error({ title: `Couldn't add ${file.name}`, body: 'Check the connection and try again.' })
+    } catch (error) {
+      toast.error({ title: `Couldn't add ${file.name}`, body: storageFailureText(error) ?? 'Check the connection and try again.' })
       return null
     }
   },
@@ -231,8 +232,8 @@ async function newBoard(): Promise<void> {
       title: titleValue.value ? `${titleValue.value} whiteboard` : null,
     })
     env.open({ id: board.id, kind: 'board' })
-  } catch {
-    toast.error({ title: "Couldn't make the whiteboard", body: 'Check the connection and try again.' })
+  } catch (error) {
+    toast.error({ title: "Couldn't make the whiteboard", body: storageFailureText(error) ?? 'Check the connection and try again.' })
   } finally {
     makingBoard.value = false
   }

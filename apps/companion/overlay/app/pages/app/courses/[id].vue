@@ -10,6 +10,7 @@ import { OPEN_SANDBOX, type OpenSandboxPayload } from '~/composables/useWorkspac
 import { useCompanion } from '~/companion/store'
 import { addLink, fileTarget, namedTarget, useCapture } from '~/companion/capture'
 import { uploadWhere } from '~/companion/upload'
+import { storageFailureText } from '~/companion/storage-error'
 import { openCompanionTab } from '~/companion/tabs'
 import { courseColor } from '~/companion/colors'
 import { dayKey, shortDate, untilLabel } from '~/companion/time'
@@ -261,7 +262,7 @@ async function setProgress(nodeId: number, state: ProgressState): Promise<void> 
     if (before) next[nodeId] = before
     else delete next[nodeId]
     marks.value = next
-    toast.error(err instanceof Error ? err.message : 'That could not be saved.')
+    toast.error(storageFailureText(err) ?? (err instanceof Error ? err.message : 'That could not be saved.'))
   }
 }
 
@@ -1005,8 +1006,8 @@ async function newNote(
   try {
     await c.upsert<Item>('items', item)
     openItem(item)
-  } catch {
-    toast.error({ title: "Couldn't make the note", body: 'Check the connection and try again.' })
+  } catch (error) {
+    toast.error({ title: "Couldn't make the note", body: storageFailureText(error) ?? 'Check the connection and try again.' })
   } finally {
     making.value = false
   }
@@ -1058,7 +1059,7 @@ async function newBoard(
     doc.destroy()
     openItem({ id: itemId, kind: 'board' })
   } catch (e) {
-    toast.error({ title: "Couldn't make the whiteboard", body: (e as Error).message || 'Try again.' })
+    toast.error({ title: "Couldn't make the whiteboard", body: storageFailureText(e) ?? ((e as Error).message || 'Try again.') })
   } finally {
     making.value = false
   }
@@ -1143,8 +1144,8 @@ async function addCourseLink(url: string): Promise<void> {
   if (!s) return
   try {
     await addLink(c, url, namedTarget(c, s.id, filing.value.session_id), { onScreen: s.id })
-  } catch {
-    toast.error({ title: "Couldn't save the link", body: 'Check the connection and try again.' })
+  } catch (error) {
+    toast.error({ title: "Couldn't save the link", body: storageFailureText(error) ?? 'Check the connection and try again.' })
   }
 }
 
@@ -1167,8 +1168,13 @@ async function upload(files: File[]): Promise<void> {
       const item = await c.repo().upload(file, uploadWhere(s.id, where))
       c.rows.items[item.id] = item
       filed++
-    } catch {
-      toast.error(`${file.name} didn't upload. Check the connection and try again.`)
+    } catch (error) {
+      const storage = storageFailureText(error)
+      toast.error(
+        storage
+          ? { title: `${file.name} didn't upload`, body: storage }
+          : `${file.name} didn't upload. Check the connection and try again.`,
+      )
     } finally {
       uploading.value = Math.max(0, uploading.value - 1)
     }
