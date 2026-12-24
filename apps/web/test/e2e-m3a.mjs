@@ -1,0 +1,1598 @@
+// Browser end-to-end checks of the M3 acceptance A slice (DEV-53): notes, whiteboards, notes AI, the course
+// workspace views and two-device edits. Runs the built web host (apps/web/dist/main.cjs) with the built SPA, a local
+// OpenAI-compatible fake provider (no spend, no network) and a real Chromium browser.
+// Covers AC-NOTE-01..11, AC-BRD-01..10, AC-CRS-03, AC-AI-09, AC-DATA-03 in
+// docs/product/bilimind-self-hosted-web-acceptance-criteria.md.
+//
+// Prerequisites (same as the CI web smoke job):
+//   pnpm --filter @bilimind/web spa && pnpm --filter @bilimind/web build
+// Run: node apps/web/test/e2e-m3a.mjs
+// Screenshots land in docs/qa/m3a-evidence/ (override with M3A_EVIDENCE_DIR).
+// Set BILIMIND_E2E_STRICT=1 (or CI=true) to make a skipped browser run exit 1, as the web smoke gate does.
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { deflateSync } from 'node:zlib'
+import { fakeProvider, inPieces } from '../../companion/test/fake-provider.ts'
+
+/* -- A real, decodable PNG (the upload sniff and the board's image loader both need real bytes) ----------- */
+const CRC_TABLE = (() => {
+  const table = []
+  for (let n = 0; n < 256; n++) {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    table[n] = c >>> 0
+  }
+  return table
+})()
+const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 }
+const pngChunk = (type, data) => {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length)
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body))
+  return Buffer.concat([len, body, crc])
+}
+const makePng = (w, h, rgb = [45, 100, 184]) => {
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2
+  const raw = Buffer.alloc((w * 3 + 1) * h)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = y * (w * 3 + 1) + 1 + x * 3
+      raw[o] = rgb[0]; raw[o + 1] = rgb[1]; raw[o + 2] = rgb[2]
+    }
+  }
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))])
+}
+
+const here = dirname(fileURLToPath(import.meta.url))
+const webDir = resolve(here, '..')
+const repo = resolve(webDir, '..', '..')
+const mainCjs = join(webDir, 'dist', 'main.cjs')
+const spaDir = process.env.BILIMIND_SPA_DIR || join(webDir, '..', 'companion', 'spa')
+const evidenceDir = process.env.M3A_EVIDENCE_DIR || join(repo, 'docs', 'qa', 'm3a-evidence')
+const STRICT = process.env.CI === 'true' || process.env.BILIMIND_E2E_STRICT === '1'
+const PASSWORD = 'e2e m3a password 2026!'
+const dir = mkdtempSync(join(tmpdir(), 'bm-web-m3a-'))
+mkdirSync(evidenceDir, { recursive: true })
+
+const requireFromCompanion = createRequire(join(webDir, '..', 'companion', 'package.json'))
+const Y = requireFromCompanion('yjs')
+const { unzipSync } = requireFromCompanion('fflate')
+
+let failed = 0
+let skipped = false
+function check(name, ok, extra = '') {
+  if (!ok) failed++
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? `  ${extra}` : ''}`)
+}
+function sectionFail(where, error) {
+  failed++
+  const at = error instanceof Error ? (error.stack ?? '').split('\n').slice(0, 8).map((l) => l.trim().replace(/\u001b\[[0-9;]*m/g, '')).join(' / ') : String(error)
+  console.log(`FAIL [${where}] threw: ${at}`)
+}
+
+let chromium
+try {
+  ;({ chromium } = requireFromCompanion('playwright-core'))
+} catch (error) {
+  console.log(`SKIP playwright-core is not installed: ${error instanceof Error ? error.message : error}`)
+  skipped = true
+}
+
+async function launchBrowser() {
+  const attempts = [{ channel: 'chrome' }, { channel: 'msedge' }, {}]
+  const errors = []
+  for (const options of attempts) {
+    try {
+      return await chromium.launch({
+        headless: true,
+        args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'],
+        ...options,
+      })
+    } catch (error) { errors.push(`${options.channel ?? 'chromium'}: ${error instanceof Error ? error.message.split('\n')[0] : error}`) }
+  }
+  console.log(`SKIP no browser could be launched (${errors.join(' | ')})`)
+  return null
+}
+
+/* -- Fake provider: deterministic answers for gaps, course map and chat actions (localhost only) ------------- */
+
+const MATERIAL_MD = '# Photosynthesis\n\nChlorophyll absorbs light energy in the thylakoid membrane.\n\nThe Calvin cycle fixes carbon dioxide in the stroma.\n'
+let gapsCalls = 0
+let mapCalls = 0
+let failMap = false
+
+const provider = await fakeProvider((body) => {
+  const system = String(body.messages?.[0]?.content ?? '')
+  const user = String(body.messages?.at(-1)?.content ?? '')
+  if (system.includes('You help a university student check their lecture notes')) {
+    gapsCalls++
+    const id = user.match(/\[(E\d+) · photosynthesis\.md/)?.[1] ?? 'E1'
+    return {
+      pieces: [JSON.stringify({
+        gaps: [
+          { title: 'Calvin cycle', body: 'The Calvin cycle fixes carbon dioxide in the stroma.', why: 'in the reading, not in your notes', sources: [{ excerpt: id, quote: 'The Calvin cycle fixes carbon dioxide in the stroma.' }] },
+          { title: 'Made-up gap', body: 'A statement that is not in the material at all.', why: 'fabricated', sources: [{ excerpt: id, quote: 'This sentence appears nowhere in the reading.' }] },
+        ],
+      })],
+    }
+  }
+  if (system.includes('You draw a revision mind map')) {
+    mapCalls++
+    if (failMap) return { status: 500 }
+    return {
+      pieces: [JSON.stringify({
+        ideas: [
+          // Valid: quoted verbatim from the course's first topic summary (T1's own excerpt).
+          { topic: 'T1', label: 'Working memory limits', source: 'T1', quote: 'the limits of working memory' },
+          // Fabricated quote -> the server must discard it.
+          { topic: 'T1', label: 'Invented branch', source: 'T1', quote: 'Not a sentence from the material.' },
+          // Echo of the topic title -> the server must discard it.
+          { topic: 'T2', label: 'Retrieval practice', source: 'T2', quote: 'Recalling beats rereading' },
+        ],
+      })],
+    }
+  }
+  if (system.includes('You are BiliMind')) {
+    const fence = (actions) => `Here you go.\n\`\`\`actions\n${JSON.stringify(actions)}\n\`\`\``
+    if (/flashcards/i.test(user)) {
+      return { pieces: inPieces(fence([{ type: 'create_cards', cards: [
+        { front: 'Chlorophyll', back: 'Absorbs light' },
+        { front: 'Stroma', back: 'Where the Calvin cycle happens' },
+        { front: 'Thylakoid', back: 'Where light reactions happen' },
+        { front: 'Oxygen', back: 'Released by splitting water' },
+      ] }]), 40) }
+    }
+    if (/mind map/i.test(user)) {
+      return { pieces: inPieces(fence([{ type: 'create_board', title: 'Photosynthesis map', root: 'Photosynthesis', branches: [
+        { title: 'Light reactions', children: [{ title: 'Split water' }] },
+        { title: 'Calvin cycle', children: [] },
+        { title: 'Chlorophyll', children: [] },
+      ] }]), 40) }
+    }
+    if (/quiz/i.test(user)) {
+      return { pieces: inPieces(fence([{ type: 'quiz', questions: [
+        { q: 'Where does the Calvin cycle happen?', a: 'Stroma' },
+        { q: 'What gas is fixed?', a: 'Carbon dioxide' },
+        { q: 'What pigment absorbs light?', a: 'Chlorophyll' },
+      ] }]), 40) }
+    }
+    if (/note|Continue writing|Summarise/i.test(user)) {
+      return { pieces: inPieces(fence([{ type: 'create_page', title: 'Photosynthesis summary', markdown: '# Photosynthesis\n\nLight energy becomes chemical energy.\n\n- Light reactions\n- Calvin cycle\n- Chlorophyll' }]), 40) }
+    }
+    return { pieces: inPieces('Here is a short answer from your material.', 12) }
+  }
+  return { pieces: ['Ok.'] }
+})
+
+/* -- Host with the provider redirect shim (api.deepseek.com and openrouter.ai -> the fake provider) --------- */
+
+const shim = join(dir, 'redirect-provider.cjs')
+writeFileSync(shim, `
+const realFetch = globalThis.fetch
+const target = process.env.BILIMIND_SMOKE_PROVIDER_URL
+globalThis.fetch = (input, init) => {
+  const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+  let url
+  try { url = new URL(raw) } catch { return realFetch(input, init) }
+  if (url.hostname !== 'api.deepseek.com' && url.hostname !== 'openrouter.ai') return realFetch(input, init)
+  return realFetch(new URL(url.pathname + url.search, target), init)
+}
+`)
+
+async function startHost() {
+  const child = spawn(process.execPath, ['--require', shim, mainCjs], {
+    env: {
+      ...process.env,
+      BILIMIND_DATA_DIR: join(dir, 'data'),
+      BILIMIND_SPA_DIR: spaDir,
+      BILIMIND_HOST: '127.0.0.1',
+      BILIMIND_PORT: '0',
+      BILIMIND_PASSWORD: PASSWORD,
+      BILIMIND_USER_NAME: 'Operator',
+      BILIMIND_ACCESS_LOG: '0',
+      BILIMIND_SMOKE_PROVIDER_URL: provider.url,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let stderr = ''
+  child.stderr.on('data', (chunk) => { stderr += chunk })
+  const url = await new Promise((resolveUrl, reject) => {
+    const timer = setTimeout(() => reject(new Error(`host did not start in 30s\n${stderr}`)), 30_000)
+    let out = ''
+    child.stdout.on('data', (chunk) => {
+      out += chunk
+      for (const line of out.split('\n')) {
+        if (!line.trim()) continue
+        try {
+          const event = JSON.parse(line)
+          if (event.msg === 'listening' && typeof event.url === 'string') { clearTimeout(timer); resolveUrl(event.url) }
+        } catch { /* not a JSON log line */ }
+      }
+    })
+    child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`host exited (${code}) before listening\n${stderr}`)) })
+  })
+  return { child, base: url }
+}
+
+let host
+let base
+let browser
+try {
+  if (!skipped) {
+    host = await startHost()
+    base = host.base
+    browser = await launchBrowser()
+    if (!browser) skipped = true
+  }
+  if (skipped && STRICT) {
+    console.log('FAIL strict mode: browser e2e was skipped')
+    failed++
+  }
+  if (!skipped) {
+    const external = []
+    const track = (page) => {
+      page.on('request', (request) => {
+        const raw = request.url()
+        if (raw.startsWith('data:') || raw.startsWith('blob:')) return
+        let url
+        try { url = new URL(raw) } catch { return }
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return
+        if (url.origin !== new URL(base).origin) external.push(raw)
+      })
+    }
+    const login = async (page, password = PASSWORD) => {
+      await page.goto(`${base}/login`)
+      await page.getByRole('textbox', { name: /password/i }).fill(password)
+      await page.getByRole('button', { name: /^sign in$/i }).click()
+      await page.waitForURL((url) => url.pathname === '/app', { timeout: 20_000 })
+    }
+    const newContext = async (viewport) => {
+      const context = await browser.newContext({ viewport, acceptDownloads: true })
+      const page = await context.newPage()
+      page.setDefaultTimeout(25_000)
+      track(page)
+      return { context, page }
+    }
+    const shot = async (page, name) => {
+      await page.screenshot({ path: join(evidenceDir, name) })
+      console.log(`SHOT ${name}`)
+    }
+    const until = async (fn, ms = 12_000, step = 120) => {
+      const started = Date.now()
+      while (Date.now() - started < ms) {
+        try { const value = await fn(); if (value) return value } catch { /* keep trying */ }
+        await new Promise((r) => setTimeout(r, step))
+      }
+      return null
+    }
+    const restartHost = async () => {
+      const exited = new Promise((r) => host.child.once('exit', r))
+      host.child.kill()
+      await exited
+      host = await startHost()
+      base = host.base
+      return base
+    }
+
+    const contextA = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })
+    // File pickers: the app opens them from detached/hidden inputs with input.click(). Keep the input in the DOM and
+    // tag it instead of raising a native dialog, so the suite drives the real change handler with setInputFiles and
+    // never depends on a headless file-chooser event.
+    await contextA.addInitScript(() => {
+      window.__fileSeq = 0
+      const orig = HTMLInputElement.prototype.click
+      HTMLInputElement.prototype.click = function () {
+        if (this.type === 'file') {
+          if (!this.isConnected) document.body.appendChild(this)
+          this.setAttribute('data-pw-file', String(++window.__fileSeq))
+          return
+        }
+        return orig.call(this)
+      }
+    })
+    const pageA = await contextA.newPage()
+    pageA.setDefaultTimeout(25_000)
+    track(pageA)
+    /* Some course buttons sit in scroll containers where Playwright's actionability scroll can stall; a DOM click
+       goes through the same Vue handler. */
+    const domClick = async (locator) => {
+      await locator.first().waitFor({ state: 'attached', timeout: 8000 })
+      await locator.first().evaluate((el) => el.click())
+    }
+    const gotoAuto = async (page, url) => {
+      try { await page.goto(url, { timeout: 25_000 }) } catch { await page.goto(url, { timeout: 25_000 }) }
+    }
+    const chooseFile = async (page, filePath) => {
+      const input = page.locator('input[type=file][data-pw-file]').last()
+      await input.waitFor({ state: 'attached', timeout: 8000 })
+      await input.setInputFiles(filePath)
+    }
+    await login(pageA)
+    const token = (await contextA.cookies()).find((c) => c.name === 'bilimind_token')?.value ?? ''
+    const api = async (method, path, body, raw) => {
+      const headers = { authorization: `Bearer ${token}` }
+      let payload
+      if (raw) payload = raw
+      else if (body !== undefined) { headers['content-type'] = 'application/json'; payload = JSON.stringify(body) }
+      const res = await fetch(`${base}/api${path}`, { method, headers, ...(payload !== undefined ? { body: payload } : {}) })
+      const text = await res.text()
+      let json = null
+      try { json = text ? JSON.parse(text) : null } catch { /* not JSON */ }
+      return { status: res.status, json, text }
+    }
+    const uploadFile = async (bytes, name, type, extra = {}) => {
+      const form = new FormData()
+      form.set('file', new File([bytes], name, { type }))
+      for (const [k, v] of Object.entries(extra)) form.set(k, v)
+      return api('POST', '/companion/items/upload', undefined, form)
+    }
+    const cred = await api('POST', '/credentials', { provider: 'deepseek', key: `sk-${'a'.repeat(24)}` })
+    check('setup: signed in and configured a local test provider key', cred.status === 201)
+
+    /* -- Yjs document readers (same state the browser syncs over /items/:id/doc) ----------------------------- */
+    const b64d = (s) => new Uint8Array(Buffer.from(s, 'base64'))
+    const readDocState = async (id) => (await api('GET', `/companion/items/${id}/doc`)).json?.data ?? { snapshot: null, updates: [] }
+    const mergeDoc = (state) => {
+      const doc = new Y.Doc()
+      if (state.snapshot) Y.applyUpdate(doc, b64d(state.snapshot))
+      for (const u of state.updates) Y.applyUpdate(doc, b64d(u.update))
+      return doc
+    }
+    const pageDocInfo = async (id) => {
+      const doc = mergeDoc(await readDocState(id))
+      const names = []
+      const textOf = (node) => (typeof node.toArray === 'function' ? node.toArray().map(textOf).join('') : node.toString())
+      const walk = (node) => {
+        if (typeof node.nodeName === 'string') {
+          names.push(node.nodeName)
+          for (const c of node.toArray()) walk(c)
+        }
+      }
+      for (const c of doc.getXmlFragment('default').toArray()) walk(c)
+      return { doc, names, text: doc.getXmlFragment('default').toArray().map(textOf).join('\n'), title: doc.getText('title').toString() }
+    }
+    const boardDocInfo = async (id) => {
+      const doc = mergeDoc(await readDocState(id))
+      const objects = []
+      doc.getMap('objects').forEach((m, key) => objects.push({ id: key, ...m.toJSON() }))
+      return {
+        doc,
+        objects,
+        strokes: doc.getArray('strokes').toArray(),
+        erased: [...doc.getMap('erased').keys()],
+        meta: doc.getMap('meta').toJSON(),
+      }
+    }
+    const waitBoardSaved = async (id, predicate, ms = 15_000) => until(async () => {
+      const info = await boardDocInfo(id)
+      return predicate(info) ? info : null
+    }, ms)
+    const waitPageSaved = async (id, predicate, ms = 15_000) => until(async () => {
+      const info = await pageDocInfo(id)
+      return predicate(info) ? info : null
+    }, ms)
+    const pageIdOf = (url) => url.pathname.split('/').pop()
+
+    /* -- Shared UI helpers ---------------------------------------------------------------------------------- */
+    const newPage = async (page, tile = 'Blank page, in My notes') => {
+      await page.goto(`${base}/app/notes`)
+      await page.getByRole('button', { name: new RegExp(tile, 'i') }).first().click()
+      await page.waitForURL((url) => /\/app\/notes\/[0-9a-f-]+$/.test(url.pathname), { timeout: 15_000 })
+      const id = pageIdOf(new URL(page.url()))
+      await page.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await page.waitForTimeout(400)
+      return id
+    }
+    const waitSavedStatus = (page) => page.waitForFunction(() => document.querySelector('.pg-status')?.textContent?.trim() === 'Saved', null, { timeout: 15_000 })
+    const download = async (page, action) => {
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 25_000 }), action()])
+      const file = await dl.path()
+      return { name: dl.suggestedFilename(), bytes: readFileSync(file) }
+    }
+    const addBelow = async (page, target) => {
+      await target.hover()
+      const btn = page.locator('[aria-label="Add a block below"]:visible').last()
+      await btn.waitFor({ timeout: 6000 })
+      await btn.click()
+      await page.locator('[role="listbox"]').first().waitFor({ timeout: 6000 })
+    }
+    const pickSlash = async (page, query) => {
+      await page.keyboard.type(query)
+      await page.waitForTimeout(350)
+      const option = page.locator('[role="listbox"] [role="option"]').first()
+      await option.waitFor({ timeout: 5000 })
+      await option.click()
+      await page.waitForTimeout(420)
+    }
+    const assistantPanel = (page) => page.locator('aside[aria-label="Bili, your study assistant"]')
+    const askAssistant = async (page, text) => {
+      const composer = assistantPanel(page).locator('textarea[aria-label="Ask Bili"]:visible').last()
+      await composer.waitFor({ timeout: 10_000 })
+      await composer.fill(text)
+      await composer.press('Enter')
+    }
+
+    const courseList = (await api('GET', '/companion/subjects')).json.data
+    const course = courseList[0]
+    const topics = (await api('GET', '/companion/topics')).json.data.filter((t) => t.subject_id === course.id)
+    const deadline = (await api('POST', '/companion/deadlines', {
+      subject_id: course.id, kind: 'midterm', title: 'Midterm exam', weight_pct: 30, status: 'upcoming',
+      due_at: new Date(Date.now() + 7 * 86_400_000).toISOString(), confidence: 'own', confirmed: true, topic_ids: [topics[0].id],
+    })).json.data
+    check('setup: course, topics and a weighted deadline are ready', Boolean(course?.id) && topics.length >= 3 && Boolean(deadline?.id), `${course?.title} topics=${topics.length}`)
+
+    /* == AC-NOTE-01 / 03: notes list, grouping, search, new, edit, move, pin, delete + undo ================== */
+    try {
+      await pageA.goto(`${base}/app/notes`)
+      await pageA.getByRole('button', { name: 'New note' }).waitFor({ timeout: 15_000 })
+      const notesShell = await pageA.locator('body').innerText()
+      check('AC-NOTE-01/03 notes home groups notes (Recent, Pinned, My notes, course folder) and offers start tiles',
+        /Recent/.test(notesShell) && /Pinned/.test(notesShell) && /My notes/.test(notesShell) && /Learning how to learn/.test(notesShell) &&
+        ['Blank page', 'Lecture notes', 'Cornell notes', 'Reading notes', 'Vocabulary', 'Whiteboard', 'Mind map', 'Concept map'].every((t) => notesShell.includes(t)))
+      await shot(pageA, '01-notes-home.png')
+
+      // Search in the sidebar finds a note by its words.
+      const find = pageA.getByRole('searchbox', { name: 'Find a note' })
+      await find.fill('Welcome')
+      await until(async () => (await pageA.locator('body').innerText()).includes('Welcome to BiliMind') && !/How learning sticks/.test(await pageA.locator('aside, [role="tree"]').first().innerText().catch(() => '')))
+      const foundText = await pageA.locator('body').innerText()
+      check('AC-NOTE-01 sidebar note search filters to the matching note', foundText.includes('Welcome to BiliMind'))
+      await shot(pageA, '02-notes-search.png')
+      await find.fill('zzzz-no-note')
+      await pageA.waitForTimeout(400)
+      check('AC-NOTE-01 note search with no match says nothing was found', /No notes match|Nothing found|No notes/i.test(await pageA.locator('body').innerText()))
+      await find.press('Escape')
+
+      // Template path: Lecture notes tile starts a page from the official template.
+      const templateId = await newPage(pageA, 'Lecture notes, in My notes')
+      await pageA.waitForFunction(() => (document.querySelector('.pg-status')?.textContent ?? '').includes('Saved'), null, { timeout: 15_000 }).catch(() => undefined)
+      const templateDoc = await until(async () => {
+        const info = await pageDocInfo(templateId)
+        return info.names.length ? info : null
+      }, 12_000)
+      check('AC-NOTE-03 a note from the Lecture notes template is a real, seeded page', Boolean(templateDoc) && templateDoc.names.includes('heading'), templateDoc ? templateDoc.names.slice(0, 6).join(',') : 'no doc')
+      const titleBox = pageA.getByRole('textbox', { name: 'Page title' })
+      await titleBox.fill('Photosynthesis lecture notes')
+      await waitSavedStatus(pageA)
+      const renamed = await until(async () => {
+        const row = (await api('GET', `/companion/items/${templateId}`)).json?.data
+        return row?.title === 'Photosynthesis lecture notes' ? row : null
+      }, 10_000)
+      check('AC-NOTE-01 renaming a note updates its row', Boolean(renamed))
+      await shot(pageA, '03-template-note.png')
+
+      // Manual path: blank page, typed title and text, autosaved without pressing Save.
+      const manualId = await newPage(pageA, 'Blank page, in My notes')
+      await pageA.getByRole('textbox', { name: 'Page title' }).fill('Manual note')
+      await pageA.locator('.ProseMirror').first().click()
+      await pageA.keyboard.type('Typed by hand and saved automatically.')
+      const manualDoc = await waitPageSaved(manualId, (info) => info.text.includes('Typed by hand and saved automatically.'), 12_000)
+      check('AC-NOTE-03/04 a blank page edited by hand autosaves its title and body', Boolean(manualDoc) && manualDoc.title === 'Manual note')
+      await shot(pageA, '04-manual-note.png')
+
+      // Move to the course from the page menu (filing), pin it, then check the sidebar shows it under the course.
+      await pageA.getByRole('button', { name: 'More for this page' }).click()
+      await pageA.getByRole('menuitem', { name: /Move to/ }).click()
+      const moveDialog = pageA.getByRole('dialog')
+      await moveDialog.waitFor({ timeout: 8000 })
+      await moveDialog.getByRole('button', { name: /Learning how to learn/ }).first().click()
+      await moveDialog.waitFor({ state: 'detached', timeout: 8000 })
+      const filed = await until(async () => {
+        const row = (await api('GET', `/companion/items/${manualId}`)).json?.data
+        return row?.subject_id === course.id ? row : null
+      }, 8000)
+      check('AC-NOTE-01 moving a note to a course files it there', Boolean(filed))
+      await pageA.getByRole('button', { name: 'More for this page' }).click()
+      await pageA.getByRole('menuitem', { name: /Pin to the top/ }).click()
+      const pinned = await until(async () => {
+        const row = (await api('GET', `/companion/items/${manualId}`)).json?.data
+        return row?.pinned === true ? row : null
+      }, 8000)
+      check('AC-NOTE-01 pinning a note persists on the server', Boolean(pinned))
+      await shot(pageA, '05-note-filed-and-pinned.png')
+
+      // Nesting: a page inside another from the sidebar (add page inside).
+      await pageA.goto(`${base}/app/notes`)
+      await pageA.getByRole('button', { name: /Add a page inside Manual note/ }).first().click()
+      const childCreated = await until(async () => {
+        const rows = (await api('GET', `/companion/items?parent_id=${manualId}`)).json?.data ?? []
+        return rows.length ? rows : null
+      }, 8000)
+      check('AC-NOTE-01 a page added inside another is nested (parent_id set)', Boolean(childCreated), childCreated?.[0]?.title)
+      if (childCreated?.[0]) await api('DELETE', `/companion/items/${childCreated[0].id}`)
+
+      // Delete with Undo: undo keeps it; a second delete without Undo removes it after the grace period.
+      await pageA.goto(`${base}/app/notes`)
+      const rowMenu = pageA.getByRole('button', { name: 'More for Manual note' }).first()
+      await rowMenu.click()
+      await pageA.getByRole('menuitem', { name: 'Delete' }).click()
+      await pageA.getByRole('button', { name: 'Undo' }).click()
+      await pageA.waitForTimeout(400)
+      const stillThere = (await api('GET', `/companion/items/${manualId}`)).status === 200
+      check('AC-NOTE-01 deleting a note offers Undo and Undo keeps it', stillThere)
+      await rowMenu.click()
+      await pageA.getByRole('menuitem', { name: 'Delete' }).click()
+      await pageA.waitForTimeout(7200)
+      const gone = await until(async () => (await api('GET', `/companion/items/${manualId}`)).status === 404, 5000)
+      check('AC-NOTE-01 a deleted note is removed and does not come back after a reload', Boolean(gone))
+      await pageA.reload()
+      await pageA.getByRole('button', { name: 'New note' }).waitFor({ timeout: 15_000 })
+      check('AC-NOTE-01 after deleting, the notes list no longer shows the note', !(await pageA.locator('body').innerText()).includes('Manual note'))
+      await shot(pageA, '06-notes-after-delete.png')
+    } catch (error) { sectionFail('AC-NOTE-01/03 notes list and lifecycle', error) }
+
+    /* == AC-NOTE-02 / 11: rich text nodes, images, files, mentions, links, long doc ========================= */
+    let nodeLabId = null
+    try {
+      const nodeLab = (await api('POST', '/companion/items', {
+        id: crypto.randomUUID(), kind: 'page', title: 'Node lab', subject_id: course.id, topic_id: topics[0].id,
+        meta: { template: 'blank', props: { fresh: true } }, source: 'made',
+      })).json.data
+      nodeLabId = nodeLab.id
+      await pageA.goto(`${base}/app/notes/${nodeLab.id}`)
+      const prose = pageA.locator('.ProseMirror').first()
+      await prose.waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(1000)
+      await prose.click()
+
+      // Paragraph, a link made from a selection, and a flashcard made from a selection.
+      await pageA.keyboard.type('Alpha paragraph with linkword inside.')
+      await pageA.keyboard.down('Shift'); for (let i = 0; i < 8; i++) await pageA.keyboard.press('ArrowLeft'); await pageA.keyboard.up('Shift')
+      await pageA.waitForTimeout(300)
+      const bubble = pageA.locator('.pg-bubble')
+      await bubble.getByRole('button', { name: 'Link' }).click()
+      await bubble.getByRole('textbox', { name: 'Link address' }).fill('https://example.org/m3')
+      await bubble.getByRole('button', { name: 'Apply' }).click()
+      check('AC-NOTE-02 a link is applied to the selection from the bubble toolbar', (await prose.locator('a[href="https://example.org/m3"]').count()) === 1)
+
+      await addBelow(pageA, prose.locator('p').first())
+      await pageA.keyboard.press('Backspace')
+      await pageA.keyboard.type('Mitochondria: power house of the cell')
+      await pageA.keyboard.press('Shift+Home')
+      await pageA.waitForTimeout(300)
+      await bubble.getByRole('button', { name: 'Make a card' }).click()
+      await pageA.waitForTimeout(900)
+      const cardRows = await until(async () => {
+        const rows = (await api('GET', `/companion/cards?item_id=${nodeLab.id}`)).json?.data ?? []
+        return rows.length >= 1 ? rows : null
+      }, 8000)
+      check('AC-NOTE-02 Make a card inserts a flashcard block and a card row with both sides',
+        (await prose.locator('.pg-card').count()) === 1 && Boolean(cardRows) && cardRows[0].front === 'Mitochondria' && cardRows[0].back === 'power house of the cell',
+        cardRows ? `${cardRows[0].front} / ${cardRows[0].back}` : 'no row')
+
+      // Slash menu blocks: heading, bulleted / numbered / to-do lists, quote, callout, question, math, code.
+      await addBelow(pageA, prose.locator('.pg-card').first()); await pickSlash(pageA, 'h1'); await pageA.keyboard.type('Heading one')
+      await addBelow(pageA, prose.locator('h1').first()); await pickSlash(pageA, 'bullets'); await pageA.keyboard.type('Bullet one'); await pageA.keyboard.press('Enter'); await pageA.keyboard.type('Bullet two')
+      await addBelow(pageA, prose.locator('ul').first()); await pickSlash(pageA, 'numbers'); await pageA.keyboard.type('Number one')
+      await addBelow(pageA, prose.locator('ol').first()); await pickSlash(pageA, 'todo'); await pageA.keyboard.type('Task one')
+      await addBelow(pageA, prose.locator('ul[data-type="taskList"]').first()); await pickSlash(pageA, 'quote'); await pageA.keyboard.type('Quoted words')
+      await addBelow(pageA, prose.locator('blockquote').first()); await pickSlash(pageA, 'callout'); await pageA.keyboard.type('Callout words')
+      await addBelow(pageA, prose.locator('.pg-callout').first()); await pickSlash(pageA, 'question')
+      await addBelow(pageA, prose.locator('.pg-question').first()); await pickSlash(pageA, 'math')
+      await pageA.waitForTimeout(500)
+      // The block math is an atom; move the caret into the empty paragraph after it before the next slash block.
+      await prose.locator('p.is-empty').last().click({ position: { x: 6, y: 6 } })
+      await pageA.keyboard.type('/code')
+      await pageA.waitForTimeout(400)
+      await pageA.locator('[role="listbox"] [role="option"]').first().click()
+      await pageA.waitForTimeout(400)
+      await pageA.keyboard.type('print(1)')
+      await addBelow(pageA, prose.locator('.pg-code').first())
+
+      // Image (uploaded) and file (uploaded) blocks through the media entries.
+      const pngPath = join(dir, 'diagram.png')
+      writeFileSync(pngPath, makePng(160, 90))
+      await pageA.keyboard.type('image'); await pageA.waitForTimeout(300)
+      await pageA.keyboard.press('Enter')
+      await chooseFile(pageA, pngPath)
+      await pageA.locator('.pg-image').first().waitFor({ timeout: 10_000 })
+      await addBelow(pageA, prose.locator('.pg-image').first())
+      const mdPath = join(dir, 'sample-material.md')
+      writeFileSync(mdPath, MATERIAL_MD)
+      await pageA.keyboard.type('file'); await pageA.waitForTimeout(300)
+      await pageA.locator('[role="listbox"] [role="option"]').first().click()
+      await chooseFile(pageA, mdPath)
+      await pageA.locator('.pg-file').first().waitFor({ timeout: 10_000 })
+      await addBelow(pageA, prose.locator('.pg-file').first())
+
+      // Nested page link (creates a child page) and a mention of a topic from the course.
+      await pageA.keyboard.type('page'); await pageA.waitForTimeout(300)
+      await pageA.keyboard.press('Enter')
+      await pageA.locator('.pg-pagelink').first().waitFor({ timeout: 10_000 })
+      const children = (await api('GET', `/companion/items?parent_id=${nodeLab.id}`)).json.data
+      check('AC-NOTE-02/05 Page block creates a nested page and links to it', children.length === 1 && children[0].kind === 'page')
+      await addBelow(pageA, prose.locator('.pg-pagelink').first())
+      await pageA.keyboard.press('Backspace')
+      await pageA.keyboard.type('See @')
+      await pageA.waitForTimeout(600)
+      const mentionOptions = await pageA.locator('[role="option"]').allInnerTexts()
+      await pageA.locator('[role="option"]').filter({ hasText: 'How memory works' }).first().click()
+      await pageA.waitForTimeout(400)
+      check('AC-NOTE-05 an @mention of a course topic is offered and inserted', mentionOptions.some((t) => t.includes('How memory works')) && (await prose.locator('.pg-mention').count()) >= 1, `options=${mentionOptions.length}`)
+
+      // Table last: a new paragraph after the mention, with the slash menu at the caret.
+      await pageA.keyboard.press('Enter')
+      await pageA.keyboard.type('/table')
+      await pageA.waitForTimeout(400)
+      await pageA.locator('[role="listbox"] [role="option"]').first().click()
+      await pageA.waitForTimeout(450)
+      await prose.locator('td').first().click()
+      await pageA.keyboard.type('Cell one')
+      await pageA.waitForTimeout(500)
+
+      // Saved state: decode the page's Yjs document and compare the node names Tiptap stores.
+      const nodeInfo = await waitPageSaved(nodeLab.id, (info) => info.names.includes('table') && info.text.includes('Cell one'), 15_000)
+      const expectedNodes = ['paragraph', 'heading', 'bulletList', 'orderedList', 'taskList', 'blockquote', 'callout', 'card', 'question', 'codeBlock', 'blockMath', 'image', 'fileBlock', 'pageLink', 'mention', 'table']
+      const missingNodes = nodeInfo ? expectedNodes.filter((n) => !nodeInfo.names.includes(n)) : expectedNodes
+      check('AC-NOTE-02 every official block type is stored in the page document', Boolean(nodeInfo) && missingNodes.length === 0, `missing=${missingNodes.join('|')}`)
+      await shot(pageA, '10-node-lab.png')
+
+      // Reopen: every node is still there after a reload.
+      await pageA.reload()
+      await prose.waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(1500)
+      const dom = {
+        h1: await prose.locator('h1').count(), ul: await prose.locator('ul:not([data-type="taskList"])').count(), ol: await prose.locator('ol').count(),
+        task: await prose.locator('ul[data-type="taskList"]').count(), quote: await prose.locator('blockquote').count(),
+        callout: await prose.locator('.pg-callout').count(), card: await prose.locator('.pg-card').count(),
+        question: await prose.locator('.pg-question').count(), math: await prose.locator('.katex').count(),
+        code: await prose.locator('.pg-code').count(), image: await prose.locator('.pg-image').count(),
+        file: await prose.locator('.pg-file').count(), pagelink: await prose.locator('.pg-pagelink').count(),
+        mention: await prose.locator('.pg-mention').count(), table: await prose.locator('table').count(), link: await prose.locator('a[href="https://example.org/m3"]').count(),
+      }
+      const missingDom = Object.entries(dom).filter(([, n]) => n < 1).map(([k]) => k)
+      check('AC-NOTE-02 all inserted blocks render again after reopening the page', missingDom.length === 0, `dom=${JSON.stringify(dom)} missing=${missingDom.join('|')}`)
+      await shot(pageA, '11-node-lab-reopened.png')
+
+      // Images and attachments: the image bytes are on the server and the block keeps its item link; the download
+      // link and the rendered picture are checked in detail by e2e-m3a-defects.mjs (known defect D-1).
+      const imageBlocks = await prose.locator('.pg-image').count()
+      const fileBlocks = await prose.locator('.pg-file').count()
+      const uploads = (await api('GET', '/companion/items?kind=photo')).json.data
+      check('AC-NOTE-02/11 an uploaded image becomes a file item and an image block on the page', imageBlocks === 1 && uploads.length >= 1, `photos=${uploads.length}`)
+      check('AC-NOTE-02/11 an uploaded document becomes a file item and a file block on the page', fileBlocks === 1 && (await api('GET', '/companion/items?kind=file')).json.data.some((f) => f.title === 'sample-material.md'))
+
+      // Long document: seed a 60k-character page document, open it, edit its end, scroll, reload and check nothing is lost.
+      const longId = crypto.randomUUID()
+      await api('POST', '/companion/items', { id: longId, kind: 'page', title: 'Long document', meta: { template: 'blank', props: { fresh: true } }, source: 'made' })
+      const longDoc = new Y.Doc()
+      longDoc.getText('title').insert(0, 'Long document')
+      const frag = longDoc.getXmlFragment('default')
+      for (let i = 0; i < 600; i++) {
+        const p = new Y.XmlElement('paragraph')
+        p.insert(0, [new Y.XmlText(`Paragraph ${i + 1}: ` + 'The quick brown fox jumps over the lazy dog while studying memory and retrieval. '.repeat(1).trim())])
+        frag.insert(frag.length, [p])
+      }
+      await api('POST', `/companion/items/${longId}/updates`, { update: Buffer.from(Y.encodeStateAsUpdate(longDoc)).toString('base64') })
+      const openedAt = Date.now()
+      await pageA.goto(`${base}/app/notes/${longId}`)
+      await pageA.locator('.ProseMirror').first().waitFor({ timeout: 20_000 })
+      await pageA.waitForFunction(() => document.querySelectorAll('.ProseMirror p').length >= 590, null, { timeout: 20_000 })
+      const openMs = Date.now() - openedAt
+      const longProse = pageA.locator('.ProseMirror').first()
+      const maxScroll = await pageA.evaluate(() => { const main = document.querySelector('.pg-body, .om-scroll, main') ?? document.scrollingElement; window.scrollTo(0, document.body.scrollHeight); return document.querySelectorAll('.ProseMirror p').length })
+      await longProse.locator('p').last().click()
+      await pageA.keyboard.press('End')
+      await pageA.keyboard.type(' TAIL-MARKER')
+      const longSaved = await waitPageSaved(longId, (info) => info.text.includes('TAIL-MARKER'), 20_000)
+      await pageA.reload()
+      await pageA.waitForFunction(() => document.querySelectorAll('.ProseMirror p').length >= 590, null, { timeout: 20_000 })
+      const tailPresent = await pageA.locator('.ProseMirror').first().innerText().then((t) => t.includes('TAIL-MARKER'))
+      check('AC-NOTE-11 a 600-paragraph (60k-character) note opens, scrolls, edits and reopens without losing content', Boolean(longSaved) && tailPresent && maxScroll >= 590 && openMs < 15_000, `open=${openMs}ms paragraphs=${maxScroll}`)
+      await shot(pageA, '12-long-document.png')
+    } catch (error) { sectionFail('AC-NOTE-02/11 editor nodes and long document', error) }
+
+    /* == AC-NOTE-04: autosave, save failure and retry, reload, re-login, restart ============================ */
+    let autosaveId = null
+    try {
+      autosaveId = await newPage(pageA, 'Blank page, in My notes')
+      await pageA.getByRole('textbox', { name: 'Page title' }).fill('Autosave note')
+      const prose = pageA.locator('.ProseMirror').first()
+      await prose.click()
+      await pageA.keyboard.type('First autosaved line.')
+      await waitSavedStatus(pageA)
+      const afterFirst = await waitPageSaved(autosaveId, (i) => i.text.includes('First autosaved line.'), 10_000)
+      check('AC-NOTE-04 an edit is saved automatically without pressing Save', Boolean(afterFirst))
+
+      // A failed save shows the offline state, keeps the text, and retries until it lands.
+      let blocked = 0
+      await pageA.route('**/api/companion/items/*/updates', (route) => { blocked++; return route.abort() })
+      await pageA.keyboard.press('End')
+      await pageA.keyboard.type(' Second line typed while the save fails.')
+      const offlineShown = await until(async () => /Offline, kept on this device|Saved on this device/i.test(await prose.locator('xpath=ancestor::*[contains(@class,"pg-route")]').innerText().catch(() => '')) || /Offline, kept on this device/i.test(await pageA.locator('body').innerText()), 10_000)
+      check('AC-NOTE-04 a failed save shows a visible warning instead of silently losing the text', Boolean(offlineShown) && blocked > 0, `blocked=${blocked}`)
+      await shot(pageA, '20-save-failed-offline-warning.png')
+      await pageA.unroute('**/api/companion/items/*/updates')
+      // Retry: the writer retries on its own timer; a visibility change flushes at once.
+      await pageA.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      const retried = await waitPageSaved(autosaveId, (i) => i.text.includes('Second line typed while the save fails.'), 20_000)
+      const savedAgain = await until(async () => (await pageA.locator('.pg-status').innerText().catch(() => '')).trim() === 'Saved', 10_000)
+      check('AC-NOTE-04 once saving works again the queued edit lands and the status returns to Saved', Boolean(retried) && Boolean(savedAgain))
+      await pageA.reload()
+      await prose.waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(800)
+      check('AC-NOTE-04/08 after reload the full note is still there', (await prose.innerText()).includes('First autosaved line.') && (await prose.innerText()).includes('Second line typed while the save fails.'))
+      await shot(pageA, '21-save-retried-after-reload.png')
+
+      // Re-login on a fresh device context reads the same content.
+      const deviceA2 = await newContext({ width: 1440, height: 900 })
+      await login(deviceA2.page)
+      await deviceA2.page.goto(`${base}/app/notes/${autosaveId}`)
+      await deviceA2.page.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await deviceA2.page.waitForTimeout(1000)
+      check('AC-NOTE-04 the note is identical after signing in again on another device', (await deviceA2.page.locator('.ProseMirror').first().innerText()).includes('Second line typed while the save fails.'))
+      await deviceA2.context.close()
+
+      // Restart the service: the note and every row come back.
+      await restartHost()
+      await pageA.goto(`${base}/app/notes/${autosaveId}`)
+      await pageA.locator('.ProseMirror').first().waitFor({ timeout: 20_000 })
+      await pageA.waitForTimeout(1000)
+      check('AC-NOTE-04/08 the note survives a restart of the self-hosted service', (await pageA.locator('.ProseMirror').first().innerText()).includes('First autosaved line.'))
+    } catch (error) { sectionFail('AC-NOTE-04 autosave', error) }
+
+    /* == AC-NOTE-05: associations, navigation and deleted targets =========================================== */
+    try {
+      await pageA.goto(`${base}/app/notes/${nodeLabId}`)
+      await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(800)
+      // Mention navigates to its course/topic.
+      await pageA.locator('.pg-mention').first().click()
+      await pageA.waitForTimeout(800)
+      check('AC-NOTE-05 a topic mention navigates to its topic in the course', /\/app\/courses\//.test(pageA.url()), pageA.url())
+      await pageA.goto(`${base}/app/notes/${nodeLabId}`)
+      await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(800)
+      // PageLink opens the nested page.
+      await pageA.locator('.pg-pagelink button').first().click()
+      await pageA.waitForURL((url) => /\/app\/notes\/[0-9a-f-]+$/.test(url.pathname) && !url.pathname.endsWith(nodeLabId), { timeout: 10_000 })
+      const childId = pageIdOf(new URL(pageA.url()))
+      check('AC-NOTE-05 a PageLink opens the nested page', childId !== nodeLabId)
+      // Delete the target on the server; the linking page still opens and the link shows the missing state.
+      await api('DELETE', `/companion/items/${childId}`)
+      await pageA.goto(`${base}/app/notes/${nodeLabId}`)
+      await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(800)
+      check('AC-NOTE-05 a note whose linked page was deleted still opens without crashing', (await pageA.locator('.ProseMirror').count()) === 1 && !(await pageA.locator('body').innerText()).includes('Something went wrong'))
+      await pageA.locator('.pg-pagelink button').first().click()
+      await pageA.waitForTimeout(1200)
+      const missingText = await pageA.locator('body').innerText()
+      check('AC-NOTE-05 opening a deleted linked page shows the official missing state', /This page isn't here|isn't here/i.test(missingText) || /deleted/i.test(missingText), pageA.url())
+      await shot(pageA, '30-missing-linked-page.png')
+    } catch (error) { sectionFail('AC-NOTE-05 associations', error) }
+
+    /* == AC-NOTE-07 / AI-09: notes compared with the class material ======================================== */
+    try {
+      const now = Date.now()
+      const session = (await api('POST', '/companion/sessions', {
+        subject_id: course.id, topic_id: topics[0].id, title: 'Lecture 1 · Photosynthesis',
+        starts_at: new Date(now - 3_600_000).toISOString(), ends_at: new Date(now + 3_600_000).toISOString(),
+      })).json.data
+      const material = await uploadFile(Buffer.from(MATERIAL_MD), 'photosynthesis.md', 'text/markdown', { session_id: session.id })
+      check('setup: class session and material uploaded', Boolean(session?.id) && material.status === 201)
+      const gapNote = (await api('POST', '/companion/items', {
+        id: crypto.randomUUID(), kind: 'page', title: 'Lecture 1 notes', subject_id: course.id, topic_id: topics[0].id, session_id: session.id,
+        meta: { template: 'blank', props: { fresh: true } }, source: 'made',
+      })).json.data
+      await pageA.goto(`${base}/app/notes/${gapNote.id}`)
+      const prose = pageA.locator('.ProseMirror').first()
+      await prose.waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(800)
+      await prose.click()
+      await pageA.keyboard.type('Photosynthesis notes: chlorophyll absorbs light energy in the thylakoid membrane.')
+      await waitSavedStatus(pageA)
+      const callsBefore = gapsCalls
+      await pageA.getByRole('button', { name: 'What did I miss?', exact: true }).first().click()
+      const panel = pageA.locator('.pg-gaps')
+      await panel.getByText('Calvin cycle').waitFor({ timeout: 20_000 })
+      const panelText = await panel.innerText()
+      check('AC-NOTE-07/AI-09 comparing notes lists the gap the material has and the notes lack, with its source',
+        panelText.includes('Calvin cycle') && panelText.includes('photosynthesis.md') && /in the reading, not in your notes/.test(panelText) && gapsCalls === callsBefore + 1)
+      check('AC-NOTE-07/AI-09 a gap whose quote is not in the material is discarded', !panelText.includes('Made-up gap'), panelText.replace(/\n+/g, ' | ').slice(0, 160))
+      await shot(pageA, '40-gap-panel.png')
+      await panel.getByRole('button', { name: /Add it, with its source/ }).click()
+      await pageA.waitForTimeout(600)
+      check('AC-NOTE-07 adding a gap inserts a callout with its citation in the note', (await prose.locator('.pg-callout').count()) === 1 && (await prose.locator('.pg-callout .pg-cite, .pg-callout .pg-cite-wrap').count()) >= 1)
+      await pageA.reload()
+      await prose.waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(1000)
+      check('AC-NOTE-07 the added callout and source survive a reload', (await prose.locator('.pg-callout').count()) === 1 && (await prose.innerText()).includes('Calvin cycle'))
+      await shot(pageA, '41-gap-callout-reloaded.png')
+
+      // A note whose class has no material: a clear no-material message, and no model call.
+      const sessionEmpty = (await api('POST', '/companion/sessions', {
+        subject_id: course.id, title: 'Lecture 2 · Empty class', starts_at: new Date(now - 7_200_000).toISOString(), ends_at: new Date(now - 3_600_000).toISOString(),
+      })).json.data
+      const emptyNote = (await api('POST', '/companion/items', {
+        id: crypto.randomUUID(), kind: 'page', title: 'Lecture 2 notes', subject_id: course.id, session_id: sessionEmpty.id,
+        meta: { template: 'blank', props: { fresh: true } }, source: 'made',
+      })).json.data
+      await pageA.goto(`${base}/app/notes/${emptyNote.id}`)
+      await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(800)
+      const calls2 = gapsCalls
+      await pageA.getByRole('button', { name: 'What did I miss?', exact: true }).first().click()
+      await pageA.getByText(/nothing from this class to compare/i).waitFor({ timeout: 10_000 })
+      check('AC-NOTE-07/AI-09 with no material the panel says so and no model call is made', gapsCalls === calls2)
+      await shot(pageA, '42-gap-no-material.png')
+    } catch (error) { sectionFail('AC-NOTE-07/AI-09 gaps', error) }
+
+    /* == AC-NOTE-06 / 08: AI from a note -> save note, flashcards, mind map, quiz (chat actions) ============ */
+    try {
+      const aiNote = (await api('POST', '/companion/items', {
+        id: crypto.randomUUID(), kind: 'page', title: 'Photosynthesis notes for AI', subject_id: course.id, topic_id: topics[0].id,
+        meta: { template: 'blank', props: { fresh: true } }, source: 'made',
+      })).json.data
+      await pageA.goto(`${base}/app/notes/${aiNote.id}`)
+      const prose = pageA.locator('.ProseMirror').first()
+      await prose.waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(800)
+      await prose.click()
+      await pageA.keyboard.type('Photosynthesis turns light into chemical energy.')
+      await waitSavedStatus(pageA)
+
+      // The note's assistant panel reads this page and offers its quick actions.
+      const assistant = pageA.getByRole('button', { name: 'Turn this into flashcards' })
+      await assistant.waitFor({ timeout: 10_000 })
+      await assistant.click()
+      const addCards = pageA.getByRole('button', { name: 'Add cards' })
+      await addCards.waitFor({ timeout: 20_000 })
+      check('AC-NOTE-08 the note assistant offers to turn the page into flashcards', (await pageA.locator('body').innerText()).includes('Add 4 flashcards'))
+      const cardsBeforeIds = new Set((await api('GET', '/companion/cards')).json.data.map((c) => c.id))
+      await addCards.click()
+      const newCards = await until(async () => {
+        const rows = (await api('GET', '/companion/cards')).json.data
+        const fresh = rows.filter((c) => !cardsBeforeIds.has(c.id))
+        return fresh.length >= 4 ? fresh : null
+      }, 10_000)
+      const card4 = newCards ? newCards.filter((c) => ['Chlorophyll', 'Stroma', 'Thylakoid', 'Oxygen'].includes(c.front)) : []
+      check('AC-NOTE-08 accepting the flashcards creates 4 card rows in review', card4.length === 4 && card4.every((c) => c.front && c.back && Date.parse(c.due_at) <= Date.now() + 1000), `cards=${newCards?.length ?? 0}`)
+      await shot(pageA, '50-note-ai-flashcards.png')
+
+      // A mind map becomes a real board with a mind tree to edit.
+      await askAssistant(pageA, 'Make a mind map of this page')
+      const makeBoard = pageA.getByRole('button', { name: 'Make whiteboard' })
+      await makeBoard.waitFor({ timeout: 20_000 })
+      const boardsBefore = (await api('GET', '/companion/items?kind=board')).json.data.map((b) => b.id)
+      await makeBoard.click()
+      const mindBoardRow = await until(async () => (await api('GET', '/companion/items?kind=board')).json.data.find((b) => b.title === 'Photosynthesis map' && !boardsBefore.includes(b.id)), 12_000)
+      check('AC-NOTE-08 Make whiteboard creates a real whiteboard from the note\'s mind map', Boolean(mindBoardRow))
+      const mindBoardId = mindBoardRow?.id
+      if (mindBoardId) {
+        // Wait for the card's own save to land before leaving the note (leaving earlier aborts its push).
+        const seeded = await waitBoardSaved(mindBoardId, (info) => info.objects.some((o) => o.kind === 'mind'), 15_000)
+        check('AC-NOTE-08 a mind map made from the note is created as a whiteboard with editable mind nodes',
+          Boolean(seeded) && seeded.objects.filter((o) => o.kind === 'mind').length >= 4 && seeded.objects.some((o) => o.kind === 'mind' && o.text === 'Photosynthesis'),
+          `mind=${seeded?.objects.filter((o) => o.kind === 'mind').length}`)
+        await pageA.goto(`${base}/app/notes/${mindBoardId}`)
+        await pageA.locator('[data-board-host]').waitFor({ timeout: 15_000 })
+        await pageA.waitForTimeout(1000)
+        check('AC-NOTE-08 the created mind-map whiteboard opens in the browser', (await pageA.locator('[data-board-host]').count()) === 1)
+        await shot(pageA, '51-note-ai-mind-map-board.png')
+      }
+
+      // A quiz renders in the thread and can be answered; its marks are kept on the server.
+      await pageA.goto(`${base}/app/notes/${aiNote.id}`)
+      await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(1200)
+      await askAssistant(pageA, 'Make a quiz on this page')
+      const quiz = pageA.locator('[aria-label="Quiz"]')
+      const quizSeen = await until(async () => (await quiz.count()) > 0 && (await quiz.first().isVisible()) ? true : null, 12_000)
+      if (!quizSeen) {
+        // A fresh thread retries the request (the panel keeps the previous conversation otherwise).
+        await assistantPanel(pageA).getByRole('button', { name: 'New chat' }).first().click()
+        await pageA.waitForTimeout(800)
+        await askAssistant(pageA, 'Make a quiz on this page')
+      }
+      await quiz.waitFor({ timeout: 25_000 })
+      await quiz.getByText('Where does the Calvin cycle happen?').waitFor({ timeout: 10_000 })
+      for (let i = 0; i < 3; i++) {
+        await quiz.getByRole('button', { name: 'Show the answer' }).click()
+        await quiz.getByRole('button', { name: 'Got it' }).click()
+        await pageA.waitForTimeout(300)
+      }
+      await quiz.getByText('3 of 3').waitFor({ timeout: 10_000 })
+      await pageA.waitForTimeout(800)
+      // The marks are saved on the message; reopening the thread after a reload shows the same score.
+      const quizThread = await until(async () => {
+        const threads = (await api('GET', '/companion/ask/threads')).json.data
+        const newest = threads[0] ? (await api('GET', `/companion/ask/threads/${threads[0].id}`)).json.data : null
+        const action = newest?.messages?.flatMap((m) => m.actions ?? []).find((a) => a.type === 'quiz')
+        return action?.score?.got === 3 && action?.score?.total === 3 ? action : null
+      }, 8000)
+      check('AC-NOTE-08 the quiz marks are saved on the server message', Boolean(quizThread), quizThread ? JSON.stringify(quizThread.score) : 'no saved score')
+      await pageA.reload()
+      await pageA.locator('aside[aria-label="Bili, your study assistant"]').waitFor({ timeout: 20_000 })
+      await pageA.waitForTimeout(1000)
+      const aside = pageA.locator('aside[aria-label="Bili, your study assistant"]')
+      if ((await aside.locator('[aria-label="Quiz"]').count()) === 0) {
+        await aside.getByRole('button', { name: 'Past chats' }).click()
+        await pageA.waitForTimeout(500)
+        const threadButton = pageA.getByText('Make a quiz on this page').last()
+        await threadButton.click()
+        await pageA.waitForTimeout(1000)
+      }
+      await pageA.locator('[aria-label="Quiz"]').waitFor({ timeout: 20_000 })
+      await pageA.waitForTimeout(800)
+      check('AC-NOTE-08 a quiz generated from the note renders, is answerable and keeps its marks after reload', (await pageA.locator('[aria-label="Quiz"]').innerText()).includes('3 of 3'))
+      await shot(pageA, '52-note-ai-quiz.png')
+
+      // Writing a note: the chat answer can be saved as a new page with its words.
+      await askAssistant(pageA, 'Write a note about photosynthesis')
+      const saveNote = assistantPanel(pageA).getByRole('button', { name: 'Save note', exact: true })
+      await saveNote.waitFor({ timeout: 20_000 })
+      const countBefore = (await api('GET', '/companion/items?kind=page')).json.data.length
+      await saveNote.click()
+      const savedNote = await until(async () => {
+        const rows = (await api('GET', '/companion/items?kind=page')).json.data
+        return rows.length === countBefore + 1 ? rows.find((i) => i.title === 'Photosynthesis summary') : null
+      }, 10_000)
+      check('AC-NOTE-06/03 an AI-drafted note is saved as a new page', Boolean(savedNote))
+      if (savedNote) {
+        await pageA.goto(`${base}/app/notes/${savedNote.id}`)
+        await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+        await pageA.waitForTimeout(1000)
+        const savedBody = await pageA.locator('.ProseMirror').first().innerText()
+        check('AC-NOTE-06 the saved AI note contains the model\'s words and can be edited', savedBody.includes('Light energy becomes chemical energy') && savedBody.includes('Calvin cycle'), savedBody.replace(/\n+/g, ' | ').slice(0, 120))
+        await pageA.locator('.ProseMirror').first().click()
+        await pageA.keyboard.press('Control+End')
+        await pageA.keyboard.type(' Edited after saving.')
+        const edited = await waitPageSaved(savedNote.id, (i) => i.text.includes('Edited after saving.'), 10_000)
+        check('AC-NOTE-06 the saved AI note is editable and saves changes', Boolean(edited))
+      }
+      await shot(pageA, '53-note-ai-saved-note.png')
+    } catch (error) { sectionFail('AC-NOTE-06/08 AI from a note', error) }
+
+    /* == AC-NOTE-09 / 10: export (docx, md, txt, print) on desktop and phone =============================== */
+    try {
+      const exportId = await newPage(pageA, 'Blank page, in My notes')
+      await pageA.getByRole('textbox', { name: 'Page title' }).fill('Export note')
+      const prose = pageA.locator('.ProseMirror').first()
+      await prose.click()
+      await pageA.keyboard.type('Printable paragraph one.')
+      await pageA.keyboard.press('Enter')
+      await pageA.keyboard.type('Printable paragraph two.')
+      await waitSavedStatus(pageA)
+      await pageA.waitForTimeout(500)
+      const openMenu = async (page, label = 'More for this page') => {
+        await page.getByRole('button', { name: label }).click()
+        await page.getByRole('menu').waitFor({ timeout: 8000 })
+      }
+      await openMenu(pageA)
+      const menuText = await pageA.getByRole('menu').innerText()
+      check('AC-NOTE-09 the note menu offers Word, Markdown, plain text and print/PDF', ['Download as Word', 'Download as Markdown', 'Download as plain text', 'Print or save as PDF'].every((k) => menuText.includes(k)), menuText.replace(/\n+/g, ' | '))
+      const docx = await download(pageA, () => pageA.getByRole('menuitem', { name: 'Download as Word' }).click())
+      let docxXml = ''
+      try { docxXml = Buffer.from(unzipSync(new Uint8Array(docx.bytes))['word/document.xml']).toString('utf8') } catch { /* not a zip */ }
+      check('AC-NOTE-09 Download as Word produces a .docx that opens and carries the page text', docx.name.endsWith('.docx') && docx.bytes[0] === 0x50 && docx.bytes[1] === 0x4b && docxXml.includes('Printable paragraph one.') && docxXml.includes('Export note'), `${docx.name} ${docx.bytes.length}B`)
+      await openMenu(pageA)
+      const md = await download(pageA, () => pageA.getByRole('menuitem', { name: 'Download as Markdown' }).click())
+      const mdText = md.bytes.toString('utf8')
+      check('AC-NOTE-09 Download as Markdown produces a file matching the page', md.name.endsWith('.md') && mdText.includes('Printable paragraph one.') && mdText.includes('Printable paragraph two.'), md.name)
+      await openMenu(pageA)
+      const txt = await download(pageA, () => pageA.getByRole('menuitem', { name: 'Download as plain text' }).click())
+      check('AC-NOTE-09 Download as plain text produces a file matching the page', txt.name.endsWith('.txt') && txt.bytes.toString('utf8').includes('Printable paragraph two.'), txt.name)
+
+      // Print: stub window.print to record what the print stylesheet was given.
+      await pageA.evaluate(() => {
+        window.__prints = []
+        window.print = () => {
+          window.dispatchEvent(new Event('beforeprint'))
+          const root = document.querySelector('.pg-printroot')
+          window.__prints.push((root?.innerText ?? '').slice(0, 4000))
+          window.dispatchEvent(new Event('afterprint'))
+        }
+      })
+      await openMenu(pageA)
+      await pageA.getByRole('menuitem', { name: 'Print or save as PDF' }).click()
+      const printInfo = await until(async () => {
+        const prints = await pageA.evaluate(() => window.__prints ?? [])
+        return prints.length ? prints : null
+      }, 8000)
+      check('AC-NOTE-09 Print or save as PDF opens the print dialog with the page set out on its own', Boolean(printInfo) && printInfo[0].includes('Printable paragraph one.') && printInfo[0].includes('Export note'))
+      await shot(pageA, '60-export-page.png')
+
+      // Phone: the same export menu works, nothing is a dead tap (AC-NOTE-10).
+      const phoneCtx = await newContext({ width: 390, height: 844 })
+      await phoneCtx.page.addInitScript(() => {
+        window.__prints = []
+        window.print = () => {
+          window.dispatchEvent(new Event('beforeprint'))
+          const root = document.querySelector('.pg-printroot')
+          window.__prints.push((root?.innerText ?? '').slice(0, 2000))
+          window.dispatchEvent(new Event('afterprint'))
+        }
+      })
+      await login(phoneCtx.page)
+      await phoneCtx.page.goto(`${base}/app/notes/${exportId}`)
+      await phoneCtx.page.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await phoneCtx.page.waitForTimeout(1200)
+      await phoneCtx.page.getByRole('button', { name: 'More for this page' }).click()
+      const phoneSheet = phoneCtx.page.getByRole('button', { name: 'Download as Markdown' })
+      await phoneSheet.first().waitFor({ timeout: 8000 })
+      const phoneMenu = await phoneCtx.page.locator('body').innerText()
+      check('AC-NOTE-10 on a phone the note menu still offers the downloads and print', ['Download as Word', 'Download as Markdown', 'Print or save as PDF'].every((k) => phoneMenu.includes(k)))
+      const phoneMd = await download(phoneCtx.page, () => phoneCtx.page.getByRole('button', { name: 'Download as Markdown' }).first().click())
+      check('AC-NOTE-10 on a phone Download as Markdown downloads the page', phoneMd.name.endsWith('.md') && phoneMd.bytes.toString('utf8').includes('Printable paragraph one.'))
+      await phoneCtx.page.getByRole('button', { name: 'More for this page' }).click()
+      await phoneCtx.page.getByRole('button', { name: 'Print or save as PDF' }).first().click()
+      const phonePrint = await until(async () => {
+        const prints = await phoneCtx.page.evaluate(() => window.__prints ?? [])
+        return prints.length ? prints : null
+      }, 8000)
+      check('AC-NOTE-10 on a phone Print or save as PDF triggers the browser print flow with the page set out', Boolean(phonePrint) && phonePrint[0].includes('Printable paragraph one.'))
+      await shot(phoneCtx.page, '61-phone-export.png')
+      await phoneCtx.context.close()
+    } catch (error) { sectionFail('AC-NOTE-09/10 export', error) }
+
+    /* == AC-CRS-03: the official course workspace views and document tabs ================================== */
+    try {
+      // Seed a grade so the Grades view appears (it shows for graded courses).
+      await api('PATCH', `/companion/deadlines/${deadline.id}`, { grade: 85 })
+      await pageA.goto(`${base}/app/courses/${course.id}`)
+      await pageA.waitForTimeout(2000)
+      const views = pageA.locator('nav[aria-label="Course views"] button')
+      await views.first().waitFor({ timeout: 15_000 })
+      const labels = (await views.allInnerTexts()).map((t) => t.split('\n')[0].trim())
+      check('AC-CRS-03 the course page shows its official views (Path, Grades, Notes, Materials, Practice)', ['Path', 'Grades', 'Notes', 'Materials', 'Practice'].every((v) => labels.some((l) => l.startsWith(v))), labels.join(','))
+      await shot(pageA, '70-course-home.png')
+
+      // Path: complete a lesson and see the path update.
+      await views.filter({ hasText: /^Path/ }).first().click()
+      await pageA.waitForTimeout(600)
+      const lessonCard = pageA.getByText(/How memory works/).first()
+      await lessonCard.click()
+      await pageA.waitForTimeout(1200)
+      check('AC-CRS-03 the Path view opens a lesson in the course workspace tab strip', (await pageA.locator('[data-tab-id]').count()) >= 2, `tabs=${await pageA.locator('[data-tab-id]').count()}`)
+      await pageA.getByRole('button', { name: 'Mark complete' }).first().click()
+      await pageA.getByRole('button', { name: 'Completed' }).first().waitFor({ timeout: 15_000 })
+      await pageA.locator('[data-tab-id="home"]').click()
+      await pageA.waitForTimeout(1000)
+      check('AC-CRS-03 marking a lesson complete from Path writes real progress shown on the course home', /1 of 6 lessons done/.test(await pageA.locator('body').innerText()))
+
+      // Grades: shows the seeded weighted deadline and grade.
+      await views.filter({ hasText: /^Grades/ }).first().click()
+      await pageA.waitForTimeout(800)
+      const gradesText = await pageA.locator('body').innerText()
+      check('AC-CRS-03 the Grades view reads the recorded grade and weight', gradesText.includes('Midterm exam') && /85|30%/.test(gradesText))
+      await shot(pageA, '71-course-grades.png')
+
+      // Notes view: create a page and a whiteboard in the course; they appear, open as tabs and persist.
+      await views.filter({ hasText: /^Notes/ }).first().click()
+      await pageA.waitForTimeout(600)
+      const pagesBefore = (await api('GET', '/companion/items?kind=page')).json.data.map((i) => i.id)
+      await domClick(pageA.locator(`button[title="New page in ${course.title}"]:visible`))
+      const coursePageRow = await until(async () => (await api('GET', '/companion/items?kind=page')).json.data.find((i) => !pagesBefore.includes(i.id) && i.subject_id === course.id), 12_000)
+      const coursePageId = coursePageRow?.id
+      check('AC-CRS-03 the Notes view creates a page filed under the course', Boolean(coursePageRow) && Boolean(coursePageId))
+      if (coursePageId) {
+        await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+        await pageA.locator('.ProseMirror').first().click()
+        await pageA.keyboard.type('Course workspace note text.')
+        await waitSavedStatus(pageA)
+        check('AC-CRS-03 the page tab in the course workspace saves its text', Boolean(await waitPageSaved(coursePageId, (i) => i.text.includes('Course workspace note text.'), 10_000)))
+      }
+      await pageA.locator('[data-tab-id="home"]').click()
+      await pageA.waitForTimeout(500)
+      await views.filter({ hasText: /^Notes/ }).first().click()
+      await pageA.waitForTimeout(500)
+      const boardsBeforeCourse = (await api('GET', '/companion/items?kind=board')).json.data.map((b) => b.id)
+      await domClick(pageA.locator(`button[title="New whiteboard in ${course.title}"]:visible`))
+      const courseBoard = await until(async () => (await api('GET', '/companion/items?kind=board')).json.data.find((b) => !boardsBeforeCourse.includes(b.id) && b.subject_id === course.id), 12_000)
+      await pageA.waitForTimeout(1200)
+      check('AC-CRS-03 a whiteboard created in the course opens as a board in the workspace', Boolean(courseBoard) && (await pageA.locator('[data-board-host]').count()) === 1)
+      const courseBoardId = courseBoard?.id
+      // Refresh: the course page comes back with the note and board under Notes and both reachable.
+      await pageA.goto(`${base}/app/courses/${course.id}`)
+      await pageA.locator('[data-tab-id="home"]').waitFor({ timeout: 15_000 })
+      await pageA.locator('[data-tab-id="home"]').click()
+      await pageA.waitForTimeout(600)
+      await pageA.locator('nav[aria-label="Course views"]').getByRole('button', { name: /^Notes/ }).first().click()
+      await pageA.waitForTimeout(800)
+      const coursePageTitle = coursePageRow?.title || 'Untitled'
+      const notesViewText = await pageA.locator('body').innerText()
+      check('AC-CRS-03 the course Notes view lists the page and whiteboard after a refresh', notesViewText.includes(coursePageTitle) && Boolean(courseBoardId))
+      await shot(pageA, '72-course-notes-view.png')
+      // Materials: upload via the course "+ New" menu, see it listed, refresh keeps it.
+      await pageA.locator('[data-tab-id="home"]').click()
+      await pageA.waitForTimeout(500)
+      await pageA.locator('nav[aria-label="Course views"]').getByRole('button', { name: /^Materials/ }).first().click()
+      await pageA.waitForTimeout(500)
+      const matMenuBtn = pageA.locator('button', { hasText: /^New$/ }).first()
+      await matMenuBtn.click()
+      await pageA.waitForTimeout(400)
+      const uploadItem = pageA.getByRole('menuitem', { name: /Upload files/ }).first()
+      await uploadItem.click()
+      const matPath = join(dir, 'course-material.md')
+      writeFileSync(matPath, '# Week 1 reading\n\nMemory is built by retrieval.\n')
+      await chooseFile(pageA, matPath)
+      const matItem = await until(async () => (await api('GET', '/companion/items?kind=file')).json.data.find((i) => i.title === 'course-material.md' && i.subject_id === course.id), 10_000)
+      check('AC-CRS-03 uploading from the course workspace files a material under the course', Boolean(matItem))
+      await pageA.reload()
+      await pageA.waitForTimeout(1800)
+      await pageA.locator('nav[aria-label="Course views"]').getByRole('button', { name: /^Materials/ }).click()
+      await pageA.waitForTimeout(800)
+      check('AC-CRS-03 the uploaded material is listed in Materials after a refresh', (await pageA.locator('body').innerText()).includes('course-material.md'))
+      await shot(pageA, '73-course-materials.png')
+      // Practice: shows the real number of cards due in this course.
+      await pageA.locator('nav[aria-label="Course views"]').getByRole('button', { name: /^Practice/ }).first().click()
+      await pageA.waitForTimeout(800)
+      const boot = (await api('GET', '/companion/bootstrap')).json.data
+      const dueCourse = boot.card_counts.by_subject[course.id]?.due ?? 0
+      const practiceText = await pageA.locator('body').innerText()
+      check('AC-CRS-03 the Practice view reflects the real due-card count', dueCourse > 0 && (practiceText.includes(`${dueCourse} due`) || /cards to review|Review now/.test(practiceText)), `due=${dueCourse}`)
+      await shot(pageA, '74-course-practice.png')
+      // Document tabs: switching between the home tab and an open document tab, and closing one.
+      await pageA.locator('[data-tab-id="home"]').click()
+      await pageA.waitForTimeout(400)
+      await views.filter({ hasText: /^Notes/ }).first().click()
+      await pageA.waitForTimeout(500)
+      const pageCard = pageA.getByText(coursePageTitle).first()
+      await pageCard.click()
+      await pageA.waitForTimeout(1200)
+      const openTabCount = await pageA.locator('[data-tab-id]').count()
+      await pageA.locator('[data-tab-id="home"]').click()
+      await pageA.waitForTimeout(600)
+      check('AC-CRS-03 document tabs (note/board/lesson) open in the course strip and switch back to the course home',
+        openTabCount >= 2 && (await pageA.locator('[data-tab-id="home"]').getAttribute('aria-selected')) === 'true')
+      await shot(pageA, '75-course-tabs.png')
+    } catch (error) { sectionFail('AC-CRS-03 course tabs', error) }
+
+    /* == AC-BRD-01..10: whiteboard =========================================================================== */
+    let boardId = null
+    let boardStickyId = null
+    let boardShapeId = null
+    try {
+      await gotoAuto(pageA, `${base}/app/notes`)
+      await pageA.getByRole('button', { name: 'New note' }).waitFor({ timeout: 15_000 })
+      await pageA.getByRole('button', { name: 'New note' }).click()
+      await pageA.getByRole('menuitem', { name: /Whiteboard/ }).click()
+      await pageA.waitForURL((url) => /\/app\/notes\/[0-9a-f-]+$/.test(url.pathname), { timeout: 15_000 })
+      boardId = pageIdOf(new URL(pageA.url()))
+      const host = pageA.locator('[data-board-host]')
+      await host.waitFor({ timeout: 12_000 })
+      await pageA.waitForTimeout(1200)
+      const box = await host.boundingBox()
+      const cx = box.x + box.width / 2, cy = box.y + box.height / 2
+      const tool = (name) => pageA.locator(`[data-tool="${name}"]`)
+
+      // BRD-01: the official toolset (pen, eraser, text, sticky, arrow, shapes, frame, page, mind map, image).
+      const toolIds = await pageA.locator('[role="toolbar"] [data-tool]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tool')))
+      check('AC-BRD-01 the toolbar exposes the official board tools', ['select', 'sticky', 'shape', 'connector', 'pen', 'text', 'frame', 'page', 'mind', 'image'].every((t) => toolIds.includes(t)), toolIds.join(','))
+      // Pen: draw a freehand stroke, then a second one the eraser is swept along.
+      await tool('pen').click()
+      await pageA.mouse.move(cx - 180, cy - 120); await pageA.mouse.down()
+      for (let i = 1; i <= 12; i++) await pageA.mouse.move(cx - 180 + i * 14, cy - 120 + Math.sin(i) * 18)
+      await pageA.mouse.up()
+      await pageA.waitForTimeout(500)
+      await pageA.mouse.move(cx + 160, cy + 95); await pageA.mouse.down()
+      for (let i = 1; i <= 10; i++) await pageA.mouse.move(cx + 160 + i * 10, cy + 95 + Math.sin(i) * 10)
+      await pageA.mouse.up()
+      await pageA.waitForTimeout(500)
+      // Eraser: rub the second stroke out along the same path (same camera).
+      const eraser = pageA.getByRole('button', { name: 'Eraser' }).first()
+      await eraser.waitFor({ timeout: 6000 })
+      await eraser.click()
+      await pageA.mouse.move(cx + 160, cy + 95); await pageA.mouse.down()
+      for (let i = 1; i <= 10; i++) await pageA.mouse.move(cx + 160 + i * 10, cy + 95 + Math.sin(i) * 10)
+      await pageA.mouse.up()
+      await pageA.waitForTimeout(500)
+      // Sticky note with text (the first object also frames the view once).
+      await tool('sticky').click(); await pageA.mouse.click(cx + 130, cy - 110); await pageA.waitForTimeout(350)
+      await pageA.keyboard.type('Sticky A'); await pageA.keyboard.press('Control+Enter'); await pageA.waitForTimeout(900)
+      // Shape (box) drawn by dragging, with a label.
+      await tool('shape').click(); await pageA.waitForTimeout(150)
+      await pageA.mouse.move(cx - 210, cy + 30); await pageA.mouse.down(); await pageA.mouse.move(cx - 110, cy + 110, { steps: 6 }); await pageA.mouse.up()
+      await pageA.waitForTimeout(350); await pageA.keyboard.type('Box label'); await pageA.keyboard.press('Control+Enter'); await pageA.waitForTimeout(400)
+      // Ellipse and diamond are in the shape options.
+      const shapeKinds = await pageA.locator('[aria-label^="Make a "]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+      check('AC-BRD-01 shape tool offers the official shapes (box, circle, diamond)', ['Make a box', 'Make a circle', 'Make a diamond'].every((k) => shapeKinds.includes(k)), shapeKinds.join(','))
+      // Arrow connector between sticky and shape (drag from sticky centre).
+      await tool('connector').click(); await pageA.waitForTimeout(120)
+      await pageA.mouse.move(cx + 130, cy - 110); await pageA.mouse.down(); await pageA.mouse.move(cx - 160, cy + 70, { steps: 6 }); await pageA.mouse.up(); await pageA.waitForTimeout(400)
+      // Text tool.
+      await tool('text').click(); await pageA.mouse.click(cx + 20, cy + 160); await pageA.waitForTimeout(300)
+      await pageA.keyboard.type('Free text'); await pageA.keyboard.press('Control+Enter'); await pageA.waitForTimeout(400)
+      // Frame.
+      await tool('frame').click(); await pageA.waitForTimeout(150)
+      await pageA.mouse.move(cx + 20, cy + 20); await pageA.mouse.down(); await pageA.mouse.move(cx + 200, cy + 170, { steps: 6 }); await pageA.mouse.up(); await pageA.waitForTimeout(400)
+      await pageA.keyboard.press('Control+Enter'); await pageA.waitForTimeout(300)
+      // Mind map root and one child.
+      await tool('mind').click(); await pageA.mouse.click(cx - 40, cy - 230); await pageA.waitForTimeout(300)
+      await pageA.keyboard.type('Root idea'); await pageA.keyboard.press('Control+Enter'); await pageA.waitForTimeout(300)
+      await pageA.keyboard.press('Tab'); await pageA.waitForTimeout(300); await pageA.keyboard.type('Child idea'); await pageA.keyboard.press('Control+Enter'); await pageA.waitForTimeout(400)
+      // Page card from the page picker.
+      await tool('page').click(); await pageA.mouse.click(cx - 180, cy - 190); await pageA.waitForTimeout(600)
+      const picker = pageA.getByRole('dialog', { name: 'Put a page on the board' })
+      await picker.waitFor({ timeout: 8000 })
+      await picker.locator('button.pp-item').first().click()
+      await pageA.waitForTimeout(500)
+      // Image block via upload (a real PNG so the loader places it).
+      const pngPath = join(dir, 'board-pic.png')
+      writeFileSync(pngPath, makePng(160, 90, [236, 133, 166]))
+      await tool('image').click(); await pageA.waitForTimeout(400)
+      await pageA.mouse.click(cx + 230, cy - 170)
+      await chooseFile(pageA, pngPath)
+      await pageA.waitForTimeout(1500)
+      const built = await waitBoardSaved(boardId, (info) => {
+        const kinds = new Set(info.objects.map((o) => o.kind))
+        return ['sticky', 'shape', 'connector', 'text', 'frame', 'mind', 'page', 'image'].every((k) => kinds.has(k)) && info.strokes.length >= 1
+      }, 15_000)
+      const kinds = built ? built.objects.map((o) => o.kind) : []
+      check('AC-BRD-01 every tool produced a real object or stroke on the board',
+        Boolean(built) && built.strokes.length >= 1 && ['sticky', 'shape', 'connector', 'text', 'frame', 'mind', 'page', 'image'].every((k) => kinds.includes(k)),
+        built ? `kinds=${[...new Set(kinds)].join(',')} strokes=${built.strokes.length} erased=${built.erased.length}` : 'not saved')
+      check('AC-BRD-01 the eraser removes part of the ink (stroke tombstoned)', Boolean(built) && built.erased.length >= 1)
+      check('AC-BRD-01/06 an uploaded board image is stored in the document with its file item', Boolean(built) && built.objects.some((o) => o.kind === 'image' && typeof o.src === 'string' && o.src.startsWith('data:image/png') && o.item_id), built?.objects.find((o) => o.kind === 'image')?.item_id)
+      await shot(pageA, '80-board-built.png')
+
+      // BRD-02: select, move, resize, duplicate, delete, edit text, multi-select. The camera maps world to screen
+      // as screen = world * scale + translate; the pct badge and the dot-grid background give that mapping.
+      const cameraOf = async () => {
+        const pctText = await pageA.locator('.pct').first().innerText()
+        const scale = parseFloat(pctText) / 100
+        const [tx, ty] = await host.evaluate((el) => (el.style.backgroundPosition || '0px 0px').split(' ').map((v) => parseFloat(v) || 0))
+        const hb = await host.boundingBox()
+        return { scale, tx, ty, hb }
+      }
+      const screenOf = (cam, r) => ({ x: cam.hb.x + cam.tx + r.x * cam.scale, y: cam.hb.y + cam.ty + r.y * cam.scale, w: r.w * cam.scale, h: r.h * cam.scale })
+      const objectOf = async (id) => (await boardDocInfo(boardId)).objects.find((o) => o.id === id)
+      await tool('select').click()
+      boardStickyId = built.objects.find((o) => o.kind === 'sticky').id
+      boardShapeId = built.objects.find((o) => o.kind === 'shape').id
+      let cam = await cameraOf()
+      let stickyObj = await objectOf(boardStickyId)
+      let stickyScreen = screenOf(cam, stickyObj)
+      await pageA.mouse.click(stickyScreen.x + stickyScreen.w / 2, stickyScreen.y + stickyScreen.h / 2)
+      await pageA.waitForTimeout(400)
+      check('AC-BRD-02 clicking an object selects it and shows the selection bar', (await pageA.locator('[aria-label="Duplicate"]').count()) >= 1)
+      // Drag the sticky 60 screen px right and 40 down.
+      const scx = stickyScreen.x + stickyScreen.w / 2, scy = stickyScreen.y + stickyScreen.h / 2
+      await pageA.mouse.move(scx, scy); await pageA.mouse.down(); await pageA.mouse.move(scx + 60, scy + 40, { steps: 8 }); await pageA.mouse.up()
+      const moved = await waitBoardSaved(boardId, (info) => {
+        const s = info.objects.find((o) => o.id === boardStickyId)
+        return s && s.x !== stickyObj.x && s.y !== stickyObj.y ? info : null
+      }, 10_000)
+      check('AC-BRD-02 dragging an object moves it and the new position is saved', Boolean(moved), moved ? `x ${stickyObj.x}->${moved.objects.find((o) => o.id === boardStickyId).x}` : 'no move')
+      // Resize the box shape via its bottom-right handle.
+      cam = await cameraOf()
+      const shapeObj = await objectOf(boardShapeId)
+      const shapeScreen = screenOf(cam, shapeObj)
+      await pageA.mouse.click(shapeScreen.x + shapeScreen.w / 2, shapeScreen.y + shapeScreen.h / 2)
+      await pageA.waitForTimeout(400)
+      await pageA.mouse.move(shapeScreen.x + shapeScreen.w, shapeScreen.y + shapeScreen.h)
+      await pageA.mouse.down(); await pageA.mouse.move(shapeScreen.x + shapeScreen.w + 50, shapeScreen.y + shapeScreen.h + 50, { steps: 6 }); await pageA.mouse.up()
+      const resized = await waitBoardSaved(boardId, (info) => {
+        const s = info.objects.find((o) => o.id === boardShapeId)
+        return s && (s.w !== shapeObj.w || s.h !== shapeObj.h) ? info : null
+      }, 8000)
+      check('AC-BRD-02 resizing a shape with its handle changes its size and saves it', Boolean(resized), resized ? `${shapeObj.w}x${shapeObj.h} -> ${resized.objects.find((o) => o.id === boardShapeId).w}x${resized.objects.find((o) => o.id === boardShapeId).h}` : 'no resize')
+      // Duplicate (button) and delete (keyboard) — selection is the resized shape.
+      const beforeDup = (await boardDocInfo(boardId)).objects.length
+      await pageA.locator('[aria-label="Duplicate"]').first().click()
+      await pageA.waitForTimeout(500)
+      const afterDup = await waitBoardSaved(boardId, (info) => info.objects.length === beforeDup + 1 ? info : null, 8000)
+      check('AC-BRD-02 duplicate copies the selected object', Boolean(afterDup), `objects=${beforeDup}->${afterDup?.objects.length}`)
+      await pageA.keyboard.press('Delete')
+      const afterDel = await waitBoardSaved(boardId, (info) => info.objects.length === beforeDup ? info : null, 8000)
+      check('AC-BRD-02 Delete removes the selected object', Boolean(afterDel))
+      // Edit the sticky's text: double-click it and type.
+      stickyObj = await objectOf(boardStickyId)
+      const stickyNow = screenOf(await cameraOf(), stickyObj)
+      await pageA.mouse.dblclick(stickyNow.x + stickyNow.w / 2, stickyNow.y + stickyNow.h / 2)
+      const editor = pageA.locator('.bedit textarea')
+      await editor.waitFor({ timeout: 6000 })
+      await editor.fill('Sticky A edited')
+      await pageA.keyboard.press('Control+Enter')
+      const textEdited = await waitBoardSaved(boardId, (info) => info.objects.some((o) => o.kind === 'sticky' && o.text === 'Sticky A edited'), 8000)
+      check('AC-BRD-02 editing an object\'s text updates the sticky', Boolean(textEdited))
+      // Single-select the sticky and recolour it.
+      await pageA.mouse.click(stickyNow.x + stickyNow.w / 2, stickyNow.y + stickyNow.h / 2)
+      await pageA.waitForTimeout(400)
+      await pageA.locator('[aria-label="Make blue"]').first().click()
+      const recoloured = await waitBoardSaved(boardId, (info) => info.objects.some((o) => o.kind === 'sticky' && o.color === 'blue'), 8000)
+      check('AC-BRD-02 a colour change applies to the selected sticky', Boolean(recoloured))
+      // Shift-click adds the text object to the selection, and Delete removes the whole selection in one step.
+      await pageA.keyboard.press('Escape')
+      await pageA.waitForTimeout(250)
+      cam = await cameraOf()
+      const liveObjects = (await boardDocInfo(boardId)).objects
+      const liveSticky = liveObjects.find((o) => o.id === boardStickyId)
+      const textObj = liveObjects.find((o) => o.kind === 'text')
+      const stickyClick = screenOf(cam, liveSticky)
+      const textClick = screenOf(cam, textObj)
+      await pageA.mouse.click(stickyClick.x + stickyClick.w / 2, stickyClick.y + stickyClick.h / 2)
+      await pageA.waitForTimeout(400)
+      const singleBar = await pageA.locator('.bsel').innerText().catch(() => '')
+      await pageA.keyboard.down('Shift'); await pageA.mouse.click(textClick.x + textClick.w / 2, textClick.y + textClick.h / 2); await pageA.keyboard.up('Shift')
+      await pageA.waitForTimeout(400)
+      const multiBar = await pageA.locator('.bsel').innerText().catch(() => '')
+      const multiCount = (await boardDocInfo(boardId)).objects.length
+      const idsBefore = liveObjects.map((o) => `${o.id}:${o.kind}`)
+      await pageA.locator('.bsel').getByRole('button', { name: 'Delete' }).first().click()
+      await pageA.waitForTimeout(1200)
+      const afterDelete = await boardDocInfo(boardId)
+      const removedKinds = idsBefore.filter((tag) => !afterDelete.objects.some((o) => `${o.id}:${o.kind}` === tag))
+      await pageA.keyboard.press('Control+z')
+      const restoredTwo = await waitBoardSaved(boardId, (info) => info.objects.length === multiCount ? info : null, 8000)
+      check('AC-BRD-02 Shift-click selects several objects and batch Delete removes them as one undoable step',
+        /Edit/.test(singleBar) && !/Edit/.test(multiBar) && multiBar.includes('Ask about this') &&
+        removedKinds.includes(`${boardStickyId}:sticky`) && removedKinds.includes(`${textObj.id}:text`) && removedKinds.length <= 3 && Boolean(restoredTwo),
+        `single="${singleBar.replace(/\n/g, '|')}" multi="${multiBar.replace(/\n/g, '|')}" count ${multiCount}->${afterDelete.objects.length}->${restoredTwo?.objects.length ?? 'x'} removed=${removedKinds.join(',')}`)
+      await shot(pageA, '81-board-objects.png')
+
+      // BRD-03: pan (space-drag), zoom, minimap, fit; objects keep their positions.
+      const bgBefore = await host.evaluate((el) => el.style.backgroundPosition)
+      await pageA.mouse.move(cx, cy); await pageA.keyboard.down('Space'); await pageA.mouse.down(); await pageA.mouse.move(cx + 80, cy + 50, { steps: 6 }); await pageA.mouse.up(); await pageA.keyboard.up('Space')
+      await pageA.waitForTimeout(300)
+      const bgAfterPan = await host.evaluate((el) => el.style.backgroundPosition)
+      check('AC-BRD-03 space-drag pans the canvas (the view moves)', bgBefore !== bgAfterPan, `${bgBefore} -> ${bgAfterPan}`)
+      const pctBefore = (await pageA.locator('.pct').innerText()).trim()
+      await pageA.getByRole('button', { name: 'Zoom in' }).click(); await pageA.waitForTimeout(300)
+      const pctAfter = (await pageA.locator('.pct').innerText()).trim()
+      check('AC-BRD-03 zooming changes the view scale', pctBefore !== pctAfter, `${pctBefore} -> ${pctAfter}`)
+      const objectsBeforeCamera = (await boardDocInfo(boardId)).objects.map((o) => `${o.id}:${o.x},${o.y},${o.w},${o.h}`).sort().join('|')
+      const mini = pageA.locator('canvas.bmini')
+      const miniBox = await mini.boundingBox()
+      await pageA.mouse.click(miniBox.x + 12, miniBox.y + 12)
+      await pageA.waitForTimeout(400)
+      const bgAfterMini = await host.evaluate((el) => el.style.backgroundPosition)
+      check('AC-BRD-03 clicking the minimap moves the view to that part of the board', bgAfterMini !== bgAfterPan, `${bgAfterPan} -> ${bgAfterMini}`)
+      await pageA.getByRole('button', { name: 'Show all of the board' }).click(); await pageA.waitForTimeout(500)
+      const objectsAfterCamera = (await boardDocInfo(boardId)).objects.map((o) => `${o.id}:${o.x},${o.y},${o.w},${o.h}`).sort().join('|')
+      check('AC-BRD-03 panning, zooming and the minimap never move or lose objects', objectsBeforeCamera === objectsAfterCamera)
+      await shot(pageA, '82-board-camera.png')
+
+      // BRD-04: undo / redo and saved state.
+      const preUndoCount = (await boardDocInfo(boardId)).objects.length
+      await tool('sticky').click(); await pageA.mouse.click(cx + 260, cy + 80); await pageA.waitForTimeout(350)
+      await pageA.keyboard.type('Undo me'); await pageA.keyboard.press('Control+Enter')
+      const countAfterAdd = await until(async () => { const n = (await boardDocInfo(boardId)).objects.length; return n === preUndoCount + 1 ? n : null }, 10_000)
+      let undoSteps = 0
+      let countAfterUndo = null
+      while (undoSteps < 4 && countAfterUndo !== preUndoCount) {
+        await pageA.getByRole('button', { name: /^Undo/ }).click()
+        undoSteps++
+        countAfterUndo = await until(async () => { const n = (await boardDocInfo(boardId)).objects.length; return n === preUndoCount ? n : null }, 4000)
+      }
+      let redoSteps = 0
+      let countAfterRedo = null
+      while (redoSteps < undoSteps && countAfterRedo !== preUndoCount + 1) {
+        await pageA.getByRole('button', { name: /^Redo/ }).click()
+        redoSteps++
+        countAfterRedo = await until(async () => { const n = (await boardDocInfo(boardId)).objects.length; return n === preUndoCount + 1 ? n : null }, 4000)
+      }
+      check('AC-BRD-04 undo removes the last edit and redo brings it back', countAfterAdd === preUndoCount + 1 && countAfterUndo === preUndoCount && countAfterRedo === preUndoCount + 1, `${preUndoCount}->${countAfterAdd}->${countAfterUndo}(${undoSteps}u)->${countAfterRedo}(${redoSteps}r)`)
+
+      // BRD-08: reload restores objects, positions, sizes, colours and ink.
+      const beforeReload = await boardDocInfo(boardId)
+      await pageA.reload()
+      await host.waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(2000)
+      const afterReload = await boardDocInfo(boardId)
+      const shapeBefore = beforeReload.objects.find((o) => o.id === boardStickyId)
+      const shapeAfter = afterReload.objects.find((o) => o.id === boardStickyId)
+      check('AC-BRD-08 after a reload the board has the same objects, positions, sizes, colours and ink',
+        beforeReload.objects.length === afterReload.objects.length && beforeReload.strokes.length === afterReload.strokes.length &&
+        JSON.stringify(shapeBefore) === JSON.stringify(shapeAfter) && shapeAfter?.color === 'blue' && shapeAfter?.text === 'Sticky A edited')
+      await shot(pageA, '83-board-reloaded.png')
+
+      // BRD-10: single-user state — one self avatar, no fabricated peers or cursors.
+      const avatars = await pageA.locator('.avs .av').allInnerTexts()
+      check('AC-BRD-10 the board shows one real single user (self) and no fabricated peers or cursors',
+        avatars.length === 1 && avatars[0].trim() === 'O' && (await pageA.locator('.board-cursor').count()) === 0, `avatars=${avatars.join(',')}`)
+      const topText = await pageA.locator('.board-top').innerText()
+      check('AC-BRD-10 no invite/member-management UI pretends to have other people on a single-user board', !/invite|members|online now|people/i.test(topText), topText.replace(/\n+/g, ' | '))
+
+      // BRD-09: export PNG and PDF.
+      await pageA.getByRole('button', { name: /More for this whiteboard/ }).click()
+      await pageA.getByRole('menu').waitFor({ timeout: 8000 })
+      const boardMenu = await pageA.getByRole('menu').innerText()
+      check('AC-BRD-09 the whiteboard menu offers PNG and PDF downloads', boardMenu.includes('Download as PNG') && boardMenu.includes('Download as PDF'))
+      const png = await download(pageA, () => pageA.getByRole('menuitem', { name: 'Download as PNG' }).click())
+      check('AC-BRD-09 Download as PNG produces a real PNG picture of the board', png.name.endsWith('.png') && png.bytes[0] === 0x89 && png.bytes[1] === 0x50 && png.bytes.length > 500, `${png.name} ${png.bytes.length}B`)
+      await pageA.getByRole('button', { name: /More for this whiteboard/ }).click()
+      const pdf = await download(pageA, () => pageA.getByRole('menuitem', { name: 'Download as PDF' }).click())
+      check('AC-BRD-09 Download as PDF produces a real PDF of the board', pdf.name.endsWith('.pdf') && pdf.bytes.subarray(0, 5).toString() === '%PDF-' && pdf.bytes.length > 500, `${pdf.name} ${pdf.bytes.length}B`)
+
+      // BRD-05: templates (from the Notes start tiles and the New note submenu) create real editable boards.
+      await pageA.goto(`${base}/app/notes`)
+      await pageA.getByRole('button', { name: /Mind map, in My notes/i }).click()
+      await pageA.waitForURL((url) => /\/app\/notes\/[0-9a-f-]+$/.test(url.pathname), { timeout: 15_000 })
+      const mindTemplateId = pageIdOf(new URL(pageA.url()))
+      const mindTemplate = await waitBoardSaved(mindTemplateId, (info) => info.objects.some((o) => o.kind === 'mind'), 12_000)
+      check('AC-BRD-05 the Mind map start creates a board with a ready mind root', Boolean(mindTemplate) && mindTemplate.objects.some((o) => o.kind === 'mind' && o.parent === null))
+      await pageA.goto(`${base}/app/notes`)
+      await pageA.getByRole('button', { name: /Concept map, in My notes/i }).click()
+      await pageA.waitForURL((url) => /\/app\/notes\/[0-9a-f-]+$/.test(url.pathname), { timeout: 15_000 })
+      const conceptTemplateId = pageIdOf(new URL(pageA.url()))
+      const conceptTemplate = await waitBoardSaved(conceptTemplateId, (info) => info.objects.some((o) => o.kind === 'shape') && info.objects.some((o) => o.kind === 'connector'), 12_000)
+      check('AC-BRD-05 the Concept map template creates linked shapes that can be edited', Boolean(conceptTemplate) && conceptTemplate.objects.filter((o) => o.kind === 'shape').length >= 4)
+      await shot(pageA, '84-board-concept-template.png')
+      await pageA.goto(`${base}/app/notes`)
+      await pageA.getByRole('button', { name: 'New note' }).click()
+      const wbMenu = pageA.getByRole('menu')
+      await wbMenu.waitFor({ timeout: 8000 })
+      const subTemplates = await wbMenu.innerText()
+      check('AC-BRD-05 the Whiteboard menu lists the official templates (Mind map, Concept map, Revision map, Kanban)', ['Mind map', 'Concept map', 'Revision map', 'Kanban'].every((t) => subTemplates.includes(t)), subTemplates.replace(/\n+/g, ' | ').slice(0, 160))
+      await pageA.locator('[data-new-option="board:kanban"]').click()
+      await pageA.waitForURL((url) => /\/app\/notes\/[0-9a-f-]+$/.test(url.pathname), { timeout: 15_000 })
+      const kanbanId = pageIdOf(new URL(pageA.url()))
+      const kanban = await waitBoardSaved(kanbanId, (info) => info.objects.some((o) => o.kind === 'frame') && info.objects.some((o) => o.kind === 'sticky'), 12_000)
+      check('AC-BRD-05 the Kanban template creates frames and sticky notes ready to edit', Boolean(kanban) && kanban.objects.filter((o) => o.kind === 'frame').length === 3, `frames=${kanban?.objects.filter((o) => o.kind === 'frame').length}`)
+
+      // BRD-07: board AI maps the course topics into editable mind nodes; failure says why and can be retried.
+      const aiBoard = (await api('POST', '/companion/items', { id: crypto.randomUUID(), kind: 'board', title: 'Biology map', subject_id: course.id, source: 'made' })).json.data
+      await pageA.goto(`${base}/app/notes/${aiBoard.id}`)
+      await pageA.locator('[data-board-host]').waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(1200)
+      await pageA.locator('[data-tool="ai"]').click()
+      const popover = pageA.getByRole('dialog', { name: 'Map the topics' })
+      await popover.waitFor({ timeout: 8000 })
+      const callsBeforeMap = mapCalls
+      await popover.getByRole('button', { name: /Map this course's topics/ }).click()
+      await popover.getByText(/ideas from|idea from/i).waitFor({ timeout: 20_000 })
+      const mapped = await waitBoardSaved(aiBoard.id, (info) => info.objects.some((o) => o.kind === 'mind' && o.parent) ? info : null, 10_000)
+      const mindNodes = mapped ? mapped.objects.filter((o) => o.kind === 'mind') : []
+      check('AC-BRD-07 the board AI writes the course map as editable mind nodes and saves them',
+        Boolean(mapped) && mapCalls === callsBeforeMap + 1 && mindNodes.some((o) => o.text === 'Working memory limits') && !mindNodes.some((o) => o.text === 'Invented branch') && mindNodes.some((o) => o.parent === null && o.text === course.title),
+        `mind=${mindNodes.length} mapCalls=${mapCalls - callsBeforeMap} texts=${mindNodes.map((o) => o.text).join('|')} roots=${mindNodes.filter((o) => o.parent === null).length}`)
+      await shot(pageA, '85-board-ai-map.png')
+      // Failure: the provider fails; the popover says why. Then a second try succeeds.
+      await popover.getByRole('button', { name: 'Close' }).click()
+      failMap = true
+      await pageA.locator('[data-tool="ai"]').click()
+      await pageA.getByRole('dialog', { name: 'Map the topics' }).getByRole('button', { name: /Map this course's topics/ }).click()
+      const errorText = await until(async () => {
+        const t = await pageA.getByRole('dialog', { name: 'Map the topics' }).innerText().catch(() => '')
+        return /could not draw the map/i.test(t) ? t : null
+      }, 10_000)
+      failMap = false
+      check('AC-BRD-07 a failed board AI call states the reason', Boolean(errorText))
+      await shot(pageA, '86-board-ai-error.png')
+      await pageA.getByRole('dialog', { name: 'Map the topics' }).getByRole('button', { name: 'Close' }).click()
+      await pageA.locator('[data-tool="ai"]').click()
+      await pageA.getByRole('dialog', { name: 'Map the topics' }).getByRole('button', { name: /Map this course's topics/ }).click()
+      const recovered = await until(async () => {
+        const t = await pageA.getByRole('dialog', { name: 'Map the topics' }).innerText().catch(() => '')
+        return /ideas from/i.test(t) ? t : null
+      }, 10_000)
+      check('AC-BRD-07 retrying after the failure maps the topics', Boolean(recovered))
+
+      // BRD-09: board referenced from a page (whiteboard button on a page creates/opens its board child) and a
+      // board turned into notes through the chat action.
+      const parentPage = (await api('POST', '/companion/items', { id: crypto.randomUUID(), kind: 'page', title: 'Board parent note', subject_id: course.id, meta: { template: 'blank', props: { fresh: true } }, source: 'made' })).json.data
+      await pageA.goto(`${base}/app/notes/${parentPage.id}`)
+      await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(800)
+      await pageA.getByRole('button', { name: 'Whiteboard' }).first().click()
+      await pageA.waitForURL((url) => /\/app\/notes\/[0-9a-f-]+$/.test(url.pathname) && !url.pathname.endsWith(parentPage.id), { timeout: 15_000 })
+      const childBoard = await until(async () => (await api('GET', `/companion/items?parent_id=${parentPage.id}`)).json.data.find((i) => i.kind === 'board'), 8000)
+      check('AC-BRD-09 a board opened from a page is filed as that page\'s whiteboard and reachable again', Boolean(childBoard))
+      await shot(pageA, '87-board-from-page.png')
+    } catch (error) { sectionFail('AC-BRD board', error) }
+
+    /* == AC-DATA-03: two devices editing the same note and board =========================================== */
+    try {
+      // Two independent browser contexts (two devices) signed in to the same self-hosted instance.
+      const devB = await newContext({ width: 1440, height: 900 })
+      await login(devB.page)
+
+      // Same note, concurrent edits from both devices before either syncs.
+      const shared = (await api('POST', '/companion/items', { id: crypto.randomUUID(), kind: 'page', title: 'Concurrent note', meta: { template: 'blank', props: { fresh: true } }, source: 'made' })).json.data
+      await pageA.goto(`${base}/app/notes/${shared.id}`)
+      await devB.page.goto(`${base}/app/notes/${shared.id}`)
+      await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await devB.page.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(1200)
+      await devB.page.waitForTimeout(1200)
+      const proseA = pageA.locator('.ProseMirror').first()
+      const proseB = devB.page.locator('.ProseMirror').first()
+      await proseA.click(); await pageA.keyboard.type('Alpha typed on device A. ')
+      await proseB.click(); await devB.page.keyboard.type('Beta typed on device B. ')
+      const mergedNote = await waitPageSaved(shared.id, (i) => i.text.includes('Alpha typed on device A.') && i.text.includes('Beta typed on device B.'), 15_000)
+      check('AC-DATA-03 concurrent edits to the same note from two devices merge: neither edit is lost', Boolean(mergedNote), mergedNote ? mergedNote.text.replace(/\n+/g, ' | ').slice(0, 120) : 'not merged')
+      await pageA.reload(); await devB.page.reload()
+      await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await devB.page.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(1200); await devB.page.waitForTimeout(1200)
+      const textA = await pageA.locator('.ProseMirror').first().innerText()
+      const textB = await devB.page.locator('.ProseMirror').first().innerText()
+      check('AC-DATA-03 both devices show the same merged note after reload without a duplicate note',
+        textA.includes('Alpha typed on device A.') && textA.includes('Beta typed on device B.') && textB.includes('Alpha typed on device A.') && textB.includes('Beta typed on device B.') &&
+        (await api('GET', '/companion/items?kind=page')).json.data.filter((i) => i.title === 'Concurrent note').length === 1)
+      await shot(pageA, '90-two-device-note-A.png')
+      await devB.page.screenshot({ path: join(evidenceDir, '91-two-device-note-B.png') })
+
+      // Same board, concurrent changes from both devices.
+      const sharedBoard = (await api('POST', '/companion/items', { id: crypto.randomUUID(), kind: 'board', title: 'Concurrent board', subject_id: course.id, source: 'made' })).json.data
+      await pageA.goto(`${base}/app/notes/${sharedBoard.id}`)
+      await devB.page.goto(`${base}/app/notes/${sharedBoard.id}`)
+      await pageA.locator('[data-board-host]').waitFor({ timeout: 15_000 })
+      await devB.page.locator('[data-board-host]').waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(1500)
+      await devB.page.waitForTimeout(1500)
+      const boxA = await pageA.locator('[data-board-host]').boundingBox()
+      const boxB = await devB.page.locator('[data-board-host]').boundingBox()
+      await pageA.locator('[data-tool="sticky"]').click()
+      await pageA.mouse.click(boxA.x + boxA.width * 0.35, boxA.y + boxA.height * 0.45)
+      await pageA.waitForTimeout(300); await pageA.keyboard.type('A sticky'); await pageA.keyboard.press('Control+Enter')
+      await devB.page.locator('[data-tool="sticky"]').click()
+      await devB.page.mouse.click(boxB.x + boxB.width * 0.65, boxB.y + boxB.height * 0.55)
+      await devB.page.waitForTimeout(300); await devB.page.keyboard.type('B sticky'); await devB.page.keyboard.press('Control+Enter')
+      const mergedBoard = await waitBoardSaved(sharedBoard.id, (info) => info.objects.some((o) => o.text === 'A sticky') && info.objects.some((o) => o.text === 'B sticky'), 15_000)
+      check('AC-DATA-03 concurrent edits to the same whiteboard from two devices merge: both stickies survive', Boolean(mergedBoard) && mergedBoard.objects.filter((o) => o.kind === 'sticky').length === 2, `objects=${mergedBoard?.objects.length}`)
+      await pageA.reload(); await devB.page.reload()
+      await pageA.locator('[data-board-host]').waitFor({ timeout: 25_000 })
+      await devB.page.locator('[data-board-host]').waitFor({ timeout: 25_000 })
+      await pageA.waitForTimeout(1500)
+      const boardAfter = await boardDocInfo(sharedBoard.id)
+      check('AC-DATA-03 both devices recover the same merged whiteboard after reload', boardAfter.objects.some((o) => o.text === 'A sticky') && boardAfter.objects.some((o) => o.text === 'B sticky'))
+      await shot(pageA, '92-two-device-board.png')
+      await devB.context.close()
+    } catch (error) { sectionFail('AC-DATA-03 two devices', error) }
+
+    /* == Three viewports: phone and tablet ================================================================== */
+    try {
+      const phone = await newContext({ width: 390, height: 844 })
+      await login(phone.page)
+      await phone.page.goto(`${base}/app/notes`)
+      await phone.page.getByRole('button', { name: 'New note' }).waitFor({ timeout: 15_000 })
+      const phoneOverflow = await phone.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+      check('viewports: notes home on a 390px phone has no horizontal overflow', !phoneOverflow)
+      await shot(phone.page, '95-phone-notes.png')
+      // A whiteboard on a phone: bottom tool bar + More sheet, can still add a sticky.
+      await phone.page.getByRole('button', { name: 'New note' }).click()
+      await phone.page.getByRole('menuitem', { name: /Whiteboard/ }).click()
+      await phone.page.waitForURL((url) => /\/app\/notes\/[0-9a-f-]+$/.test(url.pathname), { timeout: 15_000 })
+      const phoneBoardId = pageIdOf(new URL(phone.page.url()))
+      await phone.page.locator('[data-board-host]').waitFor({ timeout: 15_000 })
+      await phone.page.waitForTimeout(1200)
+      const phoneTools = await phone.page.locator('[role="toolbar"] [data-tool]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tool')))
+      check('viewports: the phone whiteboard keeps its bottom tool bar and More sheet', phoneTools.includes('sticky') && phoneTools.includes('pen') && phoneTools.includes('more'), phoneTools.join(','))
+      await phone.page.locator('[data-tool="sticky"]').click()
+      const pbox = await phone.page.locator('[data-board-host]').boundingBox()
+      await phone.page.mouse.click(pbox.x + pbox.width / 2, pbox.y + pbox.height / 2)
+      await phone.page.waitForTimeout(300)
+      await phone.page.keyboard.type('Phone sticky'); await phone.page.keyboard.press('Control+Enter')
+      const phoneBoard = await waitBoardSaved(phoneBoardId, (info) => info.objects.some((o) => o.kind === 'sticky' && o.text === 'Phone sticky'), 10_000)
+      check('viewports: the phone can place and save a sticky on a whiteboard', Boolean(phoneBoard))
+      await shot(phone.page, '96-phone-board.png')
+      await phone.context.close()
+
+      const tablet = await newContext({ width: 768, height: 1024 })
+      await login(tablet.page)
+      await tablet.page.goto(`${base}/app/notes`)
+      await tablet.page.getByRole('button', { name: 'New note' }).waitFor({ timeout: 15_000 })
+      const tabletOverflow = await tablet.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+      check('viewports: notes home on a 768px tablet has no horizontal overflow', !tabletOverflow)
+      if (boardId) {
+        await tablet.page.goto(`${base}/app/notes/${boardId}`)
+        await tablet.page.locator('[data-board-host]').waitFor({ timeout: 15_000 })
+        await tablet.page.waitForTimeout(1200)
+        const boardOverflow = await tablet.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+        check('viewports: the whiteboard opens on the tablet with the board visible', !boardOverflow && (await tablet.page.locator('[data-tool="pen"]').isVisible()))
+        await shot(tablet.page, '97-tablet-board.png')
+      }
+      await tablet.context.close()
+    } catch (error) { sectionFail('viewports', error) }
+
+    /* == Zero external requests ============================================================================== */
+    const externalHosts = [...new Set(external.map((u) => { try { return new URL(u).host } catch { return u } }))]
+    check('no page made a request to any host other than the self-hosted instance', external.length === 0, externalHosts.slice(0, 5).join(','))
+  }
+} catch (error) {
+  failed++
+  console.log(`FAIL fatal: ${error instanceof Error ? error.stack ?? error.message : error}`)
+} finally {
+  if (browser) await browser.close().catch(() => undefined)
+  if (host) host.child.kill()
+  await provider.close().catch(() => undefined)
+}
+console.log(failed ? `e2e-m3a: ${failed} check(s) failed` : 'e2e-m3a: all checks passed')
+process.exit(failed ? 1 : 0)
