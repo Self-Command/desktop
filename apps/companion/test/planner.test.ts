@@ -189,13 +189,43 @@ describe('stable on re-run', () => {
     expect(t.store.find('plan-tasks', dropped.id)!.deleted_at).toBeTruthy()
   })
 
-  it('ensure builds a day once, and leaves it alone even when emptied', async () => {
+  it('ensure leaves a day with live tasks alone, and builds it again once every task was tombstoned', async () => {
     const s = await course()
     await rows('deadlines', { subject_id: s.id, kind: 'lab', title: 'Lab', due_at: days(2) })
     const [only] = ensure(t.store, DATE, NOW)
+    expect(ensure(t.store, DATE, NOW).map((t) => t.id)).toEqual([only!.id])
     await t.del(`/companion/plan-tasks/${only!.id}`)
-    expect(ensure(t.store, DATE, NOW)).toEqual([])
+    expect(ensure(t.store, DATE, NOW).map((t) => t.title)).toEqual(['Work on Lab'])
     expect(plan()).toHaveLength(1)
+  })
+
+  it('a block moved to another day is not planned again on any day it left, and stays where it was put', async () => {
+    const s = await course()
+    await rows('deadlines', { subject_id: s.id, kind: 'lab', title: 'Lab', due_at: days(2) })
+    const [block] = plan()
+    const next = '2026-11-05'
+    const later = '2026-11-06'
+    const moved = await t.patch(`/companion/plan-tasks/${block!.id}`, { date: next })
+    expect(moved.status).toBe(200)
+    expect(moved.data).toMatchObject({ date: next, moved_from: DATE })
+    expect(titles()).toEqual([])
+    expect(rebuild(t.store, next, NOW).map((p) => [p.id, p.title, p.moved_from])).toEqual([[block!.id, 'Work on Lab', DATE]])
+
+    // Moved on from B to C: moved_from follows the most recent source (B), and neither A nor B plans it again.
+    const again = await t.patch(`/companion/plan-tasks/${block!.id}`, { date: later })
+    expect(again.status).toBe(200)
+    expect(again.data).toMatchObject({ date: later, moved_from: next })
+    expect(titles()).toEqual([])
+    expect(rebuild(t.store, next, NOW)).toEqual([])
+    expect(rebuild(t.store, later, NOW).map((p) => [p.id, p.moved_from])).toEqual([[block!.id, next]])
+
+    // Back to A: the days it just left (B and C) still leave it alone, and it stays pinned on A.
+    const back = await t.patch(`/companion/plan-tasks/${block!.id}`, { date: DATE })
+    expect(back.status).toBe(200)
+    expect(back.data).toMatchObject({ date: DATE, moved_from: later })
+    expect(rebuild(t.store, next, NOW)).toEqual([])
+    expect(rebuild(t.store, later, NOW)).toEqual([])
+    expect(rebuild(t.store, DATE, NOW).map((p) => [p.id, p.moved_from])).toEqual([[block!.id, later]])
   })
 })
 

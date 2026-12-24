@@ -66,7 +66,20 @@ export function openStore(path: string) {
       body TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS records_by_parent ON records (kind, parent);
+    -- Reminders (docs/product/reminders-notifications.md §11.2): one row per dedupe_key, single user.
+    CREATE TABLE IF NOT EXISTS notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT,
+      payload TEXT,
+      dedupe_key TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      read_at TEXT
+    );
   `)
+  // Older builds stored a goal with no finish line as finish_kind 'none'; the column is nullable, so normalise them.
+  db.prepare(`UPDATE rows SET body = json_set(body, '$.finish_kind', NULL), updated_ms = ? WHERE collection = 'goals' AND json_extract(body, '$.finish_kind') = 'none'`).run(Date.now())
 
   const parse = (rows: unknown[]) => rows.map((r) => JSON.parse((r as { body: string }).body) as Row)
   const liveRows = db.prepare('SELECT body FROM rows WHERE collection = ? AND deleted = 0')
