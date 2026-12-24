@@ -71,6 +71,7 @@ resolved inside `dataDir/imports/<token>/`, preserving the original relative pat
 | `symlink` | symbolic link entry |
 | `unsupported_entry` | other special file type |
 | `unsupported_compression` | compression method other than stored/deflate |
+| `unsupported_archive` | ZIP64 or another archive feature not supported |
 | `too_many_entries` | more than 2,000 archive entries |
 | `too_many_files` | more than 500 non-ignored files |
 | `too_deep` | a non-ignored entry deeper than 4 directories |
@@ -108,7 +109,8 @@ Configured (`path` omitted or empty = root):
 - `dirs`: immediate child directories, sorted by name; hidden/ignored directories and symlinks are omitted.
 - `parent`: parent relative path (`""` for a child of the root, `null` at the root).
 - `422` codes: `path_invalid` (malformed or outside the root), `not_found` (inside the root but missing or not a
-  directory), `symlink` (the path or a symlink inside its readable scope).
+  directory), `symlink` (the path itself traverses a symbolic link; symlinks inside a listed directory are skipped,
+  never followed).
 - On a host without `BILIMIND_IMPORT_ROOT` (including desktop), `available: false`.
 
 ## 3. `POST /api/companion/folders/pick`

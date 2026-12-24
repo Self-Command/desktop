@@ -203,7 +203,10 @@ export function createApi(options: ApiOptions) {
   const keys = credentials(options.dataDir, options.configDir, options.vault, options.baseUrl)
   const name = options.userName
   const reader = materialReader(store, filesDir)
-  const folders = folderBuilds(store, { dataDir: options.dataDir, filesDir, zone: () => zoneFor(store), ...(options.folders ? { host: options.folders } : {}) })
+  const note = (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => {
+    try { options.observe?.(event) } catch { /* logging must never fail the operation */ }
+  }
+  const folders = folderBuilds(store, { dataDir: options.dataDir, filesDir, zone: () => zoneFor(store), uploadsDir: join(options.dataDir, 'imports'), observe: note, ...(options.folders ? { host: options.folders } : {}) })
   const asker = createAsker(store, reader, {
     key: () => keys.keyState(),
     zone: () => {
@@ -233,10 +236,6 @@ export function createApi(options: ApiOptions) {
     })
   }
 
-  const note = (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => {
-    try { options.observe?.(event) } catch { /* logging must never fail the operation */ }
-  }
-
   /** A row of the collection, or the 404 the hosted API gives for one that isn't there. */
   function byId(collection: Collection, id: string, what = 'Not found.'): Row | Response {
     if (!UUID.test(id)) return notFound(what)
@@ -251,7 +250,9 @@ export function createApi(options: ApiOptions) {
     if (method === 'POST' && path === '/companion/items/upload') return uploadItem(req, origin)
     if (method === 'POST' && path === '/companion/imports/notion') return notionZip(req)
     if (method === 'POST' && path === '/companion/ask') return ask(req)
-    if (method === 'POST' && path === '/companion/folders/pick') return ok(await folders.pick())
+    if (method === 'POST' && path === '/companion/folders/pick') return pickFolder(req)
+    if (method === 'POST' && path === '/companion/folders/upload') return uploadFolder(req)
+    if (method === 'GET' && path === '/companion/folders/server') return ok(await folders.browse(params.get('path') ?? ''))
     const proved = await proof.early(req, method, path)
     if (proved) return proved
     const early = await lessons.early(req, method, path, origin)
@@ -414,6 +415,37 @@ export function createApi(options: ApiOptions) {
     return store.tx(() => ok(importNotionZip(store, bytes, subjectId)))
   }
 
+  /** Pick a folder: the desktop dialog, or the server import root by relative path on the web host. */
+  async function pickFolder(req: Request): Promise<Response> {
+    let input: Record<string, any> = {}
+    try {
+      const text = await req.text()
+      if (text) {
+        const parsed = JSON.parse(text) as unknown
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return message('That request could not be read.', 400)
+        input = parsed as Record<string, any>
+      }
+    } catch {
+      return message('That request could not be read.', 400)
+    }
+    if ('path' in input && typeof input.path !== 'string') throw new Invalid({ path: ['The path field is invalid.'] }, 'path_invalid')
+    return ok(await folders.pick(typeof input.path === 'string' ? input.path : undefined))
+  }
+
+  /** Upload a folder as a zip: validated and unpacked into the imports folder, then handed back as a folder token. */
+  async function uploadFolder(req: Request): Promise<Response> {
+    let form: FormData
+    try {
+      form = await req.formData()
+    } catch {
+      throw new Invalid({ file: ['The file field is required.'] }, 'file_required')
+    }
+    const file = form.get('file')
+    if (!(file instanceof File)) throw new Invalid({ file: ['The file field is required.'] }, 'file_required')
+    const title = form.get('title')
+    return ok(await folders.upload(file, typeof title === 'string' ? title : undefined), 201)
+  }
+
   function answer(method: string, path: string, params: URLSearchParams, input: Record<string, any>, origin = ORIGIN): Response {
     const zone = currentZone()
     const key = `${method} ${path}`
@@ -466,6 +498,7 @@ export function createApi(options: ApiOptions) {
       return empty()
     }
     if (key === 'GET /companion/spending') return ok({ ...spendView(store, keys.keyState(), options.configDir), building_from_folder: folders.running() })
+    if (key === 'GET /companion/folders/status') return ok(folders.status())
     if (key === 'DELETE /companion/folders/build') return folders.stop() ? empty() : notFound('Nothing is being built.')
     if (key === 'PUT /companion/spending/caps') {
       const caps = setCaps(options.configDir, input)
@@ -630,7 +663,7 @@ export function createApi(options: ApiOptions) {
       try {
         return await route(req, url, path, requestOrigin(req))
       } catch (error) {
-        if (error instanceof Invalid) return json({ message: error.message, errors: error.errors }, 422)
+        if (error instanceof Invalid) return json({ message: error.message, errors: error.errors, ...(error.code ? { code: error.code } : {}) }, 422)
         console.error('api', req.method, path, error)
         return message('Something went wrong on this computer.', 500)
       }
@@ -640,6 +673,6 @@ export function createApi(options: ApiOptions) {
     /** Let lessons being written finish, for tests. */
     settled: () => writer.settled(),
 
-    close: () => store.close(),
+    close: () => { folders.stop(); store.close() },
   }
 }
