@@ -111,5 +111,17 @@
     "openReminderSettings": "Open reminder settings",
     "error": "Couldn't load your notifications.",
     "errorHint": "Check that BiliMind is running, then try again."
+  },
+  "sandbox": {
+    "consentTitle": "¿Descargar el entorno {lang}?",
+    "consentBody": "El entorno {lang} se ejecuta en un worker WebAssembly aislado en este navegador, no en el servidor. Se descarga una vez desde {source}.",
+    "consentAllow": "Permitir descarga",
+    "consentDeny": "Ahora no",
+    "consentWaiting": "esperando permiso para descargar",
+    "consentDeniedTitle": "El entorno {lang} no se descargó.",
+    "consentDenied": "Puedes seguir escribiendo código; permite la descarga cuando quieras.",
+    "offline": "Parece que no tienes conexión. Vuelve a conectarte e inténtalo de nuevo.",
+    "retry": "Reintentar",
+    "unsupported": "Este navegador no puede ejecutar el sandbox porque los Web Workers no están disponibles."
   }
 }

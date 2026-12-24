@@ -111,5 +111,17 @@
     "openReminderSettings": "Open reminder settings",
     "error": "Couldn't load your notifications.",
     "errorHint": "Check that BiliMind is running, then try again."
+  },
+  "sandbox": {
+    "consentTitle": "{lang} çalışma ortamı indirilsin mi?",
+    "consentBody": "{lang} çalışma ortamı sunucuda değil, bu tarayıcıdaki yalıtılmış bir WebAssembly worker'ında çalışır. {source} adresinden bir kez indirilir.",
+    "consentAllow": "İndirmeye izin ver",
+    "consentDeny": "Şimdi değil",
+    "consentWaiting": "indirme izni bekleniyor",
+    "consentDeniedTitle": "{lang} çalışma ortamı indirilmedi.",
+    "consentDenied": "Kod yazmaya devam edebilirsiniz; hazır olduğunuzda indirmeye izin verin.",
+    "offline": "Çevrimdışı görünüyorsunuz. Bağlanıp yeniden deneyin.",
+    "retry": "Yeniden dene",
+    "unsupported": "Web Workers kullanılamadığı için bu tarayıcı sandbox'ı çalıştıramıyor."
   }
 }

@@ -5,7 +5,7 @@ import type { OutlineResult } from '@bilimind/core';
 import type { Ctx, LlmRequest } from '../src/contracts.ts';
 import { coursePaths, readJson } from '../src/course.ts';
 import { normaliseOutline, fixMarks } from '../src/normalise/outline.ts';
-import { decideAllowsCode, outline } from '../src/outline.ts';
+import { codeLanguageFor, decideAllowsCode, outline } from '../src/outline.ts';
 import { dsIngest, fakeCtx, sample, scriptedLlm, tempCourse, writeCourse } from './wp2-helpers.ts';
 
 const llm = vi.hoisted(() => ({ impl: null as null | ((ctx: Ctx, req: LlmRequest) => Promise<unknown>) }));
@@ -104,6 +104,22 @@ describe('allows_code rule', () => {
     const data = await outline(fakeCtx(dir), {});
     expect(data.allows_code).toBe(false);
     expect(readJson<OutlineResult>(coursePaths(dir).outline).code_language).toBeNull();
+  });
+  it('code_language honours the goal, else the course\'s own words; it is not forced to javascript', async () => {
+    expect(codeLanguageFor('Python programming basics', 'Writing functions')).toBe('python');
+    expect(codeLanguageFor('SQL for analysts')).toBe('sql');
+    expect(codeLanguageFor('HTML and CSS pages')).toBe('html');
+    expect(codeLanguageFor('Data Structures', 'Trees and heaps')).toBe('javascript');
+    const dir = tempCourse();
+    writeCourse(dir, { ingest: dsIngest(), goal: { code_language: 'python' } });
+    llm.impl = scriptedLlm({ outline: [sample('outline-trees-heaps-reasoning.json')] }).fn as never;
+    await outline(fakeCtx(dir), {});
+    expect(readJson<OutlineResult>(coursePaths(dir).outline).code_language).toBe('python');
+    const inferred = tempCourse();
+    writeCourse(inferred, { ingest: dsIngest(), goal: { code_language: null, topic: 'Python programming', title: 'Python programming' } });
+    llm.impl = scriptedLlm({ outline: [sample('outline-trees-heaps-reasoning.json')] }).fn as never;
+    await outline(fakeCtx(inferred), {});
+    expect(readJson<OutlineResult>(coursePaths(inferred).outline).code_language).toBe('python');
   });
 });
 

@@ -528,7 +528,10 @@ try {
     }
 
     const directions = data(await api('GET', `/nodes/${seeded.nodes['Giving directions'].nodeId}`))
-    check('AC-PRC-09 boundary: the generator keeps JavaScript code exercises only (the Python fixture block is dropped before it reaches a lesson)', directions.blocks.every((b) => b.type !== 'code') && directions.assessments.length === 0, `blocks=${directions.blocks.map((b) => b.type).join(',')} assessments=${directions.assessments.length}`)
+    const pyCode = directions.blocks.find((b) => b.type === 'code')
+    check('AC-PRC-09 boundary: a Python code block from the model reaches the lesson with its tests and a code item',
+      pyCode?.payload?.language === 'python' && pyCode?.payload?.mode === 'function' && pyCode?.payload?.tests?.[0]?.name === 'adds' && directions.assessments.length === 1 && directions.assessments[0].kind === 'code',
+      `blocks=${directions.blocks.map((b) => b.type).join(',')} assessments=${directions.assessments.length} language=${pyCode?.payload?.language ?? 'none'}`)
     const quiz = await post('/companion/deadlines', { subject_id: seeded.subjectId, kind: 'quiz', title: 'Quiz 1', due_at: new Date(Date.now() + 2 * 86_400_000).toISOString().replace(/\.\d+Z$/, '+00:00'), weight_pct: 30, topic_ids: [seeded.topics['Passato prossimo'].id, seeded.topics['Ordering food'].id] })
     const final = await post('/companion/deadlines', { subject_id: seeded.subjectId, kind: 'final', title: 'Final', due_at: new Date(Date.now() + 10 * 86_400_000).toISOString().replace(/\.\d+Z$/, '+00:00'), weight_pct: 70 })
     seeded.quizId = quiz.id
