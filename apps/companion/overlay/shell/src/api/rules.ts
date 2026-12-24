@@ -5,7 +5,7 @@ import { validZone } from './zone.ts'
 import { wireTime, type Collection } from './store.ts'
 
 export class Invalid extends Error {
-  constructor(public errors: Record<string, string[]>) {
+  constructor(public errors: Record<string, string[]>, public code?: string) {
     super(Object.values(errors).flat()[0] ?? 'Some of those details need fixing.')
   }
 }

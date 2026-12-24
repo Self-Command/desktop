@@ -84,6 +84,8 @@ async function main(): Promise<void> {
     version: VERSION,
     accessLog: env.BILIMIND_ACCESS_LOG !== '0',
     integrations: env.BILIMIND_YOUTUBE_API_KEY?.trim() ? { youtubeApiKey: env.BILIMIND_YOUTUBE_API_KEY.trim() } : {},
+    importRoot: env.BILIMIND_IMPORT_ROOT?.trim() || null,
+    folderWorker: join(__dirname, 'folder-worker.cjs'),
     warn: (message) => console.warn(JSON.stringify({ ts: new Date().toISOString(), level: 'warn', msg: message })),
   })
 
