@@ -1133,10 +1133,14 @@ try {
       check('AC-PLN-03 the list (All deadlines) view lists the upcoming deadlines by week', agendaText.includes('Final') && /week|Later/i.test(agendaText), agendaText.replace(/\s+/g, ' ').slice(0, 160))
       await shot(pageA, '30-calendar-agenda')
 
-      // Back to the week: an entry opens the deadline it stands for from the peek.
-      await pageA.getByRole('tab', { name: 'Week' }).click()
-      await waitText(pageA, 'Final', 15_000)
-      await pageA.getByRole('button', { name: /Final/ }).first().click()
+      // Back to the week that holds the seeded final (10 days out): its entry opens the deadline from the peek.
+      // The date query makes the week independent of which weekday the suite runs on, and the grid is searched
+      // inside <main>: the assistant dock beside it also has a "…Final…" button (a suggested question).
+      await pageA.goto(`${base}/app/calendar?date=${todayKey(10)}`)
+      const grid = pageA.locator('main')
+      const finalChip = grid.getByRole('button', { name: /Final/ }).first()
+      await finalChip.waitFor({ timeout: 15_000 })
+      await finalChip.click()
       const peek = pageA.getByRole('dialog')
       await peek.waitFor({ timeout: 10_000 })
       await shot(pageA, '31-calendar-peek')
