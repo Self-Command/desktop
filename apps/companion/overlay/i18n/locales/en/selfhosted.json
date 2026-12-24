@@ -104,6 +104,44 @@
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
   },
+  "reminders": {
+    "title": "Reminders",
+    "hint": "Worked out on this server from your plan, deadlines and flashcards. They show in Activity.",
+    "planLabel": "Today's plan",
+    "planSub": "One reminder each day your plan has something in it.",
+    "deadlinesLabel": "Deadlines and exams",
+    "deadlinesSub": "A reminder when a deadline or exam is less than 24 hours away.",
+    "reviewsLabel": "Flashcards due",
+    "reviewsSub": "One reminder on days when cards are due for review.",
+    "browserLabel": "Browser notifications",
+    "browserSub": "Show new reminders as browser notifications while BiliMind is open in a tab.",
+    "browserOn": "On for this browser. Notifications show while BiliMind is open in a tab.",
+    "browserUnsupported": "This browser can't show notifications. Reminders still show in Activity.",
+    "browserInsecure": "Browser notifications need an HTTPS address or localhost. Reminders still show in Activity.",
+    "browserDenied": "This browser is blocking notifications for BiliMind. Allow them in your browser's site settings, then check again.",
+    "browserNotAllowed": "Notifications weren't allowed. Turn the switch on again to ask once more.",
+    "browserNeedsPermission": "Allow notifications when your browser asks, or allow them in site settings.",
+    "recheck": "Check again",
+    "allow": "Allow notifications"
+  },
+  "activity": {
+    "remindersOff": "Reminders are off. Turn them on in Settings → Preferences.",
+    "openReminderSettings": "Open reminder settings",
+    "error": "Couldn't load your notifications.",
+    "errorHint": "Check that BiliMind is running, then try again."
+  },
+  "sandbox": {
+    "consentTitle": "Download the {lang} runtime?",
+    "consentBody": "The {lang} runtime runs in a sandboxed WebAssembly worker in this browser, not on the server. It downloads once from {source}.",
+    "consentAllow": "Allow download",
+    "consentDeny": "Not now",
+    "consentWaiting": "waiting for permission to download",
+    "consentDeniedTitle": "The {lang} runtime wasn't downloaded.",
+    "consentDenied": "You can keep coding; allow the download whenever you're ready.",
+    "offline": "You appear to be offline. Reconnect and try again.",
+    "retry": "Try again",
+    "unsupported": "This browser can't run the code sandbox because Web Workers are unavailable."
+  },
   "confidence": {
     "own": "Set by you",
     "heard": "Heard in class, not official",

@@ -7,6 +7,8 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ### Added
 
+- **Whiteboard Highlighter and Line.** Whiteboards have two new tools, and the eleven existing tools keep their names, shortcuts and order. Highlighter (after Pen, shortcut H) draws a wide, see-through yellow stroke — about 2.6× the width of the Pen's Marker — so the grid and objects under it stay visible. Line (after Arrow) draws a straight connector with no arrowhead; its ends snap to objects and follow them when you move them, as Arrow does. Both work with Undo and Redo, survive a page reload or a server restart, and appear in PNG and PDF exports. Highlighter strokes can be erased, selected and moved; a Line can be selected, copied and deleted. On a phone, both tools are in More and the five-tool bar is unchanged. Neither tool has an options panel yet: Highlighter uses a fixed yellow and width, and Line uses the Arrow's colour and width. Boards made before this update open and draw as before.
+
 **Self-hosted BiliMind Web (M1).** BiliMind now runs as a single-user web app you host yourself — in a browser on your computer, tablet or phone, with your data and your own AI key on your own machine.
 
 - **Sign-in.** `/login` asks for one password, set by whoever deploys the instance (at least 12 characters). Sessions last 30 days and end when you sign out; the sign-up and password-reset endpoints reply that this instance has one account. After 5 wrong passwords sign-in waits 30 seconds, doubling up to 15 minutes. `node apps/web/dist/main.cjs --revoke-sessions` signs out every device.

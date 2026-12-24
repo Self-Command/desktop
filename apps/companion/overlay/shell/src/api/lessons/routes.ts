@@ -8,6 +8,7 @@ import { createCourse, propose } from '../ask/propose.ts'
 import type { Reader } from '../ask/grounding.ts'
 import type { KeyState } from '../ask/asker.ts'
 import { setEngineConfig } from '@bilimind/engine/llm'
+import { ORIGIN } from '../origin.ts'
 import { message, json, notFound, ok, empty } from '../respond.ts'
 import { Invalid, UUID } from '../rules.ts'
 import type { Rec, Store } from '../store.ts'
@@ -37,10 +38,10 @@ export interface LessonDeps {
 }
 
 export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typeof createWriter>, deps: LessonDeps) {
-  const nodeWireOf = (node: Rec) => nodeWire(store, node, writer.draftOf(node.id))
+  const nodeWireOf = (node: Rec, origin = ORIGIN) => nodeWire(store, node, writer.draftOf(node.id), origin)
   const instructionOf = (input: Record<string, any>) => (typeof input.instruction === 'string' && input.instruction.trim() ? input.instruction.trim().slice(0, 2000) : null)
 
-  function answer(method: string, path: string, params: URLSearchParams, input: Record<string, any>): Response | null {
+  function answer(method: string, path: string, params: URLSearchParams, input: Record<string, any>, origin = ORIGIN): Response | null {
     const key = `${method} ${path}`
 
     if (key === 'POST /companion/courses') return makeCourse(input)
@@ -79,8 +80,8 @@ export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typ
       if (nodeRoute[3]) return method === 'POST' ? rewrite(node, Number(nodeRoute[3]), input) : null
       switch (nodeRoute[2]) {
         case undefined:
-          if (method === 'GET') return ok(nodeWireOf(node))
-          if (method === 'PATCH') return updateNode(node, input)
+          if (method === 'GET') return ok(nodeWireOf(node, origin))
+          if (method === 'PATCH') return updateNode(node, input, origin)
           break
         case 'progress':
           if (method === 'POST') return progress(node, input)
@@ -101,7 +102,7 @@ export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typ
           if (method === 'PUT') return putAnnotations(node, input)
           break
         case 'attachments':
-          if (method === 'GET') return ok(store.recs('attachment', node.id).sort(byPosition).map(attachmentWire))
+          if (method === 'GET') return ok(store.recs('attachment', node.id).sort(byPosition).map((a) => attachmentWire(a, origin)))
           break
       }
       return null
@@ -126,7 +127,7 @@ export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typ
         const node = store.rec('node', row.node_id)!
         if (isWriting(node)) return message(WRITING, 409)
         restore(store, row)
-        return ok(nodeWireOf(store.rec('node', row.node_id)!))
+        return ok(nodeWireOf(store.rec('node', row.node_id)!, origin))
       }
     }
 
@@ -142,7 +143,7 @@ export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typ
     if (attachment) {
       const row = store.recByUuid('attachment', attachment[1]!)
       if (!row) return notFound('Attachment not found.')
-      if (method === 'PATCH') return updateAttachment(row, input)
+      if (method === 'PATCH') return updateAttachment(row, input, origin)
       if (method === 'DELETE') {
         try { unlinkSync(join(filesDir, basename(row.path))) } catch { /* already gone */ }
         store.drop('attachment', row.id)
@@ -191,7 +192,7 @@ export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typ
     return ok(created, 201)
   }
 
-  function updateNode(node: Rec, input: Record<string, any>): Response {
+  function updateNode(node: Rec, input: Record<string, any>, origin = ORIGIN): Response {
     const errors: Record<string, string[]> = {}
     if ('title' in input && (typeof input.title !== 'string' || !input.title || input.title.length > 250)) errors.title = ['The title must be between 1 and 250 characters.']
     if ('summary' in input && input.summary !== null && (typeof input.summary !== 'string' || input.summary.length > 4000)) errors.summary = ['The summary is too long.']
@@ -223,7 +224,7 @@ export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typ
     }
     const revision = record(store, saved, 'edited')
     if (revision.id !== before) store.save('node', { ...store.rec('node', node.id)!, edited_at: new Date().toISOString() }, false)
-    return ok(nodeWireOf(store.rec('node', node.id)!))
+    return ok(nodeWireOf(store.rec('node', node.id)!, origin))
   }
 
   function progress(node: Rec, input: Record<string, any>): Response {
@@ -264,7 +265,7 @@ export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typ
     return ok(saved.map(annotationWire))
   }
 
-  function updateAttachment(row: Rec, input: Record<string, any>): Response {
+  function updateAttachment(row: Rec, input: Record<string, any>, origin = ORIGIN): Response {
     if ('caption' in input && input.caption !== null && (typeof input.caption !== 'string' || input.caption.length > 500)) throw new Invalid({ caption: ['That caption is too long.'] })
     let next = store.save('attachment', 'caption' in input ? { ...row, caption: input.caption } : row)
     if (Number.isInteger(input.position)) {
@@ -276,11 +277,11 @@ export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typ
         if (a.id === row.id) next = moved
       })
     }
-    return ok(attachmentWire(next))
+    return ok(attachmentWire(next, origin))
   }
 
   /** What can't run inside the one transaction: a file coming in, a file going out, a model marking an answer. */
-  async function early(req: Request, method: string, path: string): Promise<Response | null> {
+  async function early(req: Request, method: string, path: string, origin = ORIGIN): Promise<Response | null> {
     const file = path.match(/^\/attachments\/([^/]+)\/file$/)
     if (file && (method === 'GET' || method === 'HEAD')) {
       const row = store.recByUuid('attachment', file[1]!)
@@ -289,7 +290,7 @@ export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typ
     }
 
     const upload = path.match(/^\/nodes\/(\d+)\/attachments$/)
-    if (upload && method === 'POST') return uploadAttachment(req, Number(upload[1]))
+    if (upload && method === 'POST') return uploadAttachment(req, Number(upload[1]), origin)
 
     const attempt = path.match(/^\/assessments\/(\d+)\/attempt$/)
     if (attempt && method === 'POST') return submitAttempt(req, Number(attempt[1]))
@@ -298,7 +299,7 @@ export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typ
     return null
   }
 
-  async function uploadAttachment(req: Request, nodeId: number): Promise<Response> {
+  async function uploadAttachment(req: Request, nodeId: number, origin = ORIGIN): Promise<Response> {
     const node = store.rec('node', nodeId)
     if (!node) return notFound('Node not found.')
     let form: FormData
@@ -326,7 +327,7 @@ export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typ
       caption: typeof caption === 'string' && caption.trim() ? caption.trim().slice(0, 500) : null,
       position: store.recs('attachment', nodeId).length,
     }, uuid))
-    return ok(attachmentWire(row), 201)
+    return ok(attachmentWire(row, origin), 201)
   }
 
   async function submitAttempt(req: Request, assessmentId: number): Promise<Response> {
