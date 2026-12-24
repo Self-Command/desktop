@@ -527,11 +527,16 @@ export function createSignals(store: Store, ask: Ask) {
     return store.put('deadlines', { ...updated, confidence: signal.confidence === 'official' ? 'official' : updated.confidence, sources: [...updated.sources, source] })
   }
 
-  function applyFact(signal: Row, fact: Raw): Row | string {
+  /** The course the learner picked for one fact ("Add to a course"), when it is a live one of theirs. */
+  function pickedSubject(picked: unknown): Row | null {
+    return typeof picked === 'string' && UUID.test(picked) ? store.get('subjects', picked) : null
+  }
+
+  function applyFact(signal: Row, fact: Raw, picked: unknown = null): Row | string {
     const payload: Raw = fact.payload ?? {}
     switch (fact.type) {
       case 'deadline.create': {
-        const subject = subjectFor(signal, fact)
+        const subject = pickedSubject(picked) ?? subjectFor(signal, fact)
         if (!subject) return 'Could not tell which course this is for.'
         if (!DEADLINE_KINDS.includes(payload.kind) || typeof payload.title !== 'string') return 'This fact is missing what it would create.'
         const attributes = attributesOf(payload)
@@ -579,6 +584,8 @@ export function createSignals(store: Store, ask: Ask) {
     if (signal.status === 'applied' || signal.status === 'auto') return { status: 200, body: { data: { signal, deadlines: [], sessions: [], skipped: [] } } }
     if (signal.status === 'dismissed') return { status: 409, body: { message: 'This was dismissed. Ask for it again to apply it.' } }
     const indexes = Array.isArray(input.facts_indexes) ? input.facts_indexes.filter(Number.isInteger) : null
+    // `subjects`: a course per fact index, for a fact that names none (the "Add to a course" pick).
+    const picked = input.subjects && typeof input.subjects === 'object' && !Array.isArray(input.subjects) ? (input.subjects as Raw) : null
     const facts: Raw[] = signal.facts ?? []
     return store.tx(() => {
       const deadlines: Row[] = []
@@ -586,7 +593,7 @@ export function createSignals(store: Store, ask: Ask) {
       const skipped: Raw[] = []
       for (const index of indexes ?? facts.keys()) {
         const fact = facts[index]
-        const outcome = fact ? applyFact(signal, fact) : 'There is no fact at that index.'
+        const outcome = fact ? applyFact(signal, fact, picked?.[index]) : 'There is no fact at that index.'
         if (typeof outcome === 'string') skipped.push({ index, reason: outcome })
         else if (fact!.type.startsWith('deadline.')) deadlines.push(outcome)
         else sessions.push(outcome)

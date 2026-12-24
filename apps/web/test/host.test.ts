@@ -237,6 +237,68 @@ describe('uploads and downloads', () => {
     expect(part.headers.get('content-range')).toBe(`bytes 0-3/${PNG.length}`)
     expect(Buffer.from(await part.arrayBuffer())).toEqual(PNG.subarray(0, 4))
   })
+
+  it('hands back file links on the origin the browser used, never app://bilimind', async () => {
+    const h = await host()
+    const token = await login(h.base)
+    const form = new FormData()
+    form.set('file', new Blob([PNG], { type: 'image/png' }), 'pic.png')
+    const up = await call(h.base, 'POST', '/api/companion/items/upload', { token, body: form })
+    expect(up.status).toBe(201)
+    const id = up.json.data.id as string
+    const expected = `${h.base}/api/companion-files/${id}`
+
+    expect(up.json.data.file_url).toBe(expected)
+    expect((await call(h.base, 'GET', `/api/companion/items/${id}`, { token })).json.data.file_url).toBe(expected)
+    expect((await call(h.base, 'GET', '/api/companion/items?kind=photo', { token })).json.data.find((i: any) => i.id === id).file_url).toBe(expected)
+    const boot = (await call(h.base, 'GET', '/api/companion/bootstrap', { token })).json.data
+    expect(boot.items.find((i: any) => i.id === id).file_url).toBe(expected)
+  })
+
+  it('builds file links from the forwarded origin when the host is behind a trusted proxy', async () => {
+    const h = await host({ trustProxy: true })
+    const token = await login(h.base)
+    const form = new FormData()
+    form.set('file', new Blob([PNG], { type: 'image/png' }), 'pic.png')
+    const forwarded = { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'bilimind.example.com' }
+    const up = await call(h.base, 'POST', '/api/companion/items/upload', { token, body: form, headers: forwarded })
+    expect(up.status).toBe(201)
+    expect(up.json.data.file_url).toBe(`https://bilimind.example.com/api/companion-files/${up.json.data.id}`)
+
+    // Without the trust flag the forwarded headers are ignored: a client cannot point the links elsewhere.
+    const direct = await host()
+    const token2 = await login(direct.base)
+    const plain = await call(direct.base, 'POST', '/api/companion/items/upload', { token: token2, body: form, headers: forwarded })
+    expect(plain.status).toBe(201)
+    expect(plain.json.data.file_url).toBe(`${direct.base}/api/companion-files/${plain.json.data.id}`)
+  })
+
+  it('lets the session cookie read file routes only, and stops when the session is revoked', async () => {
+    const h = await host()
+    const token = await login(h.base)
+    const form = new FormData()
+    form.set('file', new Blob([PNG], { type: 'image/png' }), 'pic.png')
+    const up = await call(h.base, 'POST', '/api/companion/items/upload', { token, body: form })
+    const id = up.json.data.id as string
+    const cookie = { cookie: `theme=dark; bilimind_token=${token}; other=1` }
+
+    // What an <img> or a[download] sends: no Authorization header, the SPA's cookie.
+    const img = await fetch(`${h.base}/api/companion-files/${id}`, { headers: cookie })
+    expect(img.status).toBe(200)
+    expect(Buffer.from(await img.arrayBuffer()).equals(PNG)).toBe(true)
+    expect((await fetch(`${h.base}/api/companion-files/${id}`, { method: 'HEAD', headers: cookie })).status).toBe(200)
+
+    // The cookie never authorizes another route or a write.
+    expect((await call(h.base, 'GET', '/api/auth/me', { headers: cookie })).status).toBe(401)
+    expect((await call(h.base, 'GET', '/api/companion/bootstrap', { headers: cookie })).status).toBe(401)
+    expect((await call(h.base, 'POST', '/api/companion/subjects', { headers: cookie, body: { id: crypto.randomUUID(), title: 'Cookie' } })).status).toBe(401)
+
+    // A bad or revoked cookie is refused like a bad token.
+    expect((await call(h.base, 'GET', `/api/companion-files/${id}`, { headers: { cookie: `bilimind_token=${'f'.repeat(64)}` } })).status).toBe(401)
+    expect((await call(h.base, 'GET', `/api/companion-files/${id}`, { headers: { cookie: 'bilimind_token=' } })).status).toBe(401)
+    expect((await call(h.base, 'POST', '/api/auth/logout', { token })).status).toBe(204)
+    expect((await call(h.base, 'GET', `/api/companion-files/${id}`, { headers: cookie })).status).toBe(401)
+  })
 })
 
 describe('AI, spending and the local acceptance log', () => {

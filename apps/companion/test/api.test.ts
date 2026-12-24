@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { testApi, uuid } from './helpers.ts'
+import { attachmentWire } from '../merged/shell/src/api/lessons/wire.ts'
 
 let t: ReturnType<typeof testApi>
 beforeEach(() => { t = testApi() })
@@ -233,6 +234,24 @@ describe('files', () => {
     const item = (await t.post('/companion/items', { id: uuid(), kind: 'file', meta: { path: '../companion.db', mime: 'text/plain' } })).data
     expect((await t.get(`/companion-files/${item.id}`)).status).toBe(404)
     readFileSync(join(t.dir, 'data', 'companion.db'))
+  })
+
+  it('builds file links on the origin the request came in on', async () => {
+    const origin = 'http://127.0.0.1:4100'
+    const made = await t.call('POST', '/companion/items/upload', form(PNG, 'board photo.png'), {}, origin)
+    expect(made.status).toBe(201)
+    const expected = `${origin}/api/companion-files/${made.data.id}`
+    expect(made.data.file_url).toBe(expected)
+    expect((await t.call('GET', `/companion/items/${made.data.id}`, undefined, {}, origin)).data.file_url).toBe(expected)
+    expect((await t.call('GET', '/companion/items', undefined, {}, origin)).data.find((i: any) => i.id === made.data.id).file_url).toBe(expected)
+    // The desktop still gets its own scheme.
+    expect((await t.get(`/companion/items/${made.data.id}`)).data.file_url).toBe(`app://bilimind/api/companion-files/${made.data.id}`)
+  })
+
+  it('builds attachment links on the request origin', () => {
+    const rec = { uuid: 'a-1', node_id: 1, name: 'pic.png', mime: 'image/png', bytes: 3, position: 0, created_at: '' }
+    expect(attachmentWire(rec as never).url).toBe('app://bilimind/api/attachments/a-1/file')
+    expect(attachmentWire(rec as never, 'http://127.0.0.1:4100').url).toBe('http://127.0.0.1:4100/api/attachments/a-1/file')
   })
 })
 
