@@ -1,0 +1,130 @@
+PASS signed in on the web host  token 64
+PASS fake provider credential stored
+PASS starter samples removed for a deterministic Today
+PASS seeded the course  status=201
+PASS lesson generated for Passato prossimo  status=ready blocks=3 assessments=0 
+PASS lesson generated for Ordering food  status=ready blocks=3 assessments=0 
+PASS lesson generated for Giving directions  status=ready blocks=3 assessments=0 
+PASS lesson generated for Assessment lab  status=ready blocks=6 assessments=10 
+PASS lesson generated for Vocabulary  status=ready blocks=3 assessments=0 
+PASS AC-PRC-09 boundary: the generator keeps JavaScript code exercises only (the Python fixture block is dropped before it reaches a lesson)  blocks=explainer,diagram,analogy assessments=0
+PASS seeded deadlines, classes and two due cards
+XFAIL DEFECT D-10 guard: after removing the samples, Today builds the new day plan from real data  tasks=0 (the buried starter rows mark today as already planned)
+PASS AC-PLN-01 an explicit plan rebuild builds today from the real course, cards and deadlines  check:Check yourself on Passato prossimo and Ordering food | lesson:Lesson 1: Passato prossimo | prepare:Prepare for Quiz 1 | review:Review 2 flashcards
+PASS AC-PRC-01 the lesson renders every official assessment kind and grader label  missing=
+PASS AC-PRC-01 mcq submits to the grading endpoint (wrong answer stored)  status=201
+PASS AC-PRC-01 mcq right answer submits  status=201
+XFAIL DEFECT D-1 guard: a graded assessment shows its result in the same session, without a reload  the answer form returns and the block still says 0/10 passed until reload
+PASS AC-PRC-01 multi_select submits
+PASS AC-PRC-01 cloze submits
+PASS AC-PRC-01 numeric submits
+PASS AC-PRC-01 ordering starts with its options in an answerable order  buttons=·|·|·|·|·|·|Check the order
+PASS AC-PRC-01 ordering submits
+PASS AC-PRC-05/AI-08 rubric short answer calls the model grader  rubricCalls=1
+PASS AC-PRC-01/AI-08 essay submits to the rubric grader
+PASS AC-PRC-01 self-assessed kind submits
+PASS AC-PRC-01 project submits to the rubric grader
+XFAIL DEFECT D-12 guard: a JavaScript code exercise runs its check in the browser sandbox (1/1 passing)  QuickJSUseAfterFree: Lifetime not alive
+PASS AC-PRC-01 code exercise submits the browser-reported results to the grader
+PASS AC-PRC-04 after a reload the mcq shows both attempts, the latest mark and the explanation  Multiple choice Checked instantly 2 attempts Which helper does andare take? Passed Correct. Try a di
+PASS AC-PRC-01 multi_select result is stored and shown after a reload  Select all that apply Checked instantly 1 attempt Which verbs are motion verbs? 
+PASS AC-PRC-01 cloze result is stored and shown after a reload  Fill the blanks Checked instantly 1 attempt Passed Correct. Try a different answ
+PASS AC-PRC-01 numeric result is stored and shown after a reload  Numeric answer Checked instantly 1 attempt How many auxiliaries are there? Passe
+PASS AC-PRC-01 ordering result is stored and shown after a reload  Put in order Checked instantly 1 attempt Put the steps in order. Passed Correct 
+PASS AC-PRC-05/AI-08 rubric short answer shows score, feedback quoting the words and per-criterion breakdown  Short answer Marked by AI 1 attempt When do you use essere? Passed 80 / 100 · pass mark 70 80% You wrote "Essere is used
+PASS AC-PRC-01/AI-08 essay is rubric-marked with score and feedback
+PASS AC-PRC-01/AI-08 self-assessed kind records completion with no invented score  Short answer You mark it 1 attempt Self-check: write two sentences with essere. Passed Marked complete by you.
+PASS AC-PRC-01/AI-08 project is rubric-marked
+PASS AC-PRC-01/PRC-04 the code attempt is stored and shown after a reload (marked Not yet, score kept)  Code Checked instantly 1 attempt Return the sum. Not yet 0 of 1 tests passed. Still failing: "adds".
+PASS AC-PRC-01 all eight quiz checks pass and show 8/8 passed  8/8 passed
+XFAIL DEFECT D-12 guard: with the code check passing, all ten checks pass and the lesson completes itself  8/8 passed
+PASS AC-PRC-02/PRC-07 the course Practice tab shows the checks due and the cards due from real data  Italian to B1 · BiliMind z New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Every chat is kept here: questions, quizzes, the course pla
+PASS AC-PRC-07 Due count and the practice queue agree (cards due = today reviews_due = 2)  reviews_due=2
+PASS AC-PRC-02 the course Practice entry links to a check scoped to the course  /app/check?subject=ef5dc847-4108-4002-8723-8eda696434e6&from=%2Fapp%2Fcourses%2Fef5dc847-4108-4002-8723-8eda696434e6%3Ftab%3Dpractice
+PASS AC-PRC-02 the course Deadlines entry links to a check scoped to the deadline  /app/check?deadline=172580b6-d200-4117-a992-122d3ebf61b4
+PASS AC-PRC-07 rating buttons show the FSRS interval each answer would schedule  Again in 1 min | Hard in 6 min | Good in 10 min | Easy in 8 d
+PASS AC-PRC-07 finishing a review shows the session summary  BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Every chat is kept here: q
+PASS AC-PRC-07 the server stored each review result (fsrs state, due date, last review)  partire:2027-01-01T08:50:53+00:00 andare:2027-01-01T08:50:53+00:00
+PASS AC-PRC-07 after rating both cards Easy, nothing is due today (Due and Practice agree)  reviews_due=0
+PASS AC-PRC-07 the course Practice tab says nothing is due after the session
+PASS AC-PRC-02/PRC-03 opening a check scoped to the course asks the model to write the sitting (4 questions for 2 topics)  POST /checks=1 check_write=1
+PASS AC-PRC-10 while checking, the assistant dock, Ask box and Ask Bili toggle are hidden  {"dock":false,"askBox":false,"askLink":false}
+PASS AC-PRC-11 reloading mid-check resumes the same sitting at the next question (no intro, no new sitting)  Why does the participle agree with the subject?
+PASS AC-PRC-05 the marked paper shows right and missed verdicts from the model marks  ch helper does andare take? The answer: Essere, because andare is a motion verb. The main point was missing. Lesson · Ordering food Done Ask about what I missed
+PASS AC-PRC-06 the marked paper shows the answer, what the learner wrote, feedback and a cited source with its quote  chip=true title=Lesson · Passato prossimo: “Essere pairs with verbs of motion.”
+PASS AC-PRC-04/PRC-11 the sitting is one batch of four checks, each answered and marked once  rows=4 batches=1 answered=4
+PASS AC-PRC-08 readiness is computed from the cold checks (one topic right, one missed → 50%)  {"percent":50,"checked":2}
+PASS AC-AI-08 after a check with misses, "Ask about what I missed" is offered
+PASS AC-AI-08 the follow-up chat carries the missed questions and answers  I just checked myself on Passato prossimo and Ordering food… · BiliMind z BiliMind New chat Alt Space Search Ctrl K Toda
+PASS AC-PRC-02 the lesson offers a teach-back check scoped to its topic  /app/check?purpose=teach&topics=1242d183-0de7-473d-a28f-a6c0d358b29a&from=%2Fapp%2Fcourses%2Fef5dc847-4108-4002-8723-8eda696434e6%3Fopen%3Dlesson%3A31
+XFAIL DEFECT D-11 guard: opening a check from a lesson starts one sitting with one model call  POST /checks=2 check_write=2
+PASS AC-AI-08 teach-back asks one follow-up question back before marking
+PASS AC-PRC-11 offline submission keeps the answer and says it could not be marked, with a retry   the subject. Asked back: Why does mangiare take avere instead? You said: Because mangiare is not a verb of motion. Done
+PASS AC-PRC-11 retrying after the connection is back marks the same check once  answered=1 result=right
+XFAIL DEFECT D-11 guard: a teach-back sitting is one check, not a duplicate batch  explain rows=2
+PASS AC-PRC-06 clicking the cited source opens the lesson it came from
+PASS AC-PRC-12 grades entry: weight 30% and mark 74% give "74% so far" with what is left  Your grade 74% so far From 1 mark, 30% of the grade. 70% still to come: Final. So far you have 74% on the 30% that's been marked. To finish on 70% overall, you need about 69% on what's left. Aiming for % overal
+PASS AC-PRC-12 target score: the rest of the course needs about 69% to finish on 70% overall  So far you have 74% on the 30% that's been marked. To finish on 70% overall, you need about 69% on what's left. Aiming for % overall, until you set your ow
+PASS AC-PRC-12 "The score you need" is calculated from weights and marks and follows the grade picked
+XFAIL DEFECT D-5 guard: the aim (target score) the learner sets persists after a reload  value="" after setting 85
+PASS AC-PRC-12 the grade and weight persist after a reload
+PASS AC-HOME-03/AC-PRC-12 Today shows the real grade and what the rest needs
+PASS AC-PRC-08 the deadline page compares what readiness said with the real grade  Readiness said 50%. You got 74%. You did better than your checks showed. What it covers Passat
+PASS AC-PRC-08 the deadline page lists its topics with their check state (checked vs missed)
+XFAIL DEFECT D-2 guard: the source standing on a deadline page is translated, not a raw i18n key  shows "today.confidence.own"
+PASS AC-HOME-03 Today reflects the course, the completed lesson, the review state and the grade from real data  Thursday 24 December Good afternoon, Operator Revise for Italian to B1 final Flashcards · Unit 1 Course Check my attempt Lecture notes Flashcards Quiz Drawing Mind map Study plan Summary Exam revision How much time? Pick
+PASS AC-HOME-04 Today lists the deadlines due soon ("Coming up") from real data  sections=1
+PASS AC-HOME-04 a Today "Coming up" deadline opens its deadline page
+PASS AC-HOME-04 the Today pick opens its object (course/lesson)  /app/courses/ef5dc847-4108-4002-8723-8eda696434e6?open=lesson%3A32
+PASS AC-HOME-04 the Today week header opens the calendar
+PASS AC-HOME-04 a Today week class block opens the course at that class  /app/courses/ef5dc847-4108-4002-8723-8eda696434e6?open=class%3A5e77ee38-99a3-4e5a-a7a2-b7231668e63b
+PASS AC-PLN-01 a task added on Today appears in the day's plan
+PASS AC-PLN-01 "Move to tomorrow" moves a task off today's plan and stays moved after a reload  still on today's plan=0
+PASS AC-PLN-01 a completed plan task stays done after a reload
+PASS AC-PLN-08 seeded an overdue task for yesterday
+PASS AC-PLN-08 an unfinished task from an earlier day is called out with its fix  1 task is behind Move one Keep it Drag a block to another day. Classes today
+PASS AC-PLN-08 "Move one" fixes the overdue task: its date is today and it joins the plan  date=2026-12-24
+PASS AC-PLN-02 the course path shows the pace note with its two fixes when the plan slips  move=1 add=1
+XFAIL DEFECT D-13 guard: moving the finish line saves the goal's new end date  ends_on 2027-01-23 -> 2027-01-23; PATCH /companion/goals returns 422 because finish_kind:"none" is refused
+PASS AC-PLN-02 adding a study day saves a new weekly study slot the planner uses  slots 0 -> 1
+PASS AC-PLN-02 the plan is redrawn around the changed goal and slot  plan tasks=5
+PASS AC-PLN-04 the board shows To do / Doing / Done columns with the deadlines and tasks  Tasks · BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Today I just check
+PASS AC-PLN-08 an overdue deadline shows on the board with the overdue (rose) marker  card=1 rose=true
+XFAIL DEFECT D-4 guard: a checklist step added on a task page is kept  the step disappears at once (plan-tasks rules drop checklist)
+PASS AC-PLN-04 a task note persists after a reload
+XFAIL DEFECT D-4 guard: a task's priority and checklist steps persist after a reload  step=true priority=false
+XFAIL DEFECT D-4 guard: moving a card to Doing puts it in the Doing column  the card snaps back to To do as soon as the server answers (plan-tasks rules drop started_at)
+XFAIL DEFECT D-4 guard: a card moved to Doing stays in Doing after a reload  doing=false todo=true
+PASS AC-PLN-04 the task list view renders the same tasks
+PASS AC-PLN-04 the task search filters and shows an empty state
+PASS AC-PLN-04 deleting a task removes it from the board and the server
+PASS AC-PLN-03 the week view shows classes and deadlines from real data  BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Today I just checked myself on Passato prossimo and Ordering… OP Operator Calendar Calendar, 21–27 Decembe
+PASS AC-PLN-02/PLN-03 the week view places the day's plan blocks on their days  planned=true
+PASS AC-PLN-03 the calendar steps to another week and back
+PASS AC-PLN-03 the month view shows the deadlines of the month with classes and study counts  BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Today I just checked myself on Passato prossimo and Ordering… OP O
+PASS AC-PLN-03 picking a day in the month opens its week
+PASS AC-PLN-03 the list (All deadlines) view lists the upcoming deadlines by week  BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Today I just checked myself on Passato prossimo and Ordering… OP O
+PASS AC-PLN-03 clicking a calendar entry opens the deadline it stands for
+XFAIL DEFECT D-3 guard: "Plan my week" leaves a block moved by hand where it was put (no second copy on the old day)  title="Go back over Ordering food" re-planned=1 tomorrow=1
+XFAIL DEFECT D-6 guard: the deadline page offers edit and delete for date, time, course and kind  controls=none
+PASS AC-PLN-05 the course Deadlines view shows the deadlines with weight, date and standing  Italian to B1 · BiliMind z New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Today I just checked myself on Passato prossimo and Orderin
+XFAIL DEFECT D-7 guard: the time zone can be changed from Settings  controls=0 (the zone is shown read-only: "Times are shown in
+Asia/Shanghai")
+XFAIL DEFECT D-7 guard: a date format setting exists and can be changed  controls=0
+XFAIL DEFECT D-8 guard: reminder / notification switches exist in Settings and can be saved  switches=cp-quiet-label,cp-try-first-label,cp-share-label
+PASS AC-UI-03 Today on a 390px phone: no horizontal scroll and the bottom navigation is there  {"overflow":false,"nav":true}
+PASS AC-UI-03 Calendar on a 390px phone: one-day grid with the week strip and no horizontal scroll  {"overflow":false,"days":7}
+PASS AC-UI-03 Tasks on a 390px phone: one column at a time, no horizontal scroll  {"overflow":false,"column":true}
+PASS AC-UI-03 Grades on a 390px phone: no horizontal scroll
+PASS AC-UI-03 Today on a 768px tablet: no horizontal scroll
+PASS AC-UI-03 Calendar on a 768px tablet: no horizontal scroll
+PASS the host process never reached bilimind.com or an unexpected host  api.deepseek.com
+PASS the browser made zero requests other than to the instance (no CDN, no bilimind.com, no third party)
+PASS no page errors across the M3 pass
+INFO console errors seen: 3 (A: Failed to load resource: the server responded with a status of 404 (Not Found) | A: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity) | A: ApiError: The finish_kind field is invalid.
+    at J (http://127.0.0.1:54815/_nuxt/BglAcbE6.js:4:10414)
+    at t (http://127.0.0.1:54815/_nuxt/BglAcbE6.js:4:11300)
+    at async Object.upsert (http://1)
+INFO provider calls by kind: classify=5 lesson_write=5 higher_order=8 rubric=3 check_write=3 check_grade=5 ask=1 check_follow_up=1
+INFO http errors seen: 404 GET /api/courses/1 | 422 PATCH /api/companion/goals/156de6cd-2b75-4cde-9d37-0f1608b1ada0
+e2e-m3b: all checks passed · 18 known-defect guard(s) XFAIL
