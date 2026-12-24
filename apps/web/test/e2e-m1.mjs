@@ -147,6 +147,8 @@ try {
     await login(pageA, PASSWORD)
     await pageA.waitForURL((url) => url.pathname === '/app/settings' && url.searchParams.get('section') === 'logs', { timeout: 15_000 })
     await pageA.getByRole('heading', { name: 'Local logs' }).waitFor({ timeout: 15_000 })
+    // The heading renders before GET /api/logs resolves; LocalLogs shows a skeleton until the rows are rendered.
+    await pageA.locator('main ul > li').first().waitFor({ timeout: 15_000 })
     const logsText = await pageA.locator('main').innerText()
     check('login returns to the deep link and Local logs lists real events', logsText.includes('Server started') && logsText.includes('Sign-in') && logsText.includes('Failed'))
     check('Local logs states logs stay on the server and never record keys or messages', logsText.includes('Kept on this server only.') && logsText.includes('API keys and message contents are never recorded.'))
