@@ -85,5 +85,17 @@
   },
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
+  },
+  "sandbox": {
+    "consentTitle": "Baixar o ambiente {lang}?",
+    "consentBody": "O ambiente {lang} roda em um worker WebAssembly isolado neste navegador, não no servidor. Ele é baixado uma vez de {source}.",
+    "consentAllow": "Permitir download",
+    "consentDeny": "Agora não",
+    "consentWaiting": "aguardando permissão para baixar",
+    "consentDeniedTitle": "O ambiente {lang} não foi baixado.",
+    "consentDenied": "Você pode continuar programando; permita o download quando quiser.",
+    "offline": "Parece que você está offline. Reconecte-se e tente novamente.",
+    "retry": "Tentar novamente",
+    "unsupported": "Este navegador não consegue executar o sandbox porque os Web Workers não estão disponíveis."
   }
 }

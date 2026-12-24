@@ -85,5 +85,17 @@
   },
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
+  },
+  "sandbox": {
+    "consentTitle": "{lang} muhitini yuklab olish kerakmi?",
+    "consentBody": "{lang} muhiti serverda emas, shu brauzerdagi ajratilgan WebAssembly workerida ishlaydi. U {source} manzilidan bir marta yuklab olinadi.",
+    "consentAllow": "Yuklab olishga ruxsat berish",
+    "consentDeny": "Hozir emas",
+    "consentWaiting": "yuklab olishga ruxsat kutilmoqda",
+    "consentDeniedTitle": "{lang} muhiti yuklab olinmadi.",
+    "consentDenied": "Kod yozishda davom etishingiz mumkin; tayyor boʻlganda yuklab olishga ruxsat bering.",
+    "offline": "Siz oflayn koʻrinasiz. Ulanishni tiklab, qayta urinib koʻring.",
+    "retry": "Qayta urinish",
+    "unsupported": "Web Workers mavjud emasligi sababli bu brauzer sandboxni ishga tushira olmaydi."
   }
 }

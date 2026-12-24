@@ -85,5 +85,17 @@
   },
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
+  },
+  "sandbox": {
+    "consentTitle": "Скачать окружение {lang}?",
+    "consentBody": "Окружение {lang} работает в изолированном WebAssembly-воркере в этом браузере, а не на сервере. Оно скачивается один раз с {source}.",
+    "consentAllow": "Разрешить загрузку",
+    "consentDeny": "Не сейчас",
+    "consentWaiting": "ожидание разрешения на загрузку",
+    "consentDeniedTitle": "Окружение {lang} не скачано.",
+    "consentDenied": "Можно продолжать писать код; разрешите загрузку, когда будете готовы.",
+    "offline": "Похоже, нет подключения к интернету. Подключитесь и повторите попытку.",
+    "retry": "Повторить",
+    "unsupported": "Этот браузер не может запустить песочницу: Web Workers недоступны."
   }
 }

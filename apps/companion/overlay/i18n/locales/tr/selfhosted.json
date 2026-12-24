@@ -85,5 +85,17 @@
   },
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
+  },
+  "sandbox": {
+    "consentTitle": "{lang} çalışma ortamı indirilsin mi?",
+    "consentBody": "{lang} çalışma ortamı sunucuda değil, bu tarayıcıdaki yalıtılmış bir WebAssembly worker'ında çalışır. {source} adresinden bir kez indirilir.",
+    "consentAllow": "İndirmeye izin ver",
+    "consentDeny": "Şimdi değil",
+    "consentWaiting": "indirme izni bekleniyor",
+    "consentDeniedTitle": "{lang} çalışma ortamı indirilmedi.",
+    "consentDenied": "Kod yazmaya devam edebilirsiniz; hazır olduğunuzda indirmeye izin verin.",
+    "offline": "Çevrimdışı görünüyorsunuz. Bağlanıp yeniden deneyin.",
+    "retry": "Yeniden dene",
+    "unsupported": "Web Workers kullanılamadığı için bu tarayıcı sandbox'ı çalıştıramıyor."
   }
 }
