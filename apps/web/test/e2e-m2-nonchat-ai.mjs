@@ -567,7 +567,8 @@ try {
       await pageA.goto(`${base}/app/check`)
       const startBtn = pageA.getByRole('button', { name: 'Start', exact: true }).first()
       await startBtn.waitFor({ timeout: 25_000 })
-      const wrote = requests.find((r) => r.kind === 'check_write')
+      // The intro renders before the page's POST /checks reaches the provider, so wait on the provider request itself.
+      const wrote = await until(() => requests.find((r) => r.kind === 'check_write'), 15_000).catch(() => undefined)
       check('AC-AI-01 R-1 Check: opening /app/check asks the model to write the sitting', Boolean(wrote) && wholeOf(wrote.body).includes('Normalisation'), `kind=${wrote?.kind ?? 'none'}`)
       await shot(pageA, '25-check-intro')
       await startBtn.click()
