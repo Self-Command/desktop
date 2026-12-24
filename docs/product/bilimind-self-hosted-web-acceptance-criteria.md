@@ -54,7 +54,9 @@ M4-A 首轮验收（DEV-86，PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-6�
 
 | 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
 |---|---|---|---|---|---|
-| R5 | D-6 | AC-SRC-04（并同步 AC-NOTE-09 / AC-NOTE-11 的 HTML 句） | **补齐**（安全增量：HTML → 纯文本资料；Operator 待确认） | 见 R5.1–R5.5 | 待 @valve 实现、@filter 复验 |
+| R5 | D-6 | AC-SRC-04（并同步 AC-NOTE-09 / AC-NOTE-11 的 HTML 句） | **补齐**（安全增量：HTML → 纯文本资料；Operator 已批准，2026-12-25，DEV-96） | 见 R5.1–R5.5 | 待 @valve 实现、@filter 复验 |
+
+**Operator 批准**：2026-12-25（DEV-96 线程）。R5 生效；R3b 其余口径的「Operator 待确认」标注保持不变。
 
 ### R5.1 用户结果
 
@@ -234,9 +236,9 @@ M4-A 首轮验收（DEV-86，PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-6�
 | M3 | AC-NOTE-06 | P0 | 通过官方入口对笔记执行 AI 生成、补全、改写、局部操作（助手快捷动作 Summarise / Continue writing 等、选区 Ask、BubbleBar「Make a card」、缺口分析「Add callout」、对话动作卡）：真实调用自配模型；结果可保存为独立对象（新页面/卡片/批注/白板）、可编辑、可再次生成（Ask again / Compare again / 重新运行）；不要求在原笔记正文内原地应用或编辑器内 Undo（口径见 R2） | E2E | `notes/actions.ts`、`proof/notes-ai.ts`、`doc/gap.ts`、`components/page/BubbleBar.vue` |
 | M3 | AC-NOTE-07 | P0 | 对笔记执行"对照课程资料分析遗漏/理解程度"：输出带引用依据且引用可定位到真实资料；资料不足时明确说明，不编造引用 | E2E + 走查 | `doc/gap.ts`、`ai/grounding.ts`；DEV-33 §5.5、§6 |
 | M3 | AC-NOTE-08 | P0 | 从笔记生成思维导图、闪卡、测验和复习内容：生成结果真实创建到对应模块并可打开使用 | E2E | `notes/actions.ts`、`ai/make.ts`、`companion/fsrs.ts` |
-| M3 | AC-NOTE-09 | P0 | 导入官方支持的文档：上传 md/docx/图片等作为附件项保存且可在笔记中打开/下载；官方文档导入入口「From Notion」可达并产生可打开的导入结果（不落 404/空白页）；SVG 与仅含脚本/无可读正文的内容按安全策略 422 拒绝并给出明确原因属合规，HTML 经 items 上传以纯文本提取后作为附件项保存、不提供 HTML 渲染（口径见 R3b / R5），不要求 Word/Markdown/HTML → 可编辑页面的转换。导出 Word（.docx）/Markdown/纯文本与打印/输出 PDF：导出文件可打开，内容与当前页面一致 | E2E + 走查 | `companion/export/{docx,formats,use-export}.ts`、`companion/imports/*`；DEV-33 §5.5 |
+| M3 | AC-NOTE-09 | P0 | 导入官方支持的文档：上传 md/docx/图片等作为附件项保存且可在笔记中打开/下载；官方文档导入入口「From Notion」可达并产生可打开的导入结果（不落 404/空白页）；SVG 与仅含脚本/无可读正文的内容按安全策略 422 拒绝并给出明确原因属合规，HTML 经 items 上传以纯文本提取后作为附件项保存、不提供 HTML 渲染（口径见 R3b / R5；R5 已获 Operator 批准，2026-12-25，DEV-96），不要求 Word/Markdown/HTML → 可编辑页面的转换。导出 Word（.docx）/Markdown/纯文本与打印/输出 PDF：导出文件可打开，内容与当前页面一致 | E2E + 走查 | `companion/export/{docx,formats,use-export}.ts`、`companion/imports/*`；DEV-33 §5.5 |
 | M3 | AC-NOTE-10 | P1 | 在手机浏览器执行文档导出/打印：按官方能力可用，或给出明确限制说明；不出现点击无反应 | 走查 | DEV-33 §3、§4 |
-| M3 | AC-NOTE-11 | P0 | 在笔记中粘贴/拖拽图片、文件、链接：按官方行为处理——图片/文件作为附件项上传并插入对应 image/file 节点（呈现与下载见 AC-NOTE-02/09），链接经 BubbleBar/斜杠菜单施加；内联附件节点（`/api/nodes/:id/attachments`）的 HTML/SVG 按安全策略 422 拒绝并给原因，HTML 经 items 上传则提取为纯文本保存，均不转为可编辑页面内容（口径见 R3b / R5）；长文档（≥数万字/多节点）编辑、滚动与重开不丢内容、不卡死 | E2E | `doc/editor/*`、`components/editor/*` |
+| M3 | AC-NOTE-11 | P0 | 在笔记中粘贴/拖拽图片、文件、链接：按官方行为处理——图片/文件作为附件项上传并插入对应 image/file 节点（呈现与下载见 AC-NOTE-02/09），链接经 BubbleBar/斜杠菜单施加；内联附件节点（`/api/nodes/:id/attachments`）的 HTML/SVG 按安全策略 422 拒绝并给原因，HTML 经 items 上传则提取为纯文本保存，均不转为可编辑页面内容（口径见 R3b / R5；R5 已获 Operator 批准，2026-12-25，DEV-96）；长文档（≥数万字/多节点）编辑、滚动与重开不丢内容、不卡死 | E2E | `doc/editor/*`、`components/editor/*` |
 
 ---
 

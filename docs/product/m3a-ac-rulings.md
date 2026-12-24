@@ -122,7 +122,7 @@
 **收窄两条 AC 的导入口径**，按官方实际行为判定：
 
 1. **导入** = 「Upload files」把 md/docx/图片等保存为**附件项**（可在笔记中打开/下载，受 D-1 修复约束）+ 官方文档导入入口「From Notion」（受 D-2 修复约束，不落 404）。**不要求**「Word/Markdown/HTML → 可编辑页面」的转换。
-2. **HTML/SVG 拒绝** = 现有上传安全策略（`sniff()` 按字节识别、拒绝可携带脚本的类型，返回 422 + 明确原因）属**合规行为**，不是缺陷；**不放开** HTML/SVG 上传。**（2026-12-25 修订，R5 · DEV-96：`AC-SRC-04` 裁定 HTML 经 items 上传以纯文本提取后保存，原始 HTML 不落盘、不渲染；SVG 与内联附件节点 `/api/nodes/:id/attachments` 的 HTML 维持 422。见 AC 文档 R5。）**
+2. **HTML/SVG 拒绝** = 现有上传安全策略（`sniff()` 按字节识别、拒绝可携带脚本的类型，返回 422 + 明确原因）属**合规行为**，不是缺陷；**不放开** HTML/SVG 上传。**（2026-12-25 修订，R5 · DEV-96，Operator 已批准：`AC-SRC-04` 裁定 HTML 经 items 上传以纯文本提取后保存，原始 HTML 不落盘、不渲染；SVG 与内联附件节点 `/api/nodes/:id/attachments` 的 HTML 维持 422。见 AC 文档 R5。）**
 3. 粘贴/拖拽图片、文件按官方行为：上传为附件项并插入对应 image/file 节点；链接经 BubbleBar / 斜杠菜单施加。
 
 **理由：**
@@ -137,7 +137,7 @@
 >
 > **AC-NOTE-11**：在笔记中粘贴/拖拽图片、文件、链接：按官方行为处理——图片/文件作为附件项上传并插入对应 image/file 节点（呈现与下载见 AC-NOTE-02/09），链接经 BubbleBar/斜杠菜单施加；HTML/SVG 按安全策略拒绝并给原因，不转为可编辑页面内容；长文档（≥数万字/多节点）编辑、滚动与重开不丢内容、不卡死。
 
-> **2026-12-25 修订（R5 · DEV-96）**：上引 AC-NOTE-09 / AC-NOTE-11 的 HTML 句已随 `AC-SRC-04` R5 更新——HTML 经 `POST /api/companion/items/upload` 以纯文本提取后保存，SVG 与内联附件节点 HTML 维持 422 拒绝；「不要求文档→可编辑页面转换」的口径不变。当前措辞以 AC 文档为准。
+> **2026-12-25 修订（R5 · DEV-96，Operator 已批准）**：上引 AC-NOTE-09 / AC-NOTE-11 的 HTML 句已随 `AC-SRC-04` R5 更新——HTML 经 `POST /api/companion/items/upload` 以纯文本提取后保存，SVG 与内联附件节点 HTML 维持 422 拒绝；「不要求文档→可编辑页面转换」的口径不变。当前措辞以 AC 文档为准。
 
 ### 4.4 @filter 判定口径
 
