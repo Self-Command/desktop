@@ -269,6 +269,117 @@ describe('M3-A document sync (AC-NOTE-04, AC-BRD-08, AC-DATA-03)', () => {
   })
 })
 
+describe('M3-A AC-DATA-03 R4 concurrency guards (§9.7 criteria 3-6)', () => {
+  it('R4-3 same field: two devices rename one note and both converge on the last write, with one row', async () => {
+    const { h, token } = await start()
+    const noteId = crypto.randomUUID()
+    await api(h, token, 'POST', '/api/companion/items', { id: noteId, kind: 'page', title: 'Original', meta: { template: 'blank' }, source: 'made' })
+    const boot = (await api(h, token, 'GET', '/api/companion/bootstrap')).json.data
+    const onA = (await api(h, token, 'GET', `/api/companion/items/${noteId}`)).json.data
+    const onB = (await api(h, token, 'GET', `/api/companion/items/${noteId}`)).json.data
+
+    // Both devices send the field-level payload the SPA sends; A's write lands first and B's lands second.
+    const a = await api(h, token, 'PATCH', `/api/companion/items/${noteId}`, editFields(onA, { id: noteId, title: 'Title from A' }))
+    expect(a.status).toBe(200)
+    expect(a.json.data.title).toBe('Title from A')
+    const b = await api(h, token, 'PATCH', `/api/companion/items/${noteId}`, editFields(onB, { id: noteId, title: 'Title from B' }))
+    expect(b.status).toBe(200)
+    expect(b.json.data.title).toBe('Title from B')
+
+    // One row, no duplicate: the list and the next sync carry the last write, and both devices read the same row.
+    const listed = (await api(h, token, 'GET', '/api/companion/items?kind=page')).json.data.filter((i: any) => i.id === noteId)
+    expect(listed).toHaveLength(1)
+    expect(listed[0].title).toBe('Title from B')
+    const synced = (await api(h, token, 'GET', `/api/companion/changes?since=${encodeURIComponent(boot.server_time)}`)).json.data.items.filter((i: any) => i.id === noteId)
+    expect(synced).toHaveLength(1)
+    expect(synced[0].title).toBe('Title from B')
+    expect((await api(h, token, 'GET', `/api/companion/items/${noteId}`)).json.data.title).toBe('Title from B')
+  })
+
+  it('R4-4 delete vs stale edit: a stale edit cannot resurrect a deleted note; PATCH is 404 and the POST fallback is 409', async () => {
+    const { h, token } = await start()
+    const noteId = crypto.randomUUID()
+    await api(h, token, 'POST', '/api/companion/items', { id: noteId, kind: 'page', title: 'Doomed', meta: { template: 'blank' }, source: 'made' })
+    const boot = (await api(h, token, 'GET', '/api/companion/bootstrap')).json.data
+    const staleOnB = (await api(h, token, 'GET', `/api/companion/items/${noteId}`)).json.data
+
+    expect((await api(h, token, 'DELETE', `/api/companion/items/${noteId}`)).status).toBe(204)
+    // Device B still holds the old row: the PATCH the SPA tries first is a 404, and so is the POST it falls back to.
+    const staleEdit = editFields(staleOnB, { id: noteId, title: 'Stale edit' })
+    expect((await api(h, token, 'PATCH', `/api/companion/items/${noteId}`, staleEdit)).status).toBe(404)
+    const fallback = await api(h, token, 'POST', '/api/companion/items', { ...staleOnB, ...staleEdit, title: 'Stale edit' })
+    expect(fallback.status).toBe(409)
+    expect(fallback.json.message).toBe('This was deleted.')
+
+    // The tombstone stands: gone from reads and lists, and the other device's next sync carries the deletion.
+    expect((await api(h, token, 'GET', `/api/companion/items/${noteId}`)).status).toBe(404)
+    expect((await api(h, token, 'GET', '/api/companion/items?kind=page')).json.data.map((i: any) => i.id)).not.toContain(noteId)
+    const delta = (await api(h, token, 'GET', `/api/companion/changes?since=${encodeURIComponent(boot.server_time)}`)).json.data
+    expect(delta.items.find((i: any) => i.id === noteId)?.deleted_at).toBeTruthy()
+
+    // A restart keeps the tombstone: still 404 / 409, never resurrected.
+    const again = await restart(h)
+    const tok2 = await login(again.base)
+    expect((await call(again.base, 'PATCH', `/api/companion/items/${noteId}`, { token: tok2, body: staleEdit })).status).toBe(404)
+    const afterRestart = await call(again.base, 'POST', '/api/companion/items', { token: tok2, body: { ...staleOnB, title: 'Stale edit' } })
+    expect(afterRestart.status).toBe(409)
+    expect(afterRestart.json.message).toBe('This was deleted.')
+  })
+
+  it('R4-5 card order: a late older review never overwrites a newer review, and a replayed review lands once', async () => {
+    const { h, token } = await start()
+    const cardId = crypto.randomUUID()
+    const now = new Date()
+    const due = new Date(now.getTime() + 86_400_000)
+    const created = await api(h, token, 'POST', '/api/companion/cards', { id: cardId, front: 'What is a primary key?', back: 'A unique row identifier.', due_at: now.toISOString() })
+    expect(created.status).toBe(201)
+    const fsrs = { due: due.toISOString(), stability: 3.1, difficulty: 5.2, elapsed_days: 0, scheduled_days: 1, learning_steps: 0, reps: 1, lapses: 0, state: 2 }
+    const logId = crypto.randomUUID()
+    const logs = () => (h.host.api.store.db.prepare('SELECT COUNT(*) AS n FROM card_reviews WHERE card_id = ?').get(cardId) as { n: number }).n
+
+    const newer = await api(h, token, 'POST', `/api/companion/cards/${cardId}/review`, { id: logId, rating: 3, fsrs, due_at: due.toISOString(), reviewed_at: now.toISOString() })
+    expect(newer.status).toBe(200)
+    expect(newer.json.data.fsrs).toEqual(fsrs)
+    expect(logs()).toBe(1)
+
+    // The same review retried (same id) is logged once and leaves the card as it was.
+    const replay = await api(h, token, 'POST', `/api/companion/cards/${cardId}/review`, { id: logId, rating: 3, fsrs, due_at: due.toISOString(), reviewed_at: now.toISOString() })
+    expect(replay.status).toBe(200)
+    expect(logs()).toBe(1)
+    expect(replay.json.data.last_review_at).toBe(newer.json.data.last_review_at)
+
+    // The other device's older review arrives late: it is logged, but the newer schedule stands on every read.
+    const older = new Date(now.getTime() - 3_600_000)
+    const late = await api(h, token, 'POST', `/api/companion/cards/${cardId}/review`, { id: crypto.randomUUID(), rating: 1, fsrs: { ...fsrs, due: older.toISOString(), reps: 9 }, due_at: older.toISOString(), reviewed_at: older.toISOString() })
+    expect(late.status).toBe(200)
+    expect(late.json.data.fsrs).toEqual(fsrs)
+    expect(late.json.data.due_at).toBe(newer.json.data.due_at)
+    expect(late.json.data.last_review_at).toBe(newer.json.data.last_review_at)
+    const stored = (await api(h, token, 'GET', `/api/companion/cards/${cardId}`)).json.data
+    expect(stored).toMatchObject({ fsrs, due_at: newer.json.data.due_at, last_review_at: newer.json.data.last_review_at })
+    expect(logs()).toBe(2)
+  })
+
+  it('R4-6 lesson time: study seconds from two devices are summed on the lesson progress', async () => {
+    const { h, token } = await start()
+    const course = (await api(h, token, 'POST', '/api/companion/courses', {
+      proposal: { title: 'Study time', kind: 'self', units: [{ title: 'Unit 1', topics: [{ title: 'Topic 1' }] }] },
+    })).json.data
+    const topic = (await api(h, token, 'GET', '/api/companion/topics')).json.data.find((t: any) => t.subject_id === course.subject_id)
+    const bridge = (await api(h, token, 'POST', `/api/companion/topics/${topic.id}/lesson`)).json.data
+
+    const deviceA = await call(h.base, 'POST', `/api/nodes/${bridge.node_id}/progress`, { token, body: { time_spent_seconds: 120 } })
+    expect(deviceA.status).toBe(200)
+    expect(deviceA.json.data).toMatchObject({ state: 'in_progress', time_spent_seconds: 120 })
+    // Device B studies the same lesson and finishes it: its seconds add up rather than replacing device A's.
+    const deviceB = await call(h.base, 'POST', `/api/nodes/${bridge.node_id}/progress`, { token, body: { state: 'completed', time_spent_seconds: 300 } })
+    expect(deviceB.status).toBe(200)
+    expect(deviceB.json.data).toMatchObject({ state: 'completed', time_spent_seconds: 420 })
+    const stored = (await call(h.base, 'GET', `/api/nodes/${bridge.node_id}`, { token })).json.data
+    expect(stored.progress).toMatchObject({ state: 'completed', time_spent_seconds: 420 })
+  })
+})
+
 describe('M3-A notes AI and course map (AC-NOTE-07, AC-AI-09, AC-BRD-07)', () => {
   async function classNote(h: H, token: string, withMaterial: boolean) {
     const course = (await api(h, token, 'POST', '/api/companion/subjects', { title: 'Biology', format: 'path' })).json.data

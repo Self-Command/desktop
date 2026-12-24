@@ -1,0 +1,11 @@
+﻿FIXED D-1a uploaded item file_url is reachable from the browser (same origin, not app://bilimind)  file_url=http://127.0.0.1:49878/api/companion-files/356967b9-17ad-4e95-afc2-60a8b12ffb4e
+FIXED D-1b the uploaded file note offers working Open/Download links on the web host  open=http://127.0.0.1:49878/api/companion-files/356967b9-17ad-4e95-afc2-60a8b12ffb4e download=http://127.0.0.1:49878/api/companion-files/356967b9-17ad-4e95-afc2-60a8b12ffb4e
+FIXED D-1c an image inserted in a note renders on the web host  state={"complete":true,"naturalWidth":120,"src":"http://127.0.0.1:49878/api/companion-files/03027b77-9075-4523-9de5-1b7b6c499a2b"}
+FIXED D-1d a file block's download link points at the web host, not app://bilimind  href=http://127.0.0.1:49878/api/companion-files/3ef4e5f9-334a-4e65-a0d9-486d01d190c4
+FIXED D-1e the photo item is still retrievable with the API bearer token (bytes are safe on the server)
+FIXED D-2 the Notes "From Notion" entry opens a real import screen, not the "Nothing here" fallback  url=http://127.0.0.1:49878/app/notion text="Bring in your Notion · BiliMind z BiliMind New chat Alt Space Search Ctrl K Toda"
+FIXED D-3 the board toolbar offers a highlighter tool and a straight line tool (AC-BRD-01 wording)  tools=select,sticky,shape,connector,line,pen,highlighter,text,frame,page,mind,image,ai penOptions=""
+FIXED D-4 a note filed under a course topic with material can open "What did I miss?" without a class session  buttons=2 apiStatus=200 reason=null compared="Your notes, compared with Reading: memory."
+FIXED D-5 device A's pin survives device B's concurrent move of the same note (AC-DATA-03, no silent overwrite)  subject_id=true pinned=true
+FIXED D-7 a failed board AI call offers a retry control in the same popover  errorSeen=true retryButtons=1
+e2e-m3a-defects: all 10 probes pass (defects fixed)

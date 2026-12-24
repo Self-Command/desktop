@@ -104,6 +104,7 @@ async function launchBrowser() {
 const MATERIAL_MD = '# Photosynthesis\n\nChlorophyll absorbs light energy in the thylakoid membrane.\n\nThe Calvin cycle fixes carbon dioxide in the stroma.\n'
 let gapsCalls = 0
 let mapCalls = 0
+let rewriteCalls = 0
 let failMap = false
 
 const provider = await fakeProvider((body) => {
@@ -161,7 +162,14 @@ const provider = await fakeProvider((body) => {
         { q: 'What pigment absorbs light?', a: 'Chlorophyll' },
       ] }]), 40) }
     }
-    if (/note|Continue writing|Summarise/i.test(user)) {
+    if (/rewrite/i.test(user)) {
+      rewriteCalls++
+      return { pieces: inPieces(fence([{ type: 'create_page', title: 'Photosynthesis summary (rewritten)', markdown: '# Photosynthesis (rewritten)\n\nLight energy is captured and stored as chemical bonds.\n\n- Chlorophyll captures light\n- The Calvin cycle fixes carbon' }]), 40) }
+    }
+    if (/Continue writing/i.test(user)) {
+      return { pieces: inPieces(fence([{ type: 'create_page', title: 'Photosynthesis summary (continued)', markdown: '# Photosynthesis (continued)\n\nThe thylakoid membrane splits water and releases oxygen.\n\n- Oxygen is released' }]), 40) }
+    }
+    if (/note|Summarise/i.test(user)) {
       return { pieces: inPieces(fence([{ type: 'create_page', title: 'Photosynthesis summary', markdown: '# Photosynthesis\n\nLight energy becomes chemical energy.\n\n- Light reactions\n- Calvin cycle\n- Chlorophyll' }]), 40) }
     }
     return { pieces: inPieces('Here is a short answer from your material.', 12) }
@@ -950,6 +958,64 @@ try {
         check('AC-NOTE-06 the saved AI note is editable and saves changes', Boolean(edited))
       }
       await shot(pageA, '53-note-ai-saved-note.png')
+
+      // R2 (DEV-68, docs/product/m3a-ac-rulings.md §2): the official AI operations on a note — through official
+      // entries, with results as independent objects that reopen, edit and regenerate (no in-place rewrite or
+      // editor Undo required). 生成 → Save note above; 局部操作 → Make a card (NOTE-02) + gap Add callout (NOTE-07);
+      // 补全 → the assistant's "Continue writing" quick action; 改写 + 再生成 → a rewrite request and "Ask again".
+      await pageA.goto(`${base}/app/notes/${aiNote.id}`)
+      await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(1000)
+      // 补全: start a fresh chat on the note so its quick actions are offered, then save the continuation as a page.
+      const newChat = assistantPanel(pageA).getByRole('button', { name: 'New chat' }).first()
+      if ((await newChat.isVisible().catch(() => false)) && (await newChat.isEnabled().catch(() => false))) {
+        await newChat.click(); await pageA.waitForTimeout(800)
+      }
+      const continueBtn = pageA.getByRole('button', { name: 'Continue writing' })
+      await continueBtn.waitFor({ timeout: 12_000 })
+      const pagesBeforeContinue = (await api('GET', '/companion/items?kind=page')).json.data.map((i) => i.id)
+      await continueBtn.click()
+      const continueSave = assistantPanel(pageA).getByRole('button', { name: 'Save note', exact: true })
+      await continueSave.waitFor({ timeout: 20_000 })
+      await continueSave.click()
+      const continuedNote = await until(async () => (await api('GET', '/companion/items?kind=page')).json.data.find((i) => !pagesBeforeContinue.includes(i.id) && i.title === 'Photosynthesis summary (continued)'), 12_000)
+      check('AC-NOTE-06 (R2 补全) Continue writing calls the model and saves the continuation as a new page', Boolean(continuedNote))
+      if (continuedNote) {
+        await pageA.goto(`${base}/app/notes/${continuedNote.id}`)
+        await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+        await pageA.waitForTimeout(900)
+        check('AC-NOTE-06 (R2 补全) the saved continuation is an independent page that reopens with the model\'s words', (await pageA.locator('.ProseMirror').first().innerText()).includes('thylakoid membrane splits water'), continuedNote.id)
+        await pageA.locator('.ProseMirror').first().click()
+        await pageA.keyboard.press('Control+End')
+        await pageA.keyboard.type(' Edited continuation.')
+        check('AC-NOTE-06 (R2 补全) the continuation page saves edits', Boolean(await waitPageSaved(continuedNote.id, (i) => i.text.includes('Edited continuation.'), 10_000)))
+      }
+      // 改写 + 再生成: ask for a rewrite on the note, then Ask again; each answer is a real model call.
+      await pageA.goto(`${base}/app/notes/${aiNote.id}`)
+      await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+      await pageA.waitForTimeout(1000)
+      const rewriteBefore = rewriteCalls
+      await askAssistant(pageA, 'Rewrite this page in a simpler style')
+      await assistantPanel(pageA).getByRole('button', { name: 'Save note', exact: true }).waitFor({ timeout: 20_000 })
+      check('AC-NOTE-06 (R2 改写) a rewrite request calls the configured model', rewriteCalls === rewriteBefore + 1, `rewriteCalls=${rewriteCalls - rewriteBefore}`)
+      const askAgain = assistantPanel(pageA).getByRole('button', { name: 'Ask again' }).first()
+      await askAgain.waitFor({ timeout: 8000 })
+      await askAgain.click()
+      const regenerated = await until(async () => rewriteCalls >= rewriteBefore + 2 ? true : null, 15_000)
+      await assistantPanel(pageA).getByRole('button', { name: 'Save note', exact: true }).waitFor({ timeout: 20_000 })
+      check('AC-NOTE-06 (R2 再生成) Ask again re-runs the model and renders a fresh answer', Boolean(regenerated), `rewriteCalls=${rewriteCalls - rewriteBefore}`)
+      const pagesBeforeRewrite = (await api('GET', '/companion/items?kind=page')).json.data.map((i) => i.id)
+      await assistantPanel(pageA).getByRole('button', { name: 'Save note', exact: true }).click()
+      const rewrittenNote = await until(async () => (await api('GET', '/companion/items?kind=page')).json.data.find((i) => !pagesBeforeRewrite.includes(i.id) && i.title === 'Photosynthesis summary (rewritten)'), 12_000)
+      check('AC-NOTE-06 (R2 改写) the rewritten answer saves as an independent editable page', Boolean(rewrittenNote))
+      if (rewrittenNote) {
+        await pageA.goto(`${base}/app/notes/${rewrittenNote.id}`)
+        await pageA.locator('.ProseMirror').first().waitFor({ timeout: 15_000 })
+        await pageA.waitForTimeout(900)
+        const rwBody = await pageA.locator('.ProseMirror').first().innerText()
+        check('AC-NOTE-06 (R2 改写) the rewritten page reopens with the model\'s words', rwBody.includes('Light energy is captured and stored as chemical bonds'), rwBody.replace(/\n+/g, ' | ').slice(0, 100))
+      }
+      await shot(pageA, '54-note-ai-r2-continue-rewrite.png')
     } catch (error) { sectionFail('AC-NOTE-06/08 AI from a note', error) }
 
     /* == AC-NOTE-09 / 10: export (docx, md, txt, print) on desktop and phone =============================== */
