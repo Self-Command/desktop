@@ -514,6 +514,7 @@ describe('web folder worker', () => {
       "    free: process.env.BILIMIND_FREE, noLocal: process.env.BILIMIND_NO_ENV_LOCAL, key: process.env.DEEPSEEK_API_KEY,",
       "    fast: process.env.BILIMIND_MODEL_FAST, smart: process.env.BILIMIND_MODEL_SMART,",
       "    cwd: process.cwd(), src: m.src, sentence: m.sentence,",
+      "    config: m.config ? { provider: m.config.provider, baseUrl: m.config.baseUrl, key: m.config.apiKey, fast: m.config.models?.fast, smart: m.config.models?.reasoning } : null,",
       "  }));",
       "  process.send({ type: 'done', course: path.join(process.cwd(), 'built', 'course') });",
       "});",
@@ -530,7 +531,7 @@ describe('web folder worker', () => {
       userDir: join(dir, 'config'),
       ledgerPath: join(dir, 'config', 'ledger.jsonl'),
       caps: { runUsd: 1, dayUsd: 2 },
-      reserveUsd: { deepseek: 0, openrouter: 0, bilimind: 0 },
+      reserveUsd: { deepseek: 0, openrouter: 0, bilimind: 0, custom: 0 },
       demoDay: false,
     }
     const out = await deps.build({ src: join(dir, 'src'), sentence: 'Get me ready', outRoot, config, progress: (t) => progress.push(t) })
@@ -540,6 +541,7 @@ describe('web folder worker', () => {
     expect(env).toMatchObject({
       provider: 'deepseek', baseUrl: 'https://api.deepseek.com', home: join(dir, 'config'), free: '0', noLocal: '1',
       key: KEY, fast: 'deepseek-chat', smart: 'deepseek-reasoner', cwd: outRoot, sentence: 'Get me ready',
+      config: { provider: 'deepseek', baseUrl: 'https://api.deepseek.com', key: KEY, fast: 'deepseek-chat', smart: 'deepseek-reasoner' },
     })
 
     const hanging = deps.build({ src: join(dir, 'src'), sentence: 'hang', outRoot, config, progress: () => undefined })

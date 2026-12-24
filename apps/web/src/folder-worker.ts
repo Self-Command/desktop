@@ -2,6 +2,8 @@
 // this worker. One start message in; progress lines, then done or error, out. Mirrors the desktop's utilityProcess
 // worker, with the egress guard installed because this process calls the Operator's model service directly.
 import { runPipeline } from '@bilimind/engine/run'
+import { setEngineConfig } from '@bilimind/engine/llm'
+import type { EngineConfig } from '@bilimind/engine/contracts'
 import { installEgressGuard } from './egress.ts'
 
 installEgressGuard()
@@ -26,8 +28,11 @@ function progress(line: string) {
 }
 
 process.on('message', (raw: unknown) => {
-  const data = raw && typeof raw === 'object' ? raw as { type?: string; src?: string; sentence?: string; outRoot?: string; zone?: string } : {}
+  const data = raw && typeof raw === 'object' ? raw as { type?: string; src?: string; sentence?: string; outRoot?: string; zone?: string; config?: EngineConfig } : {}
   if (data.type !== 'start') return
+  // The engine's config comes from the credential store (vault-sealed keys, custom provider endpoint/models), which the
+  // worker cannot read itself; the parent sends the active config so presets and the custom provider both work.
+  if (data.config) setEngineConfig(data.config)
   runPipeline({
     src: String(data.src ?? ''),
     sentence: String(data.sentence ?? ''),

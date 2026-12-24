@@ -149,7 +149,7 @@ export function webFolderDeps(options: WebFolderOptions): FolderDeps {
         })
         child.on('error', (error) => finish(() => rejectBuild(new BilimindError(`The build worker could not start: ${error.message}`))))
         child.on('exit', () => finish(() => rejectBuild(new BilimindError('The build was stopped before it finished.'))))
-        child.send({ type: 'start', src, sentence, outRoot, zone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+        child.send({ type: 'start', src, sentence, outRoot, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, config })
       })
     },
 
