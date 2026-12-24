@@ -111,5 +111,17 @@
     "openReminderSettings": "Open reminder settings",
     "error": "Couldn't load your notifications.",
     "errorHint": "Check that BiliMind is running, then try again."
+  },
+  "sandbox": {
+    "consentTitle": "Télécharger l'environnement {lang} ?",
+    "consentBody": "L'environnement {lang} s'exécute dans un worker WebAssembly isolé dans ce navigateur, pas sur le serveur. Il se télécharge une fois depuis {source}.",
+    "consentAllow": "Autoriser le téléchargement",
+    "consentDeny": "Pas maintenant",
+    "consentWaiting": "en attente de votre accord pour télécharger",
+    "consentDeniedTitle": "L'environnement {lang} n'a pas été téléchargé.",
+    "consentDenied": "Vous pouvez continuer à écrire du code ; autorisez le téléchargement quand vous le souhaitez.",
+    "offline": "Vous semblez hors ligne. Reconnectez-vous puis réessayez.",
+    "retry": "Réessayer",
+    "unsupported": "Ce navigateur ne peut pas exécuter le bac à sable, car les Web Workers ne sont pas disponibles."
   }
 }
