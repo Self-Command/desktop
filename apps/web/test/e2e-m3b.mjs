@@ -819,16 +819,19 @@ try {
       await pageA.reload()
       await waitText(pageA, '74% so far', 20_000)
       const aimAfter = await pageA.getByRole('spinbutton', { name: "The overall mark you're aiming for, %" }).inputValue()
-      xfail('DEFECT D-5 guard: the aim (target score) the learner sets persists after a reload', aimAfter === '85', `value="${aimAfter}" after setting 85`)
+      const aimText = await pageA.locator('body').innerText()
+      check('AC-PRC-12 the aim (target score) the learner sets persists after a reload', aimAfter === '85', `value="${aimAfter}" after setting 85`)
+      check('AC-PRC-12 what the rest needs follows the saved aim (85% overall needs about 90% on what is left)', aimText.includes('To finish on 85% overall, you need about 90% on what\'s left.'), aimText.replace(/\s+/g, ' ').match(/So far you have.{0,120}/)?.[0] ?? '')
       await shot(pageA, '18-grades-aim-after-reload')
       check('AC-PRC-12 the grade and weight persist after a reload', (await pageA.locator('body').innerText()).includes('74% so far'))
 
-      // Today's grades card reads the same numbers.
+      // Today's grades card reads the same numbers, the course's saved aim included.
       await pageA.goto(`${base}/app`)
       await waitText(pageA, 'Grades', 25_000)
       await pageA.waitForFunction(() => (document.querySelector('main')?.innerText ?? '').includes('74%'), null, { timeout: 20_000 })
       const todayText = await pageA.locator('main').innerText()
       check('AC-HOME-03/AC-PRC-12 Today shows the real grade and what the rest needs', todayText.includes('74%') && /So far you have 74% on the 30% that's been marked/.test(todayText), todayText.replace(/\s+/g, ' ').match(/Grades.{0,160}/)?.[0] ?? '')
+      check('AC-PRC-12 Today\'s grades card follows the saved aim of 85%', todayText.includes('To finish on 85% overall, you need about 90% on what\'s left.'), todayText.replace(/\s+/g, ' ').match(/To finish on.{0,80}/)?.[0] ?? '')
       await shot(pageA, '19-today-grades-card')
     })
 
@@ -1128,10 +1131,14 @@ try {
       check('AC-PLN-03 the list (All deadlines) view lists the upcoming deadlines by week', agendaText.includes('Final') && /week|Later/i.test(agendaText), agendaText.replace(/\s+/g, ' ').slice(0, 160))
       await shot(pageA, '30-calendar-agenda')
 
-      // Back to the week: an entry opens the deadline it stands for from the peek.
-      await pageA.getByRole('tab', { name: 'Week' }).click()
-      await waitText(pageA, 'Final', 15_000)
-      await pageA.getByRole('button', { name: /Final/ }).first().click()
+      // Back to the week that holds the seeded final (10 days out): its entry opens the deadline from the peek.
+      // The date query makes the week independent of which weekday the suite runs on, and the grid is searched
+      // inside <main>: the assistant dock beside it also has a "…Final…" button (a suggested question).
+      await pageA.goto(`${base}/app/calendar?date=${todayKey(10)}`)
+      const grid = pageA.locator('main')
+      const finalChip = grid.getByRole('button', { name: /Final/ }).first()
+      await finalChip.waitFor({ timeout: 15_000 })
+      await finalChip.click()
       const peek = pageA.getByRole('dialog')
       await peek.waitFor({ timeout: 10_000 })
       await shot(pageA, '31-calendar-peek')
