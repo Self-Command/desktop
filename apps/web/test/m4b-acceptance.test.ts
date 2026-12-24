@@ -7,11 +7,15 @@
 // defect is there the test counts as an expected failure; once the capability lands it turns red (XPASS) and the
 // guard is promoted to a plain `it`.
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
+import { MIGRATIONS, type Migration } from '../../companion/merged/shell/src/api/store.ts'
 import { fakeProvider, type FakeReply } from '../../companion/test/fake-provider.ts'
 import { call, KEY, login, parseEvents, PNG, startHost, type Running } from './helpers.ts'
 
@@ -62,6 +66,60 @@ function uploadForm(name: string, bytes: Uint8Array, type: string) {
   const form = new FormData()
   form.append('file', new File([Uint8Array.from(bytes)], name, { type }))
   return form
+}
+
+const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+const zipEntries = (zip: Uint8Array) => Object.fromEntries(Object.entries(unzipSync(Uint8Array.from(zip))).map(([name, bytes]) => [name, Buffer.from(bytes)]))
+
+interface JobView {
+  id: string
+  kind: string
+  state: string
+  phase: string
+  progress: { percent: number; bytes_done: number; bytes_total: number }
+  result: any
+  error: null | { code: string; message: string; hint?: string; retryable: boolean }
+}
+
+async function waitJob(h: Running, token: string, id: string, timeoutMs = 30_000): Promise<JobView> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const res = await api(h, token, 'GET', `/api/data/jobs/${id}`)
+    expect(res.status, res.text).toBe(200)
+    const job = res.json.data as JobView
+    if (job.state !== 'running') return job
+    if (Date.now() > deadline) throw new Error(`job ${id} did not finish in ${timeoutMs}ms`)
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+}
+
+async function startBackup(h: Running, token: string, body: Record<string, unknown> = {}): Promise<JobView> {
+  const res = await api(h, token, 'POST', '/api/data/backup', body)
+  expect(res.status, res.text).toBe(202)
+  expect(res.json.data).toMatchObject({ kind: 'backup', state: 'running' })
+  return waitJob(h, token, res.json.data.id)
+}
+
+async function startRestore(h: Running, token: string, archive: Uint8Array | { backup_id: string }): Promise<JobView> {
+  const res = archive instanceof Uint8Array
+    ? await call(h.base, 'POST', '/api/data/restore', { token, body: Uint8Array.from(archive), headers: { 'content-type': 'application/zip' } })
+    : await api(h, token, 'POST', '/api/data/restore', archive)
+  expect(res.status, res.text).toBe(202)
+  return waitJob(h, token, res.json.data.id)
+}
+
+async function fetchRaw(h: Running, path: string, token: string) {
+  const res = await fetch(`${h.base}${path}`, { headers: { authorization: `Bearer ${token}` } })
+  const bytes = Buffer.from(await res.arrayBuffer())
+  return { status: res.status, headers: res.headers, bytes, text: bytes.toString('utf8') }
+}
+
+async function downloadBackup(h: Running, token: string, backupId: string): Promise<Buffer> {
+  const res = await fetchRaw(h, `/api/data/backups/${encodeURIComponent(backupId)}/download`, token)
+  expect(res.status, res.text).toBe(200)
+  expect(res.headers.get('content-type')).toBe('application/zip')
+  expect(res.headers.get('content-disposition')).toContain(`attachment; filename="${backupId}"`)
+  return res.bytes
 }
 
 /* ---------- AC-SET-12: Usage shows real self-hosted usage ---------- */
@@ -192,23 +250,131 @@ describe('AC-HOST-04 calendar subscription feed', () => {
   })
 })
 
-/* ---------- AC-EXP-04..07 / AC-DATA-10 / AC-SET-09: delete all data ---------- */
+/* ---------- AC-EXP-07 / AC-DATA-10 / AC-SET-09: in-app delete-all, status and job exclusivity (/api/data/*) ---------- */
 
-describe('AC-EXP-07 / AC-DATA-10 / AC-SET-09 delete all data', () => {
-  it('has no data-deletion endpoint on this main (recorded gap; contract lands with DEV-90)', async () => {
-    const { h, token } = await withProvider(() => ({ pieces: ['ok'] }))
-    const subjectId = await seedCourse(h, token)
-    for (const [method, path] of [
-      ['DELETE', '/api/auth/account'], ['POST', '/api/auth/delete-account'], ['DELETE', '/api/companion/data'],
-      ['POST', '/api/companion/data/delete'], ['POST', '/api/companion/backup'],
-    ] as const) {
-      const res = await api(h, token, method, path, method === 'POST' ? {} : undefined)
-      expect(res.status, `${method} ${path}`).toBe(404)
+describe('AC-EXP-07 / AC-DATA-10 / AC-SET-09 in-app delete-all and /api/data/* rules', () => {
+  it('validates the delete confirmation, reports /api/data/status and refuses a concurrent data operation with 409', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bm-m4b-data-rules-'))
+    try {
+      const h = await startHost({ dir: root })
+      running.push(h)
+      const token = await login(h.base)
+      // Every data route needs a session.
+      expect((await call(h.base, 'GET', '/api/data/status')).status).toBe(401)
+      expect((await call(h.base, 'POST', '/api/data/backup', { body: {} })).status).toBe(401)
+
+      // Missing or wrong confirm is a 422 with the contract error shape, and nothing is deleted.
+      await seedCourse(h, token, 'Keep Until Confirmed')
+      for (const body of [{}, { confirm: 'yes' }]) {
+        const res = await api(h, token, 'POST', '/api/data/delete', body)
+        expect(res.status, JSON.stringify(body)).toBe(422)
+        expect(res.json).toMatchObject({ code: 'confirm_required', retryable: false })
+        expect(res.json.errors?.confirm).toBeTruthy()
+        expect(typeof res.json.message).toBe('string')
+      }
+      expect((await api(h, token, 'GET', '/api/companion/subjects')).json.data.some((s: any) => s.title === 'Keep Until Confirmed')).toBe(true)
+
+      const idle = await api(h, token, 'GET', '/api/data/status')
+      expect(idle.status).toBe(200)
+      expect(idle.json.data).toMatchObject({ version: '1.1.0', schema_version: 1, storage: { writable: true }, active_job: null })
+      expect(typeof idle.json.data.database.bytes).toBe('number')
+      expect(typeof idle.json.data.backups.count).toBe('number')
+
+      // An incompressible file keeps the backup job running long enough for a second request to meet it.
+      writeFileSync(join(h.dataDir, 'files', 'big.bin'), Buffer.alloc(24 * 1024 * 1024, 0).map((_, i) => (i * 31) % 251))
+      const first = await api(h, token, 'POST', '/api/data/backup', {})
+      expect(first.status, first.text).toBe(202)
+      const status = await api(h, token, 'GET', '/api/data/status')
+      expect(status.json.data.active_job?.id).toBe(first.json.data.id)
+      const second = await api(h, token, 'POST', '/api/data/backup', {})
+      expect(second.status).toBe(409)
+      expect(second.json).toMatchObject({ code: 'data_op_in_progress', retryable: true })
+      const busyRestore = await api(h, token, 'POST', '/api/data/restore', { backup_id: 'bilimind-backup-20260101T000000Z.zip' })
+      expect(busyRestore.status).toBe(409)
+      expect(busyRestore.json.code).toBe('data_op_in_progress')
+      const job = await waitJob(h, token, first.json.data.id)
+      expect(job.state).toBe('ready')
+      expect((await api(h, token, 'GET', '/api/data/status')).json.data.active_job).toBeNull()
+    } finally {
+      // The host in `running` is cleaned up by afterEach (closes it, then removes the temp root).
     }
-    // Nothing was deleted: the course is still there.
-    const subjects = await api(h, token, 'GET', '/api/companion/subjects')
-    expect(subjects.json.data.some((s: any) => s.id === subjectId)).toBe(true)
-  })
+  }, 60_000)
+
+  it('delete-all removes business data, files, settings, keys and server backups with no leftovers and keeps sign-in', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bm-m4b-delete-'))
+    try {
+      mkdirSync(join(root, 'data'), { recursive: true })
+      writeFileSync(join(root, 'data', 'master.key'), `${'ab'.repeat(32)}\n`)
+      const h = await startHost({ dir: root })
+      running.push(h)
+      const token = await login(h.base)
+      const marker = `UNIQUE-MARKER-${uuid().slice(0, 8)}`
+      await seedCourse(h, token, marker)
+      expect((await api(h, token, 'POST', '/api/companion/items/upload', uploadForm('wipe.png', PNG, 'image/png'))).status).toBe(201)
+      writeFileSync(join(h.dataDir, 'files', 'orphan-note.txt'), marker)
+      expect((await api(h, token, 'PATCH', '/api/auth/profile', { name: 'Ada Delete', preferences: { reading: { scale: 1.2 } } })).status).toBe(200)
+      expect((await api(h, token, 'POST', '/api/credentials', { provider: 'deepseek', key: KEY })).status).toBe(201)
+      expect((await api(h, token, 'PUT', '/api/companion/spending/caps', { run_usd: 3, day_usd: 6 })).status).toBe(200)
+      const backup = await startBackup(h, token)
+      expect(backup.state).toBe('ready')
+      expect(existsSync(join(h.dataDir, 'keys.json'))).toBe(true)
+      expect(existsSync(join(h.dataDir, 'config', 'config.json'))).toBe(true)
+
+      const started = await api(h, token, 'POST', '/api/data/delete', { confirm: 'delete-all' })
+      expect(started.status, started.text).toBe(202)
+      const job = await waitJob(h, token, started.json.data.id)
+      expect(job.state).toBe('done')
+      expect(job.error).toBeNull()
+      expect(job.result).toMatchObject({ irreversible: true, kept: ['auth.json', 'master.key'] })
+      expect(job.result.deleted.files).toBeGreaterThanOrEqual(2)
+      expect(job.result.deleted.backups).toBeGreaterThanOrEqual(1)
+
+      // The session survives; every module is empty.
+      expect((await api(h, token, 'GET', '/api/auth/me')).status).toBe(200)
+      const state = (await api(h, token, 'GET', '/api/companion/bootstrap')).json.data
+      for (const key of ['goals', 'subjects', 'slots', 'sessions', 'items', 'topics', 'deadlines', 'cards', 'plan_tasks', 'signals', 'connections', 'checks']) {
+        expect(state[key], key).toEqual([])
+      }
+      expect((await api(h, token, 'GET', '/api/credentials')).json.data).toEqual([])
+      expect((await api(h, token, 'GET', '/api/data/backups')).json.data).toEqual([])
+
+      // Storage check: no residue in files/config/keys/backups; sign-in, master key and the audit log stay.
+      expect(readdirSync(join(h.dataDir, 'files'))).toEqual([])
+      expect(existsSync(join(h.dataDir, 'config', 'config.json'))).toBe(false)
+      expect(existsSync(join(h.dataDir, 'keys.json'))).toBe(false)
+      expect(readdirSync(join(h.dataDir, 'backups'))).toEqual([])
+      expect(existsSync(join(h.dataDir, 'auth.json'))).toBe(true)
+      expect(existsSync(join(h.dataDir, 'master.key'))).toBe(true)
+      const log = readFileSync(join(h.dataDir, 'logs', 'acceptance.jsonl'), 'utf8')
+      expect(log).toContain('"action":"delete-all"')
+      expect(log).toContain('"outcome":"ok"')
+      expect(log).not.toContain('"action":"backup"')
+      expect(log).not.toContain('"action":"start"')
+
+      // No residue: the marker appears nowhere under the data root except the audit log.
+      const leftovers: string[] = []
+      const walk = (at: string): void => {
+        for (const entry of readdirSync(at, { withFileTypes: true })) {
+          const path = join(at, entry.name)
+          if (entry.isDirectory()) { walk(path); continue }
+          if (path.startsWith(join(h.dataDir, 'logs'))) continue
+          if (readFileSync(path).includes(Buffer.from(marker))) leftovers.push(path)
+        }
+      }
+      walk(h.dataDir)
+      expect(leftovers).toEqual([])
+
+      // A restart keeps the instance empty (no sample re-seed) and sign-in still works.
+      await h.close()
+      running.splice(running.indexOf(h), 1)
+      const reopened = await startHost({ dir: root, seedStarter: true })
+      running.push(reopened)
+      const token2 = await login(reopened.base)
+      expect((await api(reopened, token2, 'GET', '/api/companion/bootstrap')).json.data.subjects).toEqual([])
+    } finally {
+      // `reopened` is in `running`; afterEach closes it and removes the temp root.
+    }
+  }, 60_000)
 })
 
 /* ---------- AC-DATA-04: uploaded files persist and survive a data-root move ---------- */
@@ -346,15 +512,6 @@ describe.runIf(hasShell)('AC-DATA-06 / AC-HOST-03 / AC-EXP-06 server backup and 
     return { subjectId, pageId }
   }
 
-  it.fails('the settings UI backup zip exists (Backup.vue wired to /app/settings) and carries settings too', async () => {
-    // The client-side bundle (exported/app/companion/export/bundle.ts) builds the zip and has no settings file and
-    // no uploads; Backup.vue is not referenced by the Settings page. Asserted in e2e-m4b.mjs; here only the missing
-    // server support: a settings-driven backup endpoint does not exist yet on this main.
-    const { h, token } = await withProvider(() => ({ pieces: ['ok'] }))
-    const res = await api(h, token, 'POST', '/api/companion/backup')
-    expect(res.status).toBe(200)
-  })
-
   it('same environment: backup -> mutate -> restore brings back rows, files, settings, prefs, keys and caps', async () => {
     const root = mkdtempSync(join(tmpdir(), 'bm-m4b-restore-same-'))
     try {
@@ -479,6 +636,207 @@ describe.runIf(hasShell)('AC-DATA-06 / AC-HOST-03 / AC-EXP-06 server backup and 
   }, 120_000)
 })
 
+/* ---------- AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06: in-app full backup and restore (/api/data/*) ---------- */
+
+describe('AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and restore (/api/data/*)', () => {
+  async function seedForBackup(h: Running, token: string) {
+    expect((await api(h, token, 'POST', '/api/credentials', { provider: 'deepseek', key: KEY })).status).toBe(201)
+    const subjectId = await seedCourse(h, token, 'In-app Backup Course')
+    const upload = await api(h, token, 'POST', '/api/companion/items/upload', uploadForm('backup-diagram.png', PNG, 'image/png'))
+    expect(upload.status).toBe(201)
+    const cardId = uuid()
+    expect((await api(h, token, 'POST', '/api/companion/cards', { id: cardId, subject_id: subjectId, front: 'backup front', back: 'backup back', due_at: wire(Date.now() - 3_600_000) })).status).toBe(201)
+    expect((await api(h, token, 'POST', '/api/companion/deadlines', { subject_id: subjectId, kind: 'quiz', title: 'Backup Quiz', due_at: wire(Date.now() + 86_400_000) })).status).toBe(201)
+    expect((await api(h, token, 'PATCH', '/api/auth/profile', { name: 'Ada In-App', preferences: { reading: { scale: 1.1 } } })).status).toBe(200)
+    expect((await api(h, token, 'PUT', '/api/companion/spending/caps', { run_usd: 2.5, day_usd: 6.5 })).status).toBe(200)
+    return { subjectId, upload: upload.json.data, cardId }
+  }
+
+  it('settings full backup: POST /api/data/backup → 202 job → download zip with manifest, DB, files and config; no secrets by default', async () => {
+    const { h, token } = await withProvider(() => ({ pieces: ['ok'] }), { masterKey: MASTER_KEY })
+    const seeded = await seedForBackup(h, token)
+
+    const started = await api(h, token, 'POST', '/api/data/backup', {})
+    expect(started.status, started.text).toBe(202)
+    expect(started.json.data).toMatchObject({ kind: 'backup', state: 'running' })
+    const job = await waitJob(h, token, started.json.data.id)
+    expect(job).toMatchObject({ state: 'ready', phase: 'done' })
+    expect(job.progress.percent).toBe(100)
+    expect(job.error).toBeNull()
+    expect(job.result.backup_id).toMatch(/^bilimind-backup-\d{8}T\d{6}Z\.zip$/)
+    expect(job.result).toMatchObject({
+      filename: job.result.backup_id,
+      download_url: `/api/data/backups/${encodeURIComponent(job.result.backup_id)}/download`,
+      manifest: { format: 'bilimind-backup/1', sqlite_user_version: 1, secrets_included: false },
+    })
+    expect(job.result.sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(job.result.manifest.companion_db_sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(job.result.manifest.stats.files).toBeGreaterThanOrEqual(1)
+
+    const listed = await api(h, token, 'GET', '/api/data/backups')
+    expect(listed.status).toBe(200)
+    expect(listed.json.data.some((b: any) => b.backup_id === job.result.backup_id && b.sha256 === job.result.sha256)).toBe(true)
+
+    const zip = await downloadBackup(h, token, job.result.backup_id)
+    expect(sha256(zip)).toBe(job.result.sha256)
+    const entries = zipEntries(zip)
+    expect(Object.keys(entries)).toEqual(expect.arrayContaining([
+      'manifest.json', 'companion.db', `files/${seeded.upload.meta.path}`, 'config/config.json', 'logs/acceptance.jsonl',
+    ]))
+    expect(entries['keys.json']).toBeUndefined()
+    expect(entries['auth.json']).toBeUndefined()
+    expect(entries['master.key']).toBeUndefined()
+    expect(JSON.parse(strFromU8(new Uint8Array(entries['manifest.json']!)))).toMatchObject({ format: 'bilimind-backup/1', secrets_included: false })
+    // The snapshot is a consistent SQLite database at the current schema version.
+    const snapshotRoot = mkdtempSync(join(tmpdir(), 'bm-m4b-snap-'))
+    try {
+      const snapshotDb = join(snapshotRoot, 'companion.db')
+      writeFileSync(snapshotDb, entries['companion.db']!)
+      const checked = new DatabaseSync(snapshotDb, { readOnly: true })
+      try {
+        expect(checked.prepare('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }])
+        expect(checked.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 })
+      } finally { checked.close() }
+    } finally { rmSync(snapshotRoot, { recursive: true, force: true }) }
+
+    const status = await api(h, token, 'GET', '/api/data/status')
+    expect(status.json.data).toMatchObject({ schema_version: 1, storage: { writable: true }, active_job: null })
+    expect(status.json.data.backups.count).toBeGreaterThanOrEqual(1)
+  })
+
+  it('include_secrets adds auth.json and keys.json but never master.key', async () => {
+    const { h, token } = await withProvider(() => ({ pieces: ['ok'] }), { masterKey: MASTER_KEY })
+    await seedForBackup(h, token)
+    const job = await startBackup(h, token, { include_secrets: true })
+    expect(job.state).toBe('ready')
+    expect(job.result.manifest.secrets_included).toBe(true)
+    const entries = zipEntries(await downloadBackup(h, token, job.result.backup_id))
+    expect(entries['keys.json']).toBeTruthy()
+    expect(entries['auth.json']).toBeTruthy()
+    expect(entries['master.key']).toBeUndefined()
+  })
+
+  it('restores by backup_id in the same environment and by raw zip in a fresh environment, keeping the session', async () => {
+    const source = await withProvider(() => ({ pieces: ['ok'] }), { masterKey: MASTER_KEY })
+    const seeded = await seedForBackup(source.h, source.token)
+    const backup = await startBackup(source.h, source.token)
+    expect(backup.state).toBe('ready')
+    const zip = await downloadBackup(source.h, source.token, backup.result.backup_id)
+
+    // Mutate after the backup.
+    expect((await api(source.h, source.token, 'PATCH', '/api/auth/profile', { name: 'Changed After' })).status).toBe(200)
+    expect((await api(source.h, source.token, 'POST', '/api/companion/subjects', { title: 'Added After' })).status).toBe(201)
+    const laterUpload = await api(source.h, source.token, 'POST', '/api/companion/items/upload', uploadForm('later.png', PNG, 'image/png'))
+    expect(laterUpload.status).toBe(201)
+
+    // Same-environment restore by backup_id.
+    const same = await startRestore(source.h, source.token, { backup_id: backup.result.backup_id })
+    expect(same).toMatchObject({ state: 'done', phase: 'done' })
+    expect(same.result).toMatchObject({ source: 'backup_id', backup_id: backup.result.backup_id, schema_version: 1, migrated_from: null })
+    expect(same.result.files_restored).toBeGreaterThanOrEqual(1)
+    expect(same.result.bytes_restored).toBeGreaterThan(0)
+    expect(same.result.pre_restore_snapshot).toMatch(/^pre-restore-/)
+    expect(existsSync(join(source.h.dataDir, 'backups', same.result.pre_restore_snapshot, 'companion.db'))).toBe(true)
+    // The requesting session stays signed in; data, file bytes, preferences and caps are the backup point.
+    expect((await api(source.h, source.token, 'GET', '/api/auth/me')).json.user.name).toBe('Ada In-App')
+    const restored = (await api(source.h, source.token, 'GET', '/api/companion/bootstrap')).json.data
+    expect(restored.subjects.map((s: any) => s.title)).toEqual(['In-app Backup Course'])
+    expect(restored.subjects[0].id).toBe(seeded.subjectId)
+    expect(restored.items.some((i: any) => i.id === laterUpload.json.data.id)).toBe(false)
+    expect(restored.items.some((i: any) => i.id === seeded.upload.id)).toBe(true)
+    const file = await fetchRaw(source.h, `/api/companion-files/${seeded.upload.id}`, source.token)
+    expect(file.status).toBe(200)
+    expect(file.bytes.equals(PNG)).toBe(true)
+    expect((await api(source.h, source.token, 'GET', '/api/companion/spending')).json.data.caps).toEqual({ run_usd: 2.5, day_usd: 6.5 })
+    expect((await api(source.h, source.token, 'GET', '/api/credentials')).json.data).toHaveLength(1)
+    const tags = (await api(source.h, source.token, 'GET', '/api/logs?limit=1000')).json.data.events.map((e: any) => `${e.kind}:${e.action}:${e.outcome}`)
+    expect(tags).toContain('backup:full:ok')
+    expect(tags).toContain('restore:full:ok')
+
+    // Fresh environment: restore the downloaded zip as a raw zip body.
+    const freshRoot = mkdtempSync(join(tmpdir(), 'bm-m4b-fresh-inapp-'))
+    try {
+      const fresh = await startHost({ dir: freshRoot, masterKey: MASTER_KEY })
+      running.push(fresh)
+      const freshToken = await login(fresh.base)
+      expect((await api(fresh, freshToken, 'GET', '/api/companion/bootstrap')).json.data.subjects).toEqual([])
+      const uploaded = await startRestore(fresh, freshToken, zip)
+      expect(uploaded).toMatchObject({ state: 'done' })
+      expect(uploaded.result).toMatchObject({ source: 'upload', backup_id: null, schema_version: 1 })
+      expect((await api(fresh, freshToken, 'GET', '/api/auth/me')).json.user.name).toBe('Ada In-App')
+      const state = (await api(fresh, freshToken, 'GET', '/api/companion/bootstrap')).json.data
+      expect(state.subjects.map((s: any) => s.title)).toEqual(['In-app Backup Course'])
+      expect(state.subjects[0].id).toBe(seeded.subjectId)
+      const f = await fetchRaw(fresh, `/api/companion-files/${seeded.upload.id}`, freshToken)
+      expect(f.status).toBe(200)
+      expect(f.bytes.equals(PNG)).toBe(true)
+      // The fresh instance's own auth.json survived (a default backup carries no secrets).
+      expect(existsSync(join(fresh.dataDir, 'auth.json'))).toBe(true)
+      expect(existsSync(join(fresh.dataDir, 'keys.json'))).toBe(false)
+    } finally {
+      // `fresh` is in `running`; afterEach closes it and removes the temp root.
+    }
+  }, 60_000)
+
+  it('rejects a non-zip and a hash-mismatched archive as failed jobs without touching live data', async () => {
+    const { h, token } = await withProvider(() => ({ pieces: ['ok'] }))
+    await seedCourse(h, token, 'Live Data')
+    const backup = await startBackup(h, token)
+    expect(backup.state).toBe('ready')
+    const zip = await downloadBackup(h, token, backup.result.backup_id)
+    const entries = zipEntries(zip)
+    const manifest = JSON.parse(strFromU8(new Uint8Array(entries['manifest.json']!)))
+    const stillLive = async () => {
+      expect((await api(h, token, 'GET', '/api/companion/subjects')).json.data.map((s: any) => s.title)).toEqual(['Live Data'])
+      expect(readdirSync(join(h.dataDir, 'backups')).filter((n) => n.startsWith('.restore-') || n.startsWith('.upload-'))).toEqual([])
+    }
+
+    // Not a zip at all.
+    const garbage = await startRestore(h, token, Buffer.from('this is not a backup archive'))
+    expect(garbage.state).toBe('failed')
+    expect(garbage.error).toMatchObject({ code: 'invalid_archive', retryable: false })
+    expect(typeof garbage.error?.message).toBe('string')
+    await stillLive()
+
+    // Database bytes differ from the manifest checksum.
+    const tamperedDb = Buffer.from(entries['companion.db']!)
+    const at = Math.floor(tamperedDb.length / 2)
+    tamperedDb[at] = (tamperedDb[at] ?? 0) ^ 0xff
+    const tampered = Buffer.from(zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)), 'companion.db': new Uint8Array(tamperedDb) }))
+    const checksum = await startRestore(h, token, tampered)
+    expect(checksum.state).toBe('failed')
+    expect(checksum.error).toMatchObject({ code: 'integrity_failed', retryable: false })
+    expect(typeof checksum.error?.message).toBe('string')
+    await stillLive()
+  }, 60_000)
+
+  it('a backup that cannot write returns a storage_* envelope, leaves no partial archive, and retries cleanly', async () => {
+    const { h, token } = await withProvider(() => ({ pieces: ['ok'] }))
+    await seedCourse(h, token, 'Retry Backup')
+    const backupsDir = join(h.dataDir, 'backups')
+    rmSync(backupsDir, { recursive: true, force: true })
+    writeFileSync(backupsDir, 'not a directory')
+    try {
+      const started = await api(h, token, 'POST', '/api/data/backup', {})
+      expect(started.status, started.text).toBe(202)
+      const failed = await waitJob(h, token, started.json.data.id)
+      expect(failed.state).toBe('failed')
+      expect(failed.error).toMatchObject({ code: 'storage_io', retryable: true })
+      expect(typeof failed.error?.message).toBe('string')
+      expect(typeof failed.error?.hint).toBe('string')
+      expect(readdirSync(h.dataDir).filter((n) => n.endsWith('.partial') || n.startsWith('.work-') || n.startsWith('.upload-'))).toEqual([])
+
+      rmSync(backupsDir, { force: true })
+      mkdirSync(backupsDir)
+      const retry = await startBackup(h, token)
+      expect(retry.state).toBe('ready')
+      expect(retry.error).toBeNull()
+    } finally {
+      if (existsSync(backupsDir) && !statSync(backupsDir).isDirectory()) { rmSync(backupsDir, { force: true }); mkdirSync(backupsDir) }
+    }
+  }, 60_000)
+})
+
 /* ---------- AC-DATA-08 / AC-EXP-08: write failure is visible, loses nothing, and can be retried ---------- */
 
 describe('AC-DATA-08 storage write failure', () => {
@@ -492,11 +850,18 @@ describe('AC-DATA-08 storage write failure', () => {
     try {
       const failed = await api(h, token, 'POST', '/api/companion/items/upload', uploadForm('blocked.png', PNG, 'image/png'))
       expect(failed.status).toBe(500)
+      // DEV-90 storage envelope: { code, message, hint, retryable }.
+      expect(failed.json).toMatchObject({ code: 'storage_io', retryable: true })
       expect(typeof failed.json?.message).toBe('string')
       expect(failed.json.message.length).toBeGreaterThan(0)
       expect(failed.json.message).not.toMatch(/success/i)
+      expect(typeof failed.json?.hint).toBe('string')
+      expect(failed.json.hint.length).toBeGreaterThan(0)
+      expect(Object.keys(failed.json)).toEqual(expect.arrayContaining(['code', 'message', 'hint', 'retryable']))
       const items = (await api(h, token, 'GET', '/api/companion/items')).json.data
       expect(items.length).toBe(before)
+      const storageLogs = await api(h, token, 'GET', '/api/logs?kind=storage')
+      expect(storageLogs.json.data.events.length).toBeGreaterThanOrEqual(1)
 
       // A missing blob is an explicit 404, never an empty 200.
       rmSync(filesDir, { force: true })
@@ -656,5 +1021,76 @@ describe('AC-DATA-07 upgrade path', () => {
     const runbook = readFileSync(join(repo, 'docs/runbooks/self-hosted-web.md'), 'utf8')
     expect(runbook).toMatch(/回滚/)
     expect(runbook).toMatch(/升级前备份/)
+    expect(runbook).toMatch(/\/api\/data\/backup/)
+    expect(runbook).toMatch(/pre-migration/)
   })
+
+  it('migrates an unversioned data root to schema v1 with a pre-migration snapshot, and rolls back a failed v2 migration', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bm-m4b-migrate-'))
+    try {
+      const first = await startHost({ dir: root })
+      const token = await login(first.base)
+      expect((await api(first, token, 'POST', '/api/companion/subjects', { title: 'Legacy Course' })).status).toBe(201)
+      await first.close()
+
+      // A data root from before schema versioning: user_version 0, data present.
+      const zero = new DatabaseSync(join(root, 'data', 'companion.db'))
+      zero.exec('PRAGMA user_version = 0')
+      zero.close()
+
+      const upgraded = await startHost({ dir: root })
+      const upgradedToken = await login(upgraded.base)
+      try {
+        expect((await api(upgraded, upgradedToken, 'GET', '/api/companion/subjects')).json.data.map((s: any) => s.title)).toEqual(['Legacy Course'])
+        const backups = readdirSync(join(root, 'data', 'backups'))
+        const snapshotName = backups.find((name) => /^pre-migration-v0-.*\.db$/.test(name))
+        expect(snapshotName).toBeTruthy()
+        const snapshot = new DatabaseSync(join(root, 'data', 'backups', snapshotName!), { readOnly: true })
+        try {
+          expect(snapshot.prepare('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }])
+          expect(snapshot.prepare('PRAGMA user_version').get()).toEqual({ user_version: 0 })
+          expect((snapshot.prepare("SELECT count(*) AS n FROM rows WHERE collection = 'subjects'").get() as { n: number }).n).toBe(1)
+        } finally { snapshot.close() }
+        const live = new DatabaseSync(join(root, 'data', 'companion.db'), { readOnly: true })
+        try { expect(live.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 }) } finally { live.close() }
+        const events = (await api(upgraded, upgradedToken, 'GET', '/api/logs?limit=1000')).json.data.events as any[]
+        expect(events.some((e) => e.kind === 'backup' && e.action === 'pre-migration' && e.outcome === 'ok')).toBe(true)
+        expect(events.some((e) => e.kind === 'migration' && e.action === 'schema' && e.outcome === 'ok' && e.from === 0 && e.to === 1)).toBe(true)
+      } finally {
+        await upgraded.close()
+      }
+
+      // A failing v2 migration rolls back its transaction, snapshots first, and the previous version still starts.
+      const broken: Migration = {
+        version: 2, name: 'broken-m4b',
+        up(db) { db.exec('CREATE TABLE should_roll_back (x INTEGER)'); throw new Error('simulated migration failure') },
+      }
+      let thrown: unknown = null
+      try { await startHost({ dir: root, migrations: [...MIGRATIONS, broken] }) } catch (error) { thrown = error }
+      expect(thrown).toBeTruthy()
+      const message = thrown instanceof Error ? thrown.message : String(thrown)
+      expect(message).toMatch(/simulated migration failure/)
+      expect(message).toMatch(/Pre-migration snapshot: backups\/pre-migration-v1-/)
+      expect(readdirSync(join(root, 'data', 'backups')).some((name) => /^pre-migration-v1-.*\.db$/.test(name))).toBe(true)
+      const db = new DatabaseSync(join(root, 'data', 'companion.db'), { readOnly: true })
+      try {
+        expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 })
+        expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'should_roll_back'").get()).toBeUndefined()
+        expect((db.prepare("SELECT count(*) AS n FROM rows WHERE collection = 'subjects'").get() as { n: number }).n).toBe(1)
+      } finally { db.close() }
+
+      // Roll back to the previous build: it starts on the untouched data.
+      const rolledBack = await startHost({ dir: root })
+      try {
+        const token3 = await login(rolledBack.base)
+        expect((await api(rolledBack, token3, 'GET', '/api/companion/subjects')).json.data.map((s: any) => s.title)).toEqual(['Legacy Course'])
+        const events = (await api(rolledBack, token3, 'GET', '/api/logs?limit=1000')).json.data.events as any[]
+        expect(events.some((e) => e.kind === 'migration' && e.action === 'schema' && e.outcome === 'error')).toBe(true)
+      } finally {
+        await rolledBack.close()
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
 })
