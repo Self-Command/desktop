@@ -54,7 +54,7 @@ export function importBuilt(store: Store, built: Raw, folder: string, zone: stri
     kind: 'self',
     starts_on: today,
     ends_on: ends,
-    finish_kind: goalIn.exam_at ? 'exam' : ends ? 'date' : 'none',
+    finish_kind: goalIn.exam_at ? 'exam' : ends ? 'date' : null,
     finish_label: goalIn.exam_at ? 'Exam' : null,
     sessions_per_week: 7,
     minutes_per_session: minutes,

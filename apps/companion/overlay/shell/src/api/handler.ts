@@ -14,6 +14,7 @@ import { chunksForCourse } from './lessons/grounding.ts'
 import { ACCEPTED, cleanName, MAX_UPLOAD_BYTES, serveFile, sniff } from './files.ts'
 import { lessonApi } from './lessons/routes.ts'
 import { createWriter } from './lessons/writer.ts'
+import { listNotifications, markRead } from './notifications.ts'
 import { empty, json, message, notFound, ok } from './respond.ts'
 import { removeStarterKit, seedStarterKit } from './starter.ts'
 import { setCaps, spendView } from './spend.ts'
@@ -75,19 +76,44 @@ export function me(store: Store, name: string) {
   }
 }
 
-/** `reading` and `companion` merge key by key, so turning one switch never resets another; the rest replaces. */
-function updateProfile(store: Store, name: string, input: Record<string, any>) {
+const REMINDER_KEYS = ['plan', 'deadlines', 'reviews', 'browser'] as const
+
+const isPlain = (value: unknown): value is Record<string, any> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+/** Only the four known switches take boolean values; unknown keys and non-booleans keep what was saved. */
+function mergeReminders(previous: unknown, patch: Record<string, any>): unknown {
+  const next: Record<string, any> = isPlain(previous) ? { ...previous } : {}
+  for (const key of REMINDER_KEYS) if (typeof patch[key] === 'boolean') next[key] = patch[key]
+  return next
+}
+
+/** `reading`, `companion` and `companion.reminders` merge key by key, so turning one switch never resets another; the rest replaces. */
+function updateProfile(store: Store, name: string, input: Record<string, any>, note?: NonNullable<ApiOptions['observe']>) {
   const user = userOf(store, name)
+  if (!isPlain(user.preferences)) user.preferences = {}
   if (typeof input.name === 'string' && input.name.trim() && input.name.length <= 120) user.name = input.name.trim()
   if (typeof input.locale === 'string' && input.locale && input.locale.length <= 12) user.locale = input.locale
   const prefs = input.preferences
-  if (prefs && typeof prefs === 'object' && !Array.isArray(prefs)) {
+  let reminders = false
+  if (isPlain(prefs)) {
     for (const [key, value] of Object.entries(prefs)) {
-      const mergeable = (key === 'reading' || key === 'companion') && value && typeof value === 'object'
-      user.preferences[key] = mergeable ? { ...user.preferences[key], ...(value as object) } : value
+      const mergeable = (key === 'reading' || key === 'companion') && isPlain(value)
+      if (mergeable && key === 'companion' && 'reminders' in value) {
+        const previous = isPlain(user.preferences.companion) ? user.preferences.companion : {}
+        const { reminders: patch, ...rest } = value
+        user.preferences.companion = {
+          ...previous,
+          ...rest,
+          reminders: isPlain(patch) ? mergeReminders(previous.reminders, patch) : previous.reminders,
+        }
+        if (isPlain(patch)) reminders = true
+      } else {
+        user.preferences[key] = mergeable ? { ...user.preferences[key], ...value } : value
+      }
     }
   }
   store.setMeta('user', user)
+  if (reminders) note?.({ kind: 'prefs', action: 'reminders.update', outcome: 'ok' })
   return me(store, name)
 }
 
@@ -361,7 +387,7 @@ export function createApi(options: ApiOptions) {
 
     // The local user and the stubs that make the hosted app's account screens stand down.
     if (key === 'GET /auth/me') return json(me(store, name))
-    if (key === 'PATCH /auth/profile') return json(updateProfile(store, name, input))
+    if (key === 'PATCH /auth/profile') return json(updateProfile(store, name, input, note))
     if (key === 'POST /auth/logout') return empty()
     if (key === 'GET /allowance') {
       const meter = (m: string) => ({ meter: m, metered: false, plan_limit: null, plan_used: 0, plan_remaining: 0, topup_remaining: 0, remaining: null, percent_used: 0, unmetered: true })
@@ -371,7 +397,14 @@ export function createApi(options: ApiOptions) {
       const window = { percent: 0, resets_at: null }
       return ok({ session: window, week: window, credits: 0, credits_expire_at: null, on: [], own_key: true, plan: 'local', packs: [] })
     }
-    if (key === 'GET /notifications') return ok([])
+    if (key === 'GET /notifications') return ok(listNotifications(store, Date.now(), note))
+    const readMatch = path.match(/^\/notifications\/([^/]+)\/read$/)
+    if (readMatch && method === 'POST') {
+      const raw = readMatch[1]!
+      const id = /^\d+$/.test(raw) ? Number(raw) : NaN
+      const found = Number.isSafeInteger(id) ? markRead(store, id, Date.now()) : null
+      return found ? ok(found) : notFound('Notification not found.')
+    }
     if (key === 'GET /companion/ask/threads') return ok(asker.threads())
     const quizMark = path.match(/^\/companion\/ask\/messages\/([^/]+)\/quiz$/)
     if (quizMark && method === 'PUT') {
