@@ -187,6 +187,9 @@ deploy/scripts/verify.sh https://<domain>
   `backup:full:ok`）保留，`restore:full:ok` 追加在其后。只有数据根没有现有日志（新环境）时才用归档内的 `logs/`。
   恢复前的日志副本在 `pre-restore-<UTC>/logs/`。
 - **同环境恢复**：备份中没有的密钥文件（`auth.json`、`keys.json`、`master.key`）保持不动 → 登录密码与 AI key 无需重搭。
+  `--include-secrets` 的归档带有 `auth.json` 时会替换当前文件（登录密码回到备份时的 hash；`.env` 的 `BILIMIND_PASSWORD_HASH` 仍优先）。
+- **会话回滚（需重新登录）**：恢复的 `companion.db` 含备份时刻的 `sessions` 表——备份之后签发的浏览器会话在恢复后失效，
+  页面返回 401，重新登录即可（业务数据不受影响）。`restore.sh` 不保留当前会话；只有应用内恢复保留发起恢复的会话（§4.1）。
 - **新环境恢复**：准备同一 `BILIMIND_MASTER_KEY` 与密码（hash 或首次明文）；用 `--include-secrets` 的备份可带回
   `keys.json` 与 `auth.json`（否则重新录入 AI key）。示例（`docker cp` 进容器，避免宿主目录 bind mount）：
   ```sh
@@ -214,6 +217,7 @@ deploy/scripts/verify.sh https://<domain>
 - 需先停服；检测到运行中的宿主即报 `db_in_use`（`retryable: true`）、退出码 1。
 - 流程：校验 → 在暂存区把库迁移到当前 schema → 快照现有数据 → 安装；失败不改现有数据；成功 stdout
   `{ "ok": true, ...restore result }`（字段同 §4.1）。
+- 会话同 `restore.sh` 回滚到备份点（不保留当前会话）：恢复后原浏览器会话失效，需重新登录（§4.2）。
 - 源码运行：`node apps/web/dist/main.cjs --restore <archive.zip> --data-dir <dir>`。
 
 ## 5. 升级
@@ -299,7 +303,7 @@ deploy/scripts/rollback.sh --to-image <old-tag> --restore /data/backups/<pre-upg
 | 登录返回 503 | 未配置密码 | `.env` 设 `BILIMIND_PASSWORD_HASH` 或首次 `BILIMIND_PASSWORD` |
 | 登录 429 | 连续失败退避 | 等待 `Retry-After` 秒；确认 `BILIMIND_TRUST_PROXY=1`（Compose 已设） |
 | 备份失败 | 磁盘空间、`companion.db` 是否存在 | `df -h`；查看 `backup full error` 验收事件；修复后重跑 |
-| 恢复后 401/无法登录 | `auth.json` 与 `BILIMIND_PASSWORD_HASH` | 同环境恢复保留 auth.json；env hash 优先于文件 |
+| 恢复后 401/无法登录 | `auth.json`、`BILIMIND_PASSWORD_HASH`、`sessions` 表 | 默认归档不动 auth.json（env hash 优先于文件）；`--include-secrets` 归档会替换 auth.json。`restore.sh` / CLI `--restore` 会回滚 sessions：备份后签发的会话重新登录即可（§4.2） |
 | 回滚脚本报镜像不存在 | `docker image ls bilimind-web` | 升级前先 `docker image tag` 保留旧版本 tag |
 | 备份/恢复/删除任务失败或冲突 | `GET /api/data/jobs/:id` 的 `error.code`；`GET /api/data/status` 的 `active_job` | 按 §9.1 处理；`data_op_in_progress`（409）等当前任务结束后重试 |
 | 存储失败（磁盘满 / 写入失败 / 损坏） | `GET /api/data/status` 的 `storage.free_bytes` / `writable`；`df -h`；数据卷权限（uid 10001）；`storage error` 验收事件 | 按 §9.1：`storage_full` 清出空间后重试；`storage_denied` 修正数据目录权限；`storage_io` 检查磁盘后重试；`storage_corrupt` 从备份恢复 |
