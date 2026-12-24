@@ -297,6 +297,7 @@ try {
     })
 
     /* ---------- AC-CRT-04: build from a folder ---------- */
+    // The folder backend API is DEV-95; the SPA entry lands in DEV-98, so these browser guards stay XFAIL until the UI lands.
     await section('folder', async () => {
       await page.goto(`${base}/app`)
       const plus = page.locator('button[aria-label="Add files, notes, links and more"]:visible').first()

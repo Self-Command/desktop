@@ -245,7 +245,7 @@ describe('M4-A material uploads and imports (AC-SRC-04/05/06)', () => {
     expect(listed.json.data.map((i: any) => i.title).sort()).toEqual([...names].sort())
   })
 
-  it.fails('AC-CRT-04: the folder pick route offers a configured server-side folder (BILIMIND_IMPORT_ROOT)', async () => {
+  it('AC-CRT-04: the folder pick route offers a configured server-side folder (BILIMIND_IMPORT_ROOT)', async () => {
     const root = mkdtempSync(join(tmpdir(), 'bm-m4a-import-root-'))
     writeFileSync(join(root, 'lecture.md'), '# Lecture\n\nChlorophyll absorbs light.\n')
     const previous = process.env.BILIMIND_IMPORT_ROOT

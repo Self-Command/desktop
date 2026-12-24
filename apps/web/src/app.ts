@@ -4,15 +4,18 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import type { AddressInfo } from 'node:net'
+import { fileURLToPath } from 'node:url'
 import { observeLlm } from '@bilimind/engine/llm'
 import { createApi, me } from '../../companion/merged/shell/src/api/handler.ts'
+import type { FolderDeps } from '../../companion/merged/shell/src/api/lessons/folder.ts'
 import { serveStatic } from '../../companion/merged/shell/src/main/static.ts'
 import { createAcceptanceLog, type AcceptanceLog } from './log.ts'
 import { bearerToken, createAuth, loadPassword, LoginLimiter, type PasswordConfig } from './auth.ts'
 import { createVault, loadMasterKey, type MasterKey } from './vault.ts'
 import { installEgressGuard } from './egress.ts'
+import { webFolderDeps } from './folders.ts'
 import { toRequest, writeResponse } from './http.ts'
 
 export interface WebHostOptions {
@@ -42,6 +45,12 @@ export interface WebHostOptions {
   limiter?: LoginLimiter
   /** Tests only: a virtual clock for session expiry. */
   now?: () => number
+  /** Read-only server import root; defaults to BILIMIND_IMPORT_ROOT (null/'' = not configured). */
+  importRoot?: string | null
+  /** Built folder worker; defaults to folder-worker.cjs beside this module. */
+  folderWorker?: string
+  /** Tests only: override part of the web host's folder dialog/import/build host. */
+  folders?: Partial<FolderDeps>
 }
 
 export interface WebHost {
@@ -191,6 +200,13 @@ export function createWebHost(options: WebHostOptions): WebHost {
     log.record(event)
   })
 
+  const importRoot = options.importRoot !== undefined ? options.importRoot : (process.env.BILIMIND_IMPORT_ROOT ?? null)
+  const workerPath = options.folderWorker ?? join(dirname(fileURLToPath(import.meta.url)), 'folder-worker.cjs')
+  const folders: FolderDeps = {
+    ...webFolderDeps({ importRoot, dataDir, configDir, workerPath, warn }),
+    ...(options.folders ?? {}),
+  }
+
   const api = createApi({
     dataDir,
     configDir,
@@ -198,6 +214,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     vault,
     fallbackFetch: guardedFetch,
     observe: (event) => { log.record(event) },
+    folders,
     ...(options.seedStarter !== undefined ? { seedStarter: options.seedStarter } : {}),
     ...(options.providerBaseUrl ? { baseUrl: options.providerBaseUrl } : {}),
     ...(options.unfurlFetch ? { unfurlFetch: options.unfurlFetch } : {}),
