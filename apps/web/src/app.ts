@@ -3,17 +3,24 @@
 // single-user sign-in, the data root, the server Vault, the egress guard, and the local acceptance log.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { observeLlm } from '@bilimind/engine/llm'
 import { createApi, me } from '../../companion/merged/shell/src/api/handler.ts'
 import { serveStatic } from '../../companion/merged/shell/src/main/static.ts'
+import { classifyStorageError } from '../../companion/merged/shell/src/api/storage.ts'
+import { MigrationFailedError, SCHEMA_VERSION, SchemaTooNewError, schemaVersionOf, type Migration } from '../../companion/merged/shell/src/api/store.ts'
 import { createAcceptanceLog, type AcceptanceLog } from './log.ts'
 import { bearerToken, createAuth, loadPassword, LoginLimiter, type PasswordConfig } from './auth.ts'
 import { createVault, loadMasterKey, type MasterKey } from './vault.ts'
 import { installEgressGuard } from './egress.ts'
 import { toRequest, writeResponse } from './http.ts'
+import { snapshotDatabase } from './backup.ts'
+import { createDataApi, type DataFaults } from './data-api.ts'
+import { toHttpFailure } from './errors.ts'
+import { releaseHostLock, writeHostLock } from './lock.ts'
+import { utcStamp } from './util.ts'
 
 export interface WebHostOptions {
   dataDir: string
@@ -38,6 +45,14 @@ export interface WebHostOptions {
   limiter?: LoginLimiter
   /** Tests only: a virtual clock for session expiry. */
   now?: () => number
+  /** Tests only: a different migration list, to exercise an upgrade or a failed migration. */
+  migrations?: Migration[]
+  /** How many in-app backups to keep in data/backups (default BILIMIND_BACKUP_KEEP or 7). */
+  backupKeep?: number
+  /** Upload limit for restore archives in bytes (default BILIMIND_RESTORE_MAX_BYTES or 2 GiB). */
+  restoreMaxBytes?: number
+  /** Tests only: fault injection for restore failure paths. */
+  faults?: DataFaults
 }
 
 export interface WebHost {
@@ -130,6 +145,7 @@ async function sendJson(res: ServerResponse, method: string, status: number, bod
 export function createWebHost(options: WebHostOptions): WebHost {
   const dataDir = resolve(options.dataDir)
   const configDir = resolve(options.configDir ?? join(dataDir, 'config'))
+  const backupsDir = join(dataDir, 'backups')
   const spaDir = resolve(options.spaDir)
   const host = options.host ?? '127.0.0.1'
   const port = options.port ?? 3000
@@ -140,26 +156,63 @@ export function createWebHost(options: WebHostOptions): WebHost {
   const accessLog = options.accessLog ?? false
   const warn = options.warn ?? ((message: string) => console.warn(`[bilimind-web] ${message}`))
 
-  for (const dir of [dataDir, configDir, join(dataDir, 'files'), join(dataDir, 'backups'), join(dataDir, 'logs')]) {
+  for (const dir of [dataDir, configDir, join(dataDir, 'files'), backupsDir, join(dataDir, 'logs')]) {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
   }
   // Engine fallbacks that call loadConfig() must stay inside the data root and never pick the BiliMind free service.
   process.env.BILIMIND_HOME = configDir
   process.env.BILIMIND_FREE = '0'
 
-  const master = loadMasterKey(options.masterKey, dataDir)
-  const vault = createVault(master.key)
-  if (!vault.available) warn('no master key (BILIMIND_MASTER_KEY or data/master.key): keys.json stays 0600 plaintext and Settings says so.')
-
-  const password = loadPassword({ envHash: options.passwordHash, envPassword: options.password, file: join(dataDir, 'auth.json'), warn })
-  if (!password) warn('no password configured: POST /api/auth/login answers 503 until BILIMIND_PASSWORD_HASH or BILIMIND_PASSWORD is set.')
-
-  const ledgerPath = join(configDir, 'ledger.jsonl')
   const log = createAcceptanceLog(join(dataDir, 'logs', 'acceptance.jsonl'))
+  const ledgerPath = join(configDir, 'ledger.jsonl')
 
-  const guardedFetch = installEgressGuard((blockedHost) => {
-    log.record({ kind: 'server', action: 'egress_blocked', outcome: 'blocked', host: blockedHost })
-  })
+  const migrations = options.migrations
+  const targetSchema = migrations ? migrations.reduce((max, step) => Math.max(max, step.version), 0) : SCHEMA_VERSION
+  type Mounted = { api: ReturnType<typeof createApi>; auth: ReturnType<typeof createAuth> }
+  let mounted: Mounted
+  let mount: (seed: boolean | undefined) => Mounted
+  let master: MasterKey = { key: null, source: 'none' }
+  let vault = createVault(null)
+  let password: PasswordConfig | null = null
+  let guardedFetch: typeof fetch = fetch
+  let preMigrationSnapshot: string | null = null
+  let existingVersion: number | null = null
+
+  writeHostLock(dataDir)
+  try {
+    // The store migrates the schema when it opens. A pending migration gets a consistent snapshot first; if that
+    // snapshot cannot be written the upgrade stops here, before the database is touched.
+    const dbPath = join(dataDir, 'companion.db')
+    existingVersion = schemaVersionOf(dbPath)
+    if (existingVersion !== null && existingVersion > targetSchema) throw new SchemaTooNewError(existingVersion, targetSchema)
+    if (existingVersion !== null && existingVersion < targetSchema) {
+      const stamp = utcStamp()
+      let name = `pre-migration-v${existingVersion}-${stamp}.db`
+      for (let n = 2; existsSync(join(backupsDir, name)); n += 1) name = `pre-migration-v${existingVersion}-${stamp}-${n}.db`
+      try {
+        snapshotDatabase(dbPath, join(backupsDir, name))
+      } catch (error) {
+        log.record({ kind: 'backup', action: 'pre-migration', outcome: 'error', message: error instanceof Error ? error.message : String(error) })
+        throw error
+      }
+      preMigrationSnapshot = name
+      log.record({ kind: 'backup', action: 'pre-migration', outcome: 'ok', from_schema: existingVersion, to_schema: targetSchema, file: name })
+    }
+
+    master = loadMasterKey(options.masterKey, dataDir)
+    vault = createVault(master.key)
+    if (!vault.available) warn('no master key (BILIMIND_MASTER_KEY or data/master.key): keys.json stays 0600 plaintext and Settings says so.')
+
+    password = loadPassword({ envHash: options.passwordHash, envPassword: options.password, file: join(dataDir, 'auth.json'), warn })
+    if (!password) warn('no password configured: POST /api/auth/login answers 503 until BILIMIND_PASSWORD_HASH or BILIMIND_PASSWORD is set.')
+
+    guardedFetch = installEgressGuard((blockedHost) => {
+      log.record({ kind: 'server', action: 'egress_blocked', outcome: 'blocked', host: blockedHost })
+    })
+  } catch (error) {
+    releaseHostLock(dataDir)
+    throw error
+  }
 
   observeLlm((observation) => {
     const event: { kind: string; action: string; outcome: string; [key: string]: unknown } = {
@@ -179,22 +232,59 @@ export function createWebHost(options: WebHostOptions): WebHost {
     log.record(event)
   })
 
-  const api = createApi({
+  mount = (seed: boolean | undefined): Mounted => {
+    const api = createApi({
+      dataDir,
+      configDir,
+      userName,
+      vault,
+      fallbackFetch: guardedFetch,
+      observe: (event) => { log.record(event) },
+      ...(migrations ? { migrations } : {}),
+      ...(seed !== undefined ? { seedStarter: seed } : options.seedStarter !== undefined ? { seedStarter: options.seedStarter } : {}),
+      ...(options.providerBaseUrl ? { baseUrl: options.providerBaseUrl } : {}),
+    })
+    const auth = createAuth({
+      db: api.store.db,
+      password,
+      me: () => me(api.store, userName) as unknown as Record<string, unknown>,
+      ...(options.limiter ? { limiter: options.limiter } : {}),
+      ...(options.now ? { now: options.now } : {}),
+    })
+    return { api, auth }
+  }
+
+  try {
+    mounted = mount(options.seedStarter)
+  } catch (error) {
+    releaseHostLock(dataDir)
+    if (error instanceof MigrationFailedError) {
+      log.record({ kind: 'migration', action: 'schema', outcome: 'error', message: error.message, version: error.version, from: error.from })
+      const wrapped = new Error(`${error.message} Pre-migration snapshot: ${preMigrationSnapshot ? `backups/${preMigrationSnapshot}` : 'none'}.`) as Error & { code?: string; hint?: string }
+      wrapped.code = 'migration_failed'
+      wrapped.hint = error.hint
+      throw wrapped
+    }
+    log.record({ kind: 'migration', action: 'schema', outcome: 'error', message: error instanceof Error ? error.message : String(error) })
+    throw error
+  }
+  if (preMigrationSnapshot) log.record({ kind: 'migration', action: 'schema', outcome: 'ok', from: existingVersion, to: targetSchema, snapshot: preMigrationSnapshot })
+
+  const dataApi = createDataApi({
     dataDir,
     configDir,
-    userName,
-    vault,
-    fallbackFetch: guardedFetch,
-    observe: (event) => { log.record(event) },
-    ...(options.seedStarter !== undefined ? { seedStarter: options.seedStarter } : {}),
-    ...(options.providerBaseUrl ? { baseUrl: options.providerBaseUrl } : {}),
-  })
-  const auth = createAuth({
-    db: api.store.db,
-    password,
-    me: () => me(api.store, userName) as unknown as Record<string, unknown>,
-    ...(options.limiter ? { limiter: options.limiter } : {}),
-    ...(options.now ? { now: options.now } : {}),
+    backupsDir,
+    version,
+    schemaVersion: targetSchema,
+    ...(migrations ? { migrations } : {}),
+    ...(options.backupKeep !== undefined ? { keep: options.backupKeep } : {}),
+    ...(options.restoreMaxBytes !== undefined ? { maxRestoreBytes: options.restoreMaxBytes } : {}),
+    ...(options.faults ? { faults: options.faults } : {}),
+    log,
+    db: () => mounted.api.store.db,
+    closeStore: () => { mounted.api.close() },
+    openStore: (opts) => { mounted = mount(opts?.seed === false ? false : options.seedStarter) },
+    sessionOf: (token) => (token ? mounted.auth.verify(token) : null),
   })
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -229,7 +319,9 @@ export function createWebHost(options: WebHostOptions): WebHost {
       const controller = new AbortController()
       res.on('close', () => { if (!res.writableEnded) controller.abort() })
       const base = publicBase(req, trustProxy, `http://${hostForUrl}:${actualPort}`)
-      const request = toRequest(req, controller.signal, base)
+      // Built lazily: the data routes read the raw request stream themselves (restore uploads can be large).
+      let request: Request | null = null
+      const webRequest = (): Request => (request ??= toRequest(req, controller.signal, base))
 
       if (apiPath === '/auth/login') {
         if (method !== 'POST') {
@@ -239,10 +331,10 @@ export function createWebHost(options: WebHostOptions): WebHost {
         }
         let input: unknown = null
         try {
-          const text = await request.text()
+          const text = await webRequest().text()
           input = text ? JSON.parse(text) : null
         } catch { input = null }
-        const outcome = auth.login(input, clientKey(req, trustProxy))
+        const outcome = mounted.auth.login(input, clientKey(req, trustProxy))
         if (outcome.event) log.record({ kind: 'auth', action: 'login', outcome: outcome.event.outcome })
         status = outcome.status
         await sendJson(res, method, outcome.status, outcome.body, outcome.headers)
@@ -256,12 +348,13 @@ export function createWebHost(options: WebHostOptions): WebHost {
         return
       }
 
-      const bearer = bearerToken(request.headers.get('authorization'))
+      const bearer = bearerToken(req.headers.authorization ?? null)
       // Media tags and download links cannot carry an Authorization header, so the session cookie is accepted for the
       // two read-only file routes — never for another route and never for a write.
       const cookie = !bearer && (method === 'GET' || method === 'HEAD') && MEDIA_PATH.test(apiPath) ? sessionCookie(req.headers.cookie) : null
       const token = bearer ?? cookie
-      if (!token || !auth.verify(token)) {
+      const session = token ? mounted.auth.verify(token) : null
+      if (!token || !session) {
         status = 401
         await sendJson(res, method, 401, { message: 'Sign in to continue.' }, { 'www-authenticate': 'Bearer' })
         return
@@ -273,7 +366,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
           await sendJson(res, method, 405, { message: 'Method not allowed.' })
           return
         }
-        auth.revoke(token)
+        mounted.auth.revoke(token)
         log.record({ kind: 'auth', action: 'logout', outcome: 'ok' })
         status = 204
         await writeResponse(res, new Response(null, { status: 204 }), method)
@@ -322,15 +415,29 @@ export function createWebHost(options: WebHostOptions): WebHost {
         return
       }
 
-      const response = await api.handle(request)
+      if (apiPath === '/data' || apiPath.startsWith('/data/')) {
+        const dataResponse = await dataApi.handle(req, method, apiPath, token)
+        if (dataResponse) {
+          status = dataResponse.status
+          await writeResponse(res, dataResponse, method)
+          return
+        }
+      }
+
+      const response = await mounted.api.handle(webRequest())
       status = response.status
       await writeResponse(res, response, method)
     } catch (error) {
+      const failure = toHttpFailure(error)
       const message = error instanceof Error ? error.message : String(error)
-      if (!req.destroyed) log.record({ kind: 'error', action: 'request', outcome: 'error', message, path: pathname })
+      const storage = classifyStorageError(error)
+      if (failure.status >= 500) {
+        if (storage) log.record({ kind: 'storage', action: 'request', outcome: 'error', code: storage.code, path: pathname, message })
+        else log.record({ kind: 'error', action: 'request', outcome: 'error', message, path: pathname })
+      }
       if (!res.headersSent) {
-        status = 500
-        await sendJson(res, method, 500, { message: 'Something went wrong on this computer.' }).catch(() => undefined)
+        status = failure.status
+        await sendJson(res, method, failure.status, failure.body).catch(() => undefined)
       } else {
         res.destroy()
       }
@@ -345,7 +452,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
   server.headersTimeout = 60_000
   server.keepAliveTimeout = 65_000
 
-  const pruneTimer = setInterval(() => { try { auth.prune() } catch { /* best effort */ } }, 3_600_000)
+  const pruneTimer = setInterval(() => { try { mounted.auth.prune() } catch { /* best effort */ } }, 3_600_000)
   pruneTimer.unref()
 
   let listening = false
@@ -366,7 +473,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     listening = true
     const address = server.address() as AddressInfo | null
     if (address && typeof address === 'object') actualPort = address.port
-    log.record({ kind: 'server', action: 'start', outcome: 'ok', version, port: actualPort, vault_encrypted: vault.available })
+    log.record({ kind: 'server', action: 'start', outcome: 'ok', version, port: actualPort, vault_encrypted: vault.available, schema_version: targetSchema })
   }
 
   async function close(): Promise<void> {
@@ -379,16 +486,17 @@ export function createWebHost(options: WebHostOptions): WebHost {
       server.closeAllConnections?.()
     })
     observeLlm(null)
-    api.close()
+    mounted.api.close()
+    releaseHostLock(dataDir)
   }
 
   return {
     server,
     get port() { return actualPort },
     get url() { return `http://${hostForUrl}:${actualPort}` },
-    api,
+    get api() { return mounted.api },
     log,
-    auth,
+    get auth() { return mounted.auth },
     vault: { available: vault.available, source: master.source },
     passwordSource: password?.source ?? null,
     listen,

@@ -1,9 +1,10 @@
 // The routes a course and its lessons answer. `answer` runs inside the request's transaction, so everything in it is
 // synchronous; `early` takes what has a file for a body or waits on a model.
 import { BLOCK_TYPES } from '@bilimind/core'
-import { unlinkSync, writeFileSync } from 'node:fs'
+import { unlinkSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { ACCEPTED, cleanName, MAX_UPLOAD_BYTES, serveFile, sniff } from '../files.ts'
+import { writeFileAtomic } from '../storage.ts'
 import { createCourse, propose } from '../ask/propose.ts'
 import type { Reader } from '../ask/grounding.ts'
 import type { KeyState } from '../ask/asker.ts'
@@ -313,20 +314,27 @@ export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typ
     const caption = form.get('caption')
     const uuid = crypto.randomUUID()
     const stored = `${uuid}.${kind.extension}`
-    // Written before the row, so a failed write leaves no row pointing at nothing.
-    writeFileSync(join(filesDir, stored), bytes)
-    const row = store.tx(() => store.add('attachment', nodeId, {
-      uuid,
-      node_id: nodeId,
-      name: cleanName(upload.name, kind.extension),
-      path: stored,
-      mime: kind.mime,
-      bytes: bytes.length,
-      width: null,
-      height: null,
-      caption: typeof caption === 'string' && caption.trim() ? caption.trim().slice(0, 500) : null,
-      position: store.recs('attachment', nodeId).length,
-    }, uuid))
+    // Written in full before the row, so a failed write leaves no row and no half file.
+    const target = join(filesDir, stored)
+    writeFileAtomic(target, bytes)
+    let row: Rec
+    try {
+      row = store.tx(() => store.add('attachment', nodeId, {
+        uuid,
+        node_id: nodeId,
+        name: cleanName(upload.name, kind.extension),
+        path: stored,
+        mime: kind.mime,
+        bytes: bytes.length,
+        width: null,
+        height: null,
+        caption: typeof caption === 'string' && caption.trim() ? caption.trim().slice(0, 500) : null,
+        position: store.recs('attachment', nodeId).length,
+      }, uuid))
+    } catch (error) {
+      try { unlinkSync(target) } catch { /* the row failure is the one to report */ }
+      throw error
+    }
     return ok(attachmentWire(row, origin), 201)
   }
 

@@ -2,10 +2,11 @@
 // by name. The caps live in the same settings file, so the command line and this screen agree.
 import { DEFAULT_CAPS } from '@bilimind/engine/config'
 import { readLedger, spentToday } from '@bilimind/engine/ledger'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import type { KeyState } from './ask/asker.ts'
 import { Invalid } from './rules.ts'
+import { writeFileAtomic } from './storage.ts'
 import type { Store } from './store.ts'
 
 const WORDS: Record<string, string> = {
@@ -33,10 +34,8 @@ export function setCaps(configDir: string, input: Record<string, any>) {
   const file = join(configDir, 'config.json')
   const settings = readSettings(configDir)
   settings.caps = { ...settings.caps, run_usd: input.run_usd, day_usd: input.day_usd }
-  mkdirSync(dirname(file), { recursive: true })
   // Other fields are kept: the CLI reads and writes this file too.
-  writeFileSync(`${file}.tmp`, `${JSON.stringify(settings, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
-  renameSync(`${file}.tmp`, file)
+  writeFileAtomic(file, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 })
   return { run_usd: input.run_usd, day_usd: input.day_usd }
 }
 

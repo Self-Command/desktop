@@ -6,11 +6,12 @@
 // alone because the CLI reads it; the storage notice says it still holds one in plain text.
 import { DEFAULT_CAPS, DEFAULT_RESERVE_USD, PRESETS } from '@bilimind/engine/config'
 import type { EngineConfig, ProviderId } from '@bilimind/engine/contracts'
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { chmodSync, existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { KeyState } from './ask/asker.ts'
 import { Invalid } from './rules.ts'
 import { capsOf } from './spend.ts'
+import { writeFileAtomic } from './storage.ts'
 
 export const PROVIDERS = ['openrouter', 'deepseek'] as const
 type Provider = (typeof PROVIDERS)[number]
@@ -36,11 +37,8 @@ export function credentials(dataDir: string, configDir: string, vault: Vault, ba
   const file = join(dataDir, 'keys.json')
 
   function write(data: KeyFile): void {
-    mkdirSync(dirname(file), { recursive: true })
-    const tmp = `${file}.tmp`
-    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
-    renameSync(tmp, file)
-    chmodSync(file, 0o600)
+    writeFileAtomic(file, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 })
+    try { chmodSync(file, 0o600) } catch { /* Windows */ }
   }
 
   function sealed(key: string, label: string | null, createdAt = new Date().toISOString()): Stored {
