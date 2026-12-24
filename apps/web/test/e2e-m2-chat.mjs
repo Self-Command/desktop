@@ -357,7 +357,10 @@ const login = async (page) => {
   await page.getByRole('textbox', { name: /password/i }).fill(PASSWORD)
   await page.getByRole('button', { name: /^sign in$/i }).click()
 }
+/** The composer turns Send into Stop while an answer is in flight and drops Enter; wait for the turn to settle. */
+const waitIdle = (page) => page.getByRole('button', { name: 'Stop answering' }).first().waitFor({ state: 'detached', timeout: 30_000 }).catch(() => undefined)
 const ask = async (page, text) => {
+  await waitIdle(page)
   const box = page.locator('textarea[aria-label="Ask Bili"]').first()
   await box.waitFor({ timeout: 20_000 })
   await box.fill(text)
@@ -745,17 +748,18 @@ try {
       check('AC-CHAT-07 course draft arrives as a card before anything is created', !before.includes('Italian basics') && !(await pageA.locator('body').innerText()).includes('propose_course'))
       await shot(pageA, '08-course-draft')
 
-      // revise with feedback in words
+      // revise with feedback in words. The draft card is ready before the answer finishes typing: ask waits for the turn.
       const beforeRevise = requests.length
-      await pageA.locator('textarea[aria-label="Ask Bili"]').first().fill('REVISE-COURSE: make it 6 weeks and add a project')
-      await pageA.locator('textarea[aria-label="Ask Bili"]').first().press('Enter')
+      await ask(pageA, 'REVISE-COURSE: make it 6 weeks and add a project')
       const draft2 = pageA.getByRole('region', { name: 'Course draft: Italian basics in 6 weeks' }).first()
       await draft2.waitFor({ timeout: 25_000 })
       const reviseReq = requests.slice(beforeRevise).find((r) => String(r.body.messages?.[0]?.content ?? '').startsWith('You turn what a learner gives you'))
       check('AC-CHAT-07 feedback sends the current draft and the requested change to the model', Boolean(reviseReq) && String(reviseReq.body.messages.at(-1).content).includes('THE CURRENT DRAFT') && String(reviseReq.body.messages.at(-1).content).includes('add a project'))
-      check('AC-CHAT-07 revised draft replaces the old one with the new topics', (await draft2.innerText()).includes('Final project') && (await draft2.innerText()).includes('Italian basics in 6 weeks'))
+      const revisedText = await draft2.innerText()
+      check('AC-CHAT-07 revised draft replaces the old one with the new topics', revisedText.includes('Final project') && revisedText.includes('Italian basics in 6 weeks'))
 
-      // create the course
+      // create the course (once the turn has settled: Create carries the message it marks created)
+      await waitIdle(pageA)
       await draft2.getByRole('button', { name: 'Create course', exact: true }).click()
       const subjects = await until(async () => {
         const list = data(await api('GET', '/companion/subjects')) ?? []
@@ -1026,8 +1030,7 @@ try {
       await ask(pageA, 'CONTEXT alpha: hello')
       await waitText(pageA, 'Alpha answer.')
       const errorThread = pageA.url().match(/chat\/([0-9a-f-]{36})$/)?.[1] ?? ''
-      await pageA.locator('textarea[aria-label="Ask Bili"]').first().fill('FAIL-401: second turn')
-      await pageA.locator('textarea[aria-label="Ask Bili"]').first().press('Enter')
+      await ask(pageA, 'FAIL-401: second turn')
       await pageA.getByRole('alert').first().waitFor({ timeout: 15_000 })
       const keptBody = await pageA.locator('main').innerText()
       const keptThread = errorThread ? data(await api('GET', `/companion/ask/threads/${errorThread}`)) : null
@@ -1115,6 +1118,8 @@ try {
       await ask(pageA, switchQuestion)
       const switchAlert = pageA.getByRole('alert').first()
       await switchAlert.waitFor({ timeout: 25_000 })
+      // The address takes the thread's id when the answer starts: wait for it rather than assume it is already there.
+      await pageA.waitForURL(/\/app\/chat\/[0-9a-f-]{36}$/, { timeout: 15_000 })
       const switchThreadId = pageA.url().match(/chat\/([0-9a-f-]{36})$/)?.[1] ?? ''
       await switchAlert.getByRole('link', { name: 'Switch AI model' }).click()
       await pageA.waitForURL((url) => url.pathname === '/app/settings' && url.searchParams.get('section') === 'keys', { timeout: 15_000 })
@@ -1122,7 +1127,12 @@ try {
       check('AC-AI-20 unsupported capability (UI): clicking Switch AI model opens Settings at the AI key section',
         (await aiKeyTab.getAttribute('aria-current')) === 'page',
         pageA.url().replace(base, ''))
-      const switchThread = switchThreadId ? data(await api('GET', `/companion/ask/threads/${switchThreadId}`)) : null
+      const switchThread = switchThreadId
+        ? await until(async () => {
+            const thread = data(await api('GET', `/companion/ask/threads/${switchThreadId}`))
+            return (thread?.messages ?? []).length ? thread : null
+          }, 10_000, 100).catch(() => null)
+        : null
       check('AC-AI-20 unsupported capability (UI): the failed question stays stored after following the switch link',
         (switchThread?.messages ?? []).length === 1 && switchThread.messages[0].text === switchQuestion,
         `messages=${switchThread?.messages?.length ?? 0}`)
@@ -1200,8 +1210,7 @@ try {
       await shot(pageB, '14-chat-phone')
 
       // continue the conversation from the phone
-      await pageB.locator('textarea[aria-label="Ask Bili"]').first().fill('CONTEXT beta: left joins?')
-      await pageB.locator('textarea[aria-label="Ask Bili"]').first().press('Enter')
+      await ask(pageB, 'CONTEXT beta: left joins?')
       await waitText(pageB, 'Beta answer, building on alpha.', 20_000)
       check('AC-CHAT-10 the thread continues from the second device', true)
 
@@ -1234,6 +1243,12 @@ try {
       check('AC-CHAT-12 threads can be created and renamed', ['Beta topic', 'Alpha topic', 'Gamma topic'].every((t) => threadsNow.some((x) => x.title === t)), threadsNow.map((x) => x.title).join(','))
 
       // Stop the host, backdate two threads in SQLite, restart: proves history grouping + restart persistence.
+      // Take every page off the old port first: a page left open polls its own origin, which reads as an external
+      // request as soon as `base` moves to the restarted host's port.
+      await contextB?.close().catch(() => undefined)
+      contextB = null
+      pageB = null
+      await pageA.goto('about:blank')
       await stopHost()
       const { DatabaseSync } = await import('node:sqlite')
       const db = new DatabaseSync(join(dir, 'data', 'companion.db'))
@@ -1302,9 +1317,7 @@ try {
       if (kept) {
         await pageA.goto(`${base}/app/chat/${kept.id}`)
         await waitText(pageA, 'Beta answer, building on alpha.', 20_000)
-        const box = pageA.locator('textarea[aria-label="Ask Bili"]').first()
-        await box.fill('CONTEXT after restart: continue')
-        await box.press('Enter')
+        await ask(pageA, 'CONTEXT after restart: continue')
         await waitText(pageA, 'Answer to: CONTEXT after restart', 20_000)
         const afterRestart = data(await api('GET', `/companion/ask/threads/${kept.id}`))
         check('AC-CHAT-01 a thread continues after relogin/restart', (afterRestart?.messages?.length ?? 0) >= 6 && lastPrompt().includes('Beta answer, building on alpha.'), `messages=${afterRestart?.messages?.length}`)
@@ -1325,11 +1338,17 @@ try {
 
     // -------- cross-cutting: phone viewport chat flow, 0 external requests, no page errors --------
     await runSection('cross-cutting', async () => {
+      // A fresh phone context on the restarted host (the one from `devices` was closed before the restart).
+      contextB = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US' })
+      pageB = await contextB.newPage()
+      track(pageB)
+      watchPage(pageB, 'B')
       await pageB.goto(`${base}/app/chat`)
+      await pageB.waitForURL((url) => url.pathname === '/login', { timeout: 15_000 })
+      await login(pageB)
+      await pageB.waitForURL((url) => url.pathname === '/app/chat', { timeout: 15_000 })
       await pageB.getByRole('heading', { name: 'What should we learn?' }).waitFor({ timeout: 20_000 })
-      const box = pageB.locator('textarea[aria-label="Ask Bili"]').first()
-      await box.fill('Phone question about joins')
-      await box.press('Enter')
+      await ask(pageB, 'Phone question about joins')
       await waitText(pageB, 'Answer to: Phone question', 20_000)
       const layout = await pageB.evaluate(() => ({ overflow: document.documentElement.scrollWidth > window.innerWidth, w: window.innerWidth }))
       check('AC-CHAT-01 chat works in the phone viewport with no horizontal overflow', layout.overflow === false, JSON.stringify(layout))

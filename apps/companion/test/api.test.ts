@@ -256,6 +256,18 @@ describe('survival', () => {
     })).toThrow('boom')
     expect(t.store.db.prepare('SELECT count(*) AS n FROM rows').get()).toEqual(before)
   })
+
+  it('an older goal with finish_kind "none" is normalised to null on open, so a whole-row PATCH is accepted', async () => {
+    const goal = (await t.post('/companion/goals', { title: 'Italian', kind: 'self' })).data
+    // As an older build stored it.
+    t.store.db.prepare(`UPDATE rows SET body = json_set(body, '$.finish_kind', 'none') WHERE id = ?`).run(goal.id)
+    t.restart()
+    const row = (await t.get(`/companion/goals/${goal.id}`)).data
+    expect(row.finish_kind).toBeNull()
+    const patched = await t.patch(`/companion/goals/${goal.id}`, { ...row, ends_on: '2027-01-31' })
+    expect(patched.status).toBe(200)
+    expect(patched.data.ends_on).toBe('2027-01-31')
+  })
 })
 
 describe('bootstrap and changes', () => {
