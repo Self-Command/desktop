@@ -83,6 +83,7 @@ async function main(): Promise<void> {
     cspConnect: (env.BILIMIND_CSP_CONNECT ?? '').split(/\s+/).filter(Boolean),
     version: VERSION,
     accessLog: env.BILIMIND_ACCESS_LOG !== '0',
+    integrations: env.BILIMIND_YOUTUBE_API_KEY?.trim() ? { youtubeApiKey: env.BILIMIND_YOUTUBE_API_KEY.trim() } : {},
     warn: (message) => console.warn(JSON.stringify({ ts: new Date().toISOString(), level: 'warn', msg: message })),
   })
 

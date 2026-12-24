@@ -15,6 +15,7 @@ import { ACCEPTED, cleanName, MAX_UPLOAD_BYTES, serveFile, sniff } from './files
 import { lessonApi } from './lessons/routes.ts'
 import { createWriter } from './lessons/writer.ts'
 import { NOTION_PICKER_UNAVAILABLE, importNotionZip, notionStatus } from './imports/notion.ts'
+import { integrationsApi, type IntegrationOptions } from './integrations/api.ts'
 import { listNotifications, markRead } from './notifications.ts'
 import { empty, json, message, notFound, ok } from './respond.ts'
 import { removeStarterKit, seedStarterKit } from './starter.ts'
@@ -34,6 +35,8 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
 
 export { json }
 
+export type { IntegrationOptions }
+
 export interface ApiOptions {
   /** Where the database and uploaded files live. */
   dataDir: string
@@ -51,6 +54,8 @@ export interface ApiOptions {
   folders?: FolderDeps
   /** Local acceptance log: key operations only, never keys, passwords or request bodies. */
   observe?: (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => void
+  /** Third-party integrations: optional YouTube key, a Classroom source, test fetch. Absent means nothing configured. */
+  integrations?: IntegrationOptions
 }
 
 // ---------- the one local user ----------
@@ -236,6 +241,7 @@ export function createApi(options: ApiOptions) {
   const note = (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => {
     try { options.observe?.(event) } catch { /* logging must never fail the operation */ }
   }
+  const integrations = integrationsApi(store, { observe: note, ...options.integrations })
 
   /** A row of the collection, or the 404 the hosted API gives for one that isn't there. */
   function byId(collection: Collection, id: string, what = 'Not found.'): Row | Response {
@@ -256,6 +262,8 @@ export function createApi(options: ApiOptions) {
     if (proved) return proved
     const early = await lessons.early(req, method, path, origin)
     if (early) return early
+    const integrated = await integrations.early(req, method, path)
+    if (integrated) return integrated
     const fileMatch = path.match(/^\/companion-files\/([^/]+)$/)
     if (fileMatch && (method === 'GET' || method === 'HEAD')) {
       const item = byId('items', fileMatch[1]!, 'That file is no longer here.')
@@ -440,6 +448,8 @@ export function createApi(options: ApiOptions) {
     }
     if (key === 'GET /companion/imports/notion') return ok(notionStatus())
     if (path.startsWith('/companion/imports/notion/')) return message(NOTION_PICKER_UNAVAILABLE, 503)
+    const integration = integrations.answer(method, path, params, input, origin)
+    if (integration) return integration
     if (key === 'GET /companion/ask/threads') return ok(asker.threads())
     const quizMark = path.match(/^\/companion\/ask\/messages\/([^/]+)\/quiz$/)
     if (quizMark && method === 'PUT') {

@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { observeLlm } from '@bilimind/engine/llm'
-import { createApi, me } from '../../companion/merged/shell/src/api/handler.ts'
+import { createApi, me, type IntegrationOptions } from '../../companion/merged/shell/src/api/handler.ts'
 import { serveStatic } from '../../companion/merged/shell/src/main/static.ts'
 import { createAcceptanceLog, type AcceptanceLog } from './log.ts'
 import { bearerToken, createAuth, loadPassword, LoginLimiter, type PasswordConfig } from './auth.ts'
@@ -31,6 +31,8 @@ export interface WebHostOptions {
   seedStarter?: boolean
   /** Tests only: an OpenAI-compatible provider on localhost. Never read from the environment. */
   providerBaseUrl?: string
+  /** Third-party integrations: optional YouTube key, a Classroom source, test fetch. */
+  integrations?: IntegrationOptions
   /** One JSON access line per request on stdout. Off in tests. */
   accessLog?: boolean
   warn?: (message: string) => void
@@ -188,6 +190,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     observe: (event) => { log.record(event) },
     ...(options.seedStarter !== undefined ? { seedStarter: options.seedStarter } : {}),
     ...(options.providerBaseUrl ? { baseUrl: options.providerBaseUrl } : {}),
+    ...(options.integrations ? { integrations: options.integrations } : {}),
   })
   const auth = createAuth({
     db: api.store.db,

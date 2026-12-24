@@ -52,7 +52,7 @@ const checklist = (o: Opts = {}): Field =>
 const NUL = { nul: true }
 const CONFIDENCES = ['official', 'heard', 'shared', 'own']
 const COLORS = ['db', 'net', 'prg', 'mth', 'seg', 'eng', 'ita', 'c8']
-const SOURCE_KINDS = ['moodle', 'teams', 'canvas', 'ics', 'email', 'transcript', 'share', 'classmate', 'user', 'photo', 'pdf']
+const SOURCE_KINDS = ['moodle', 'teams', 'canvas', 'ics', 'email', 'transcript', 'share', 'classmate', 'user', 'photo', 'pdf', 'classroom']
 const FACT_TYPES = ['deadline.create', 'deadline.update', 'deadline.cancel', 'session.cancel', 'session.move', 'slot.create', 'note']
 
 export const RULES: Record<Exclude<Collection, 'checks'>, Record<string, Field>> = {
@@ -79,7 +79,7 @@ export const RULES: Record<Exclude<Collection, 'checks'>, Record<string, Field>>
     // A glyph key, one emoji (the picker caps input at 16 units), or `img:<28 hex>` from a logo upload (32).
     icon: text(64, NUL),
     lecturer: text(200, NUL),
-    source: oneOf(['moodle', 'canvas', 'teams', 'ics', 'manual', 'generated', 'public', 'import'], { def: 'manual' }),
+    source: oneOf(['moodle', 'canvas', 'teams', 'ics', 'manual', 'generated', 'public', 'import', 'classroom'], { def: 'manual' }),
     source_ref: text(500, NUL),
     source_url: url(2000, NUL),
     format: oneOf(['weeks', 'path'], { def: 'weeks' }),
@@ -207,7 +207,7 @@ export const RULES: Record<Exclude<Collection, 'checks'>, Record<string, Field>>
     status: oneOf(['pending', 'dismissed'], { def: 'pending' }),
   },
   connections: {
-    kind: oneOf(['ics', 'moodle', 'email', 'teams'], { req: true }),
+    kind: oneOf(['ics', 'moodle', 'email', 'teams', 'notion', 'classroom', 'mcp'], { req: true }),
     label: text(200, { req: true }),
     url: url(2000, NUL),
     site_url: url(2000, NUL),
