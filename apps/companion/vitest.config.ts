@@ -6,7 +6,8 @@ export default defineConfig({
   resolve: {
     alias: [{ find: /^.*[\\/]utils[\\/]i18n(\.ts)?$/, replacement: fileURLToPath(new URL('./merged/shell/src/i18n-shell.ts', import.meta.url)) }],
   },
-  // Each test drives the full in-process API (SQLite, HTTP fake provider, streaming); under
-  // Windows CI runner load single tests have taken 6-9 s and tripped the 5 s default.
-  test: { testTimeout: 15_000 },
+  // Each test drives the full in-process API (SQLite, HTTP fake provider, streaming). On a slow
+  // Windows CI runner tests have passed 15 s and setup hooks (same work) have passed the 10 s
+  // default, so both get 30 s; a real hang still trips the limit.
+  test: { testTimeout: 30_000, hookTimeout: 30_000 },
 })

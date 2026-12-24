@@ -275,6 +275,107 @@ describe('attachments', () => {
   })
 })
 
+describe('media attachments', () => {
+  beforeEach(withKey)
+
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  const wav = () => {
+    const b = Buffer.alloc(44)
+    b.write('RIFF', 0, 'ascii'); b.writeUInt32LE(36, 4); b.write('WAVE', 8, 'ascii'); b.write('fmt ', 12, 'ascii')
+    return b
+  }
+  const mp4 = () => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42', 'ascii'), Buffer.from('video-bytes', 'ascii')])
+  const uploadBytes = async (bytes: Buffer, name: string) => {
+    const form = new FormData()
+    form.append('file', new File([bytes], name))
+    return (await t.call('POST', '/companion/items/upload', form)).data
+  }
+  const lastUserContent = (i = 0) => provider.requests[i].body.messages.at(-1).content
+
+  it('sends an image as an image_url data URL with base64 content, not as unread', async () => {
+    const image = await uploadBytes(PNG, 'diagram.png')
+    expect(image.kind).toBe('photo')
+    answer('A small red square.')
+    const { events } = await t.ask({ message: 'What does the picture show?', attachments: [{ kind: 'file', item_id: image.id, label: 'diagram.png' }] })
+    const content = lastUserContent()
+    expect(Array.isArray(content)).toBe(true)
+    expect(content[0]).toMatchObject({ type: 'text' })
+    expect(content[0].text).toContain('MEDIA ATTACHED TO THIS MESSAGE')
+    expect(content[0].text).toContain('diagram.png (image)')
+    expect(content[0].text).not.toContain('COULD NOT BE READ')
+    expect(content[1]).toEqual({ type: 'image_url', image_url: { url: `data:image/png;base64,${PNG.toString('base64')}` } })
+    expect(done(events).message.text).toBe('A small red square.')
+  })
+
+  it('sends audio as input_audio base64 and video as a video_url data URL', async () => {
+    const audio = await uploadBytes(wav(), 'lecture.wav')
+    answer('It says hello.')
+    await t.ask({ message: 'What does the recording say?', attachments: [{ kind: 'file', item_id: audio.id, label: 'lecture.wav' }] })
+    const audioContent = lastUserContent()
+    expect(audioContent).toContainEqual({ type: 'input_audio', input_audio: { data: wav().toString('base64'), format: 'wav' } })
+    expect(audioContent[0].text).toContain('lecture.wav (audio)')
+    expect(audioContent[0].text).not.toContain('COULD NOT BE READ')
+
+    const video = await uploadBytes(mp4(), 'clip.mp4')
+    answer('A short clip.')
+    await t.ask({ message: 'What happens in the video?', attachments: [{ kind: 'file', item_id: video.id, label: 'clip.mp4' }] })
+    const videoContent = lastUserContent(1)
+    expect(videoContent).toContainEqual({ type: 'video_url', video_url: { url: `data:video/mp4;base64,${mp4().toString('base64')}` } })
+    expect(videoContent[0].text).not.toContain('COULD NOT BE READ')
+  })
+
+  it('keeps media with the thread on later turns', async () => {
+    const image = await uploadBytes(PNG, 'diagram.png')
+    answer('A red square.')
+    const first = await t.ask({ message: 'What does the picture show?', attachments: [{ kind: 'file', item_id: image.id, label: 'diagram.png' }] })
+    const threadId = done(first.events).thread_id
+    answer('It is red.')
+    await t.ask({ message: 'And what colour is it?', thread_id: threadId })
+    const content = lastUserContent(1)
+    expect(content).toContainEqual({ type: 'image_url', image_url: { url: `data:image/png;base64,${PNG.toString('base64')}` } })
+    expect(content[0].text).not.toContain('COULD NOT BE READ')
+  })
+
+  it('returns an explicit unsupported-capability category when the model refuses media, and the same question can be retried', async () => {
+    const image = await uploadBytes(PNG, 'diagram.png')
+    const attachment = { kind: 'file', item_id: image.id, label: 'diagram.png' }
+    replies.push({ status: 400, error: 'messages[1].content[1].type: unsupported content type image_url' })
+    const first = await t.ask({ message: 'What does the picture show?', attachments: [attachment] })
+    const error = first.events.at(-1)!
+    expect(error.event).toBe('error')
+    expect(first.events.some((e) => e.event === 'done')).toBe(false)
+    expect(error.data).toMatchObject({
+      category: 'unsupported_capability',
+      capability: 'image',
+      capabilities: ['image'],
+      retryable: true,
+      provider: 'deepseek',
+      model: 'deepseek-flash',
+      switch: { route: '/app/settings?section=keys', label: 'Switch AI model' },
+    })
+    expect(error.data.message).toMatch(/can't read images/)
+    const threadId = first.events[0]!.data.thread_id
+    expect((await t.get(`/companion/ask/threads/${threadId}`)).data.messages).toHaveLength(1)
+
+    answer('Now I can see the red square.')
+    const retried = await t.ask({ message: 'What does the picture show?', thread_id: threadId, attachments: [attachment] })
+    expect(done(retried.events).message.text).toBe('Now I can see the red square.')
+    expect((await t.get(`/companion/ask/threads/${threadId}`)).data.messages.map((m: any) => m.role)).toEqual(['user', 'assistant'])
+  })
+
+  it('refuses an audio format the provider cannot take, and an oversized file, before calling the model', async () => {
+    const ogg = Buffer.concat([Buffer.from('OggS', 'ascii'), Buffer.alloc(32)])
+    const audio = await uploadBytes(ogg, 'voice.ogg')
+    const refused = await t.ask({ message: 'Listen', attachments: [{ kind: 'file', item_id: audio.id, label: 'voice.ogg' }] })
+    expect(refused.events.at(-1)).toMatchObject({ event: 'error', data: { category: 'unsupported_media_format', capability: 'audio', retryable: false } })
+
+    const big = await uploadBytes(Buffer.concat([PNG, Buffer.alloc(8 * 1024 * 1024)]), 'huge.png')
+    const tooBig = await t.ask({ message: 'Look', attachments: [{ kind: 'file', item_id: big.id, label: 'huge.png' }] })
+    expect(tooBig.events.at(-1)).toMatchObject({ event: 'error', data: { category: 'attachment_too_large', capability: 'image', retryable: false } })
+    expect(provider.requests).toHaveLength(0)
+  })
+})
+
 describe('attempt first', () => {
   beforeEach(withKey)
 
@@ -368,6 +469,117 @@ describe('actions', () => {
     expect(inProgress('[{"type":"quiz","questions":[{"q":"Q1","a":"secret"},{"q":"Q2"')).toEqual([{ type: 'quiz', questions: [{ q: 'Q1', a: '' }, { q: 'Q2', a: '' }] }])
     expect(inProgress('[{"type":"create_page","title":"N","markdown":"# H","subject_id":"S1"')).toEqual([{ type: 'create_page', title: 'N', markdown: '# H' }])
     expect(inProgress('[{"type":"propose_course"},{"type":"attempt_first"}]')).toEqual([])
+  })
+})
+
+describe('quiz marks', () => {
+  beforeEach(withKey)
+
+  const TWO = [
+    { q: 'What does an inner join keep?', a: 'Only matching rows.' },
+    { q: 'What does a left join keep?', a: 'All rows of the left table.' },
+  ]
+  const quizOf = () => `Your quiz is ready.\n\`\`\`actions\n${JSON.stringify([{ type: 'quiz', subject_id: null, questions: TWO }])}\n\`\`\``
+
+  async function quizThread() {
+    answer(quizOf())
+    const { events } = await t.ask({ message: 'Quiz me on joins' })
+    const { thread_id: threadId, message } = done(events)
+    return { threadId, message }
+  }
+
+  it('an unanswered quiz reads as empty marks and zero score, and a PUT lands on the thread for every device', async () => {
+    const { threadId, message } = await quizThread()
+    expect(message.actions[0]).toEqual({
+      type: 'quiz',
+      subject_id: null,
+      questions: TWO,
+      marks: [],
+      score: { got: 0, total: 2 },
+      answered_at: null,
+    })
+
+    const put = await t.call('PUT', `/companion/ask/messages/${message.id}/quiz`, { marks: ['got', 'missed'] })
+    expect(put.status).toBe(200)
+    expect(put.data).toMatchObject({ message_id: message.id, action_index: 0, marks: ['got', 'missed'], score: { got: 1, total: 2 } })
+    expect(put.data.answered_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/)
+
+    const onThread = (await t.get(`/companion/ask/threads/${threadId}`)).data.messages[1].actions[0]
+    expect(onThread).toEqual({
+      type: 'quiz',
+      subject_id: null,
+      questions: TWO,
+      marks: ['got', 'missed'],
+      score: { got: 1, total: 2 },
+      answered_at: put.data.answered_at,
+    })
+
+    // The database, not process memory: reopening the app reads the same sheet.
+    t.restart()
+    const reopened = (await t.get(`/companion/ask/threads/${threadId}`)).data.messages[1].actions[0]
+    expect(reopened).toMatchObject({ marks: ['got', 'missed'], score: { got: 1, total: 2 }, answered_at: put.data.answered_at })
+  })
+
+  it('keeps a part-answered quiz as a prefix, replays an identical PUT unchanged, and clears on Again', async () => {
+    const { threadId, message } = await quizThread()
+    const path = `/companion/ask/messages/${message.id}/quiz`
+    const first = await t.call('PUT', path, { marks: ['got'] })
+    expect(first.data).toMatchObject({ marks: ['got'], score: { got: 1, total: 2 } })
+    const replay = await t.call('PUT', path, { marks: ['got'] })
+    expect(replay.status).toBe(200)
+    expect(replay.data).toEqual(first.data)
+
+    const cleared = await t.call('PUT', path, { marks: [] })
+    expect(cleared.data).toMatchObject({ marks: [], score: { got: 0, total: 2 }, answered_at: null })
+    const stored = (await t.get(`/companion/ask/threads/${threadId}`)).data.messages[1].actions[0]
+    expect(stored).toMatchObject({ marks: [], answered_at: null })
+  })
+
+  it('refuses bad marks, wrong targets and unknown messages in the ask routes’ own shapes', async () => {
+    const { threadId, message } = await quizThread()
+    const path = `/companion/ask/messages/${message.id}/quiz`
+    for (const body of [{}, { marks: 'got' }, { marks: ['yes'] }, { marks: ['got', 'missed', 'got'] }]) {
+      const res = await t.call('PUT', path, body)
+      expect(res.status).toBe(422)
+      expect(res.json.errors.marks).toHaveLength(1)
+      expect(res.json.message).toBe(res.json.errors.marks[0])
+    }
+    expect((await t.call('PUT', path, null)).status).toBe(422)
+    expect((await t.call('PUT', path, { marks: [], action_index: -1 })).status).toBe(422)
+    expect((await t.call('PUT', path, { marks: [], action_index: '0' })).status).toBe(422)
+    expect((await t.call('PUT', path, { marks: [], action_index: 9 })).status).toBe(404)
+
+    const missing = await t.call('PUT', `/companion/ask/messages/${uuid()}/quiz`, { marks: [] })
+    expect([missing.status, missing.json.message]).toEqual([404, 'Message not found.'])
+    expect((await t.call('PUT', '/companion/ask/messages/not-a-uuid/quiz', { marks: [] })).status).toBe(404)
+
+    answer('Plain answer.')
+    const plain = done((await t.ask({ message: 'Just tell me' })).events).message
+    const noQuiz = await t.call('PUT', `/companion/ask/messages/${plain.id}/quiz`, { marks: [] })
+    expect([noQuiz.status, noQuiz.json.message]).toEqual([404, 'Quiz not found.'])
+
+    // A deleted thread's message is gone, so its quiz cannot be marked or read.
+    await t.del(`/companion/ask/threads/${threadId}`)
+    const gone = await t.call('PUT', path, { marks: ['got'] })
+    expect([gone.status, gone.json.message]).toEqual([404, 'Message not found.'])
+  })
+
+  it('addresses one of two quizzes on a message by action_index, and asks which when omitted', async () => {
+    answer(`Two quizzes.\n\`\`\`actions\n${JSON.stringify([
+      { type: 'quiz', subject_id: null, questions: [{ q: 'Q1', a: 'A1' }] },
+      { type: 'quiz', subject_id: null, questions: [{ q: 'Q2', a: 'A2' }, { q: 'Q3', a: 'A3' }] },
+    ])}\n\`\`\``)
+    const { thread_id: threadId, message } = done((await t.ask({ message: 'Two quizzes' })).events)
+    const path = `/companion/ask/messages/${message.id}/quiz`
+    const ambiguous = await t.call('PUT', path, { marks: ['got'] })
+    expect(ambiguous.status).toBe(422)
+    expect(ambiguous.json.errors.action_index).toHaveLength(1)
+
+    expect((await t.call('PUT', path, { action_index: 0, marks: ['got'] })).data).toMatchObject({ action_index: 0, score: { got: 1, total: 1 } })
+    expect((await t.call('PUT', path, { action_index: 1, marks: ['missed'] })).data).toMatchObject({ action_index: 1, score: { got: 0, total: 2 } })
+    const actions = (await t.get(`/companion/ask/threads/${threadId}`)).data.messages[1].actions
+    expect(actions[0]).toMatchObject({ marks: ['got'], score: { got: 1, total: 1 } })
+    expect(actions[1]).toMatchObject({ marks: ['missed'], score: { got: 0, total: 2 } })
   })
 })
 

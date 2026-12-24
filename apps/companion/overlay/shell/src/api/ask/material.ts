@@ -1,9 +1,11 @@
 // What an answer reads: the words in an item, the chat's attachments, a link or a calendar feed. Long material is cut
 // into excerpts, so a citation can point at the paragraph that backs a sentence.
-import { extractFile } from '@bilimind/engine/ingest/index'
+import { chunkSections, extractFile } from '@bilimind/engine/ingest/index'
 import { htmlToSections } from '@bilimind/engine/ingest/html'
+import type { Chunk } from '@bilimind/core'
 import { basename, join } from 'node:path'
 import { publicFetch } from './public-fetch.ts'
+import { mediaKindOf, readMedia, type MediaAttachment } from './media.ts'
 import type { Row, Store } from '../store.ts'
 import { dayKey } from '../../../../app/companion/time.ts'
 
@@ -39,6 +41,7 @@ const LINK_CHARS = 24_000
 const LINK_BYTES = 4_000_000
 const CALENDAR_EVENTS = 200
 const LINK_TTL_MS = 2 * 3_600_000
+const SOURCE_KINDS = ['file', 'recording', 'page', 'link']
 const DECK_MIMES = [
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   'application/vnd.openxmlformats-officedocument.presentationml.slideshow',
@@ -232,7 +235,7 @@ export function materialReader(store: Store, filesDir: string, fetcher: typeof f
    * One with nothing readable is named in `unread`, so the answer can say so instead of pretending.
    */
   async function attached(list: Record<string, any>[], terms: string[], status: (text: string) => void) {
-    if (!list.length) return { excerpts: [] as Pair[], unread: [] as string[], itemIds: [] as string[] }
+    if (!list.length) return { excerpts: [] as Pair[], unread: [] as string[], itemIds: [] as string[], media: [] as MediaAttachment[] }
     const first = list[0]!
     status(list.length === 1 && ['file', 'note', 'link', 'calendar'].includes(first.kind)
       ? `Reading ${String(first.label ?? 'your attachment').slice(0, 60)}…`
@@ -240,6 +243,8 @@ export function materialReader(store: Store, filesDir: string, fetcher: typeof f
     const bySource: Pair[][] = []
     const unread: string[] = []
     const itemIds: string[] = []
+    const media: MediaAttachment[] = []
+    let mediaBytes = 0
     let texts = 0
     for (const a of list) {
       const label = String(a.label ?? 'Attachment')
@@ -248,6 +253,15 @@ export function materialReader(store: Store, filesDir: string, fetcher: typeof f
         const item = store.get('items', a.item_id)
         if (item) {
           itemIds.push(item.id)
+          const kind = mediaKindOf(String(item.meta?.mime ?? a.mime ?? ''))
+          if (kind) {
+            const found = readMedia(item, filesDir, label, kind, mediaBytes)
+            if (found) {
+              media.push(found)
+              mediaBytes += found.bytes
+              continue
+            }
+          }
           pairs = (await excerpts([item], PER_SOURCE, PER_SOURCE)).map((e): Pair => {
             const place = placeOf(e)
             return [e, { kind: 'item', id: item.id, label: `${e.title}${place ? ` · ${place}` : ''}`, at_seconds: e.atSeconds ?? null, subject_id: item.subject_id ?? null }]
@@ -265,7 +279,7 @@ export function materialReader(store: Store, filesDir: string, fetcher: typeof f
       if (pairs.length) bySource.push(pairs)
       else unread.push(label)
     }
-    return { excerpts: fit(bySource, terms), unread, itemIds }
+    return { excerpts: fit(bySource, terms), unread, itemIds, media }
   }
 
   /** All of an item's words, with each page or slide marked: what a course is drafted from. */
@@ -284,7 +298,35 @@ export function materialReader(store: Store, filesDir: string, fetcher: typeof f
   /** What a link was read as, without fetching it again. */
   const linkInfo = (url: string) => links.get(url)?.page ?? null
 
-  return { excerpts, attached, readLink, itemText, linkInfo }
+  /** The grounding chunks of the files and links a course was made from, numbered like an ingest from 1. */
+  async function sourceChunks(items: Row[]): Promise<Chunk[]> {
+    const pool: Chunk[] = []
+    let materialId = 0
+    let firstId = 1
+    for (const item of items) {
+      if (!SOURCE_KINDS.includes(String(item.kind))) continue
+      const title = String(item.title ?? '').trim()
+      let parts: { locator: string | null; page: number | null; text: string }[] = []
+      if (item.kind === 'file') {
+        const deck = isDeck(item)
+        parts = (await sections(item)).map((s) => ({ locator: s.n !== null ? `${deck ? 'Slide' : 'Page'} ${s.n}` : null, page: s.n, text: s.text }))
+      }
+      if (!parts.length) {
+        const text = item.kind === 'recording' && Array.isArray(item.meta?.transcript)
+          ? item.meta.transcript.map((s: any) => (typeof s?.text === 'string' ? s.text : '')).join(' ').trim()
+          : String(item.preview ?? '').trim()
+        if (text) parts = [{ locator: null, page: null, text }]
+      }
+      if (!parts.length) continue
+      materialId++
+      const mine = chunkSections({ material_id: materialId, title }, parts, firstId)
+      firstId += mine.length
+      pool.push(...mine)
+    }
+    return pool
+  }
+
+  return { excerpts, attached, readLink, itemText, linkInfo, sourceChunks }
 }
 
 export function shortUrl(url: string): string {

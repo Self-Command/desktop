@@ -63,9 +63,11 @@ export function nodeBrief(n: NodeForPrompt, mandatory: readonly BlockType[], all
   if (!allowsCode) { kinds = kinds.filter(k => k !== 'code'); optional = optional.filter(t => t !== 'code'); }
   L.push(`- ASSESSMENT KINDS THAT SUIT IT: ${kinds.join(', ')}`);
   if (optional.length) L.push(`- OPTIONAL FORMATS you may add 1–3 of: ${optional.join(', ')}`);
-  if (allowsCode && offersCode) {
+  // A course that allows code is not always a coding course: only one with a language gets pushed to write an exercise.
+  const coding = allowsCode && !!codeLanguage;
+  if (coding && offersCode) {
     L.push('- CODE PRACTICE — this IS a coding course and this lesson is a natural place to write code, so include a `code` block: a hands-on exercise where the learner writes and RUNS real code. Pick the `mode` that matches the skill this lesson teaches, and set it in the language the course teaches — the sandbox runs python, javascript, sql and html, and nothing else. Give it a concrete task, minimal starter code carrying the shape to complete, and 2–4 `tests`. A code-appropriate lesson the learner only reads is half-taught.');
-    if (codeLanguage) L.push(`- THIS COURSE ALREADY SETS ITS EXERCISES IN \`${codeLanguage}\` — stay in it unless this lesson is specifically about another language.`);
+    L.push(`- THIS COURSE ALREADY SETS ITS EXERCISES IN \`${codeLanguage}\` — stay in it unless this lesson is specifically about another language.`);
   }
   if (mandatory.length) L.push('', `- MANDATORY FORMATS — every one of these MUST be a block in your reply: ${mandatory.join(', ')}`);
   return 'THE NODE YOU ARE WRITING\n' + L.join('\n');

@@ -14,7 +14,7 @@
 // - Ledger check before every HTTP attempt, ledger record + ctx.spend after every billed reply, cache by
 //   sha256(provider:model:mode + messages) unless ctx.noCache. A cache hit costs $0.
 import { BilimindError } from './contracts.ts';
-import type { CallJson, Ctx, EngineConfig, LlmRequest, LlmResult, ProviderId } from './contracts.ts';
+import type { CallJson, ContentPart, Ctx, EngineConfig, LlmRequest, LlmResult, MediaCapability, ProviderId } from './contracts.ts';
 import { clientHeader, keyHint, loadConfig, needsKey, providerLabel, redact } from './config.ts';
 import { checkBudget, recordSpend, round6 } from './ledger.ts';
 import { cacheGet, cacheKey, cacheSet } from './cache.ts';
@@ -329,7 +329,26 @@ ${content.slice(0, 200_000)}`);
 }
 
 // ---------------------------------------------------------------- the call
-export type Msg = { role: 'system' | 'user' | 'assistant'; content: string };
+export type Msg = { role: 'system' | 'user' | 'assistant'; content: string | ContentPart[] };
+
+/** Rough input size in characters: text as written, media as a fixed estimate instead of its whole base64. */
+export function contentChars(content: Msg['content']): number {
+  if (typeof content === 'string') return content.length;
+  return content.reduce((n, p) => n + (p.type === 'text' ? p.text.length : p.type === 'image_url' ? 8_000 : p.type === 'input_audio' ? 12_000 : 16_000), 0);
+}
+
+function mediaKindsIn(messages: Msg[]): MediaCapability[] {
+  const kinds = new Set<MediaCapability>();
+  for (const m of messages) {
+    if (!Array.isArray(m.content)) continue;
+    for (const part of m.content) {
+      if (part.type === 'image_url') kinds.add('image');
+      else if (part.type === 'input_audio') kinds.add('audio');
+      else if (part.type === 'video_url') kinds.add('video');
+    }
+  }
+  return [...kinds];
+}
 
 interface CachedReply { data: unknown; model: string; provider: ProviderId; usage: LlmResult<unknown>['usage'] }
 
@@ -478,6 +497,7 @@ export interface LlmObservation {
   duration_ms?: number
   /** Refused before reaching the provider: a cap, the reserve floor, or no key. */
   blocked?: boolean
+  category?: string
   message?: string
 }
 let llmObserver: ((o: LlmObservation) => void) | null = null
@@ -498,7 +518,7 @@ const callJsonCore: CallJson = async <T = unknown>(ctx: Ctx, req: LlmRequest): P
   let system = req.system.trim();
   if (req.schema) system += '\n\n' + outputContract(describeSchema(req.schema));
   else if (!/json/i.test(system + req.user)) system += '\n\nReply with ONE JSON object and nothing else.';
-  const base: Msg[] = [{ role: 'system', content: system }, { role: 'user', content: req.user }];
+  const base: { role: 'system' | 'user'; content: string }[] = [{ role: 'system', content: system }, { role: 'user', content: req.user }];
   const key = cacheKey(`${cfg.provider}:${model}:${thinking ? 'think' : 'plain'}`, base);
   const t0 = Date.now();
 
@@ -515,7 +535,7 @@ const callJsonCore: CallJson = async <T = unknown>(ctx: Ctx, req: LlmRequest): P
   const usage = { prompt_tokens: 0, completion_tokens: 0, reasoning_tokens: 0 };
   let cost = 0, attempts = 0, corrected = false, restarted = false, paramRetry = false;
   const dropped = new Set<string>();
-  let messages = base;
+  let messages: Msg[] = base;
   let lastErrors: string[] = [];
   let lastFailure: BilimindError | null = null;
   let servedModel = model;
@@ -526,7 +546,7 @@ const callJsonCore: CallJson = async <T = unknown>(ctx: Ctx, req: LlmRequest): P
 
   while (attempts < MAX_ATTEMPTS) {
     attempts++;
-    const chars = messages.reduce((n, m) => n + m.content.length, 0);
+    const chars = messages.reduce((n, m) => n + contentChars(m.content), 0);
     await checkBudget(ctx, cfg, estimateCost(cfg.provider, model, chars, maxTokens, thinking));
 
     let res: Response;
@@ -640,7 +660,7 @@ export const callJson: CallJson = async <T = unknown>(ctx: Ctx, req: LlmRequest)
   } catch (error) {
     const message = redact(error instanceof Error ? error.message : String(error)).slice(0, 300);
     observed({ ok: false, stage: req.stage, provider: cfg.provider, model, duration_ms: Date.now() - t0,
-      blocked: REFUSED.test(message), message });
+      blocked: REFUSED.test(message), category: error instanceof BilimindError ? error.category : undefined, message });
     throw error;
   }
 };
@@ -689,11 +709,37 @@ function isCertError(e: unknown): boolean {
 
 /** The learner reads these, in a chat on their own key: what happened and what to do, never "on our side". */
 function streamFailure(who: string, status: number): BilimindError {
-  if (status === 401 || status === 403) return new BilimindError(`${who} did not accept your key. Check it in Settings.`);
-  if (status === 402) return new BilimindError(`Your ${who} balance is empty. Top it up, or add another key in Settings.`);
-  if (status === 429) return new BilimindError(`${who} is busy right now. Try again in a minute.`);
-  if (status >= 500) return new BilimindError(`${who} had a problem answering. Try again in a minute.`);
-  return new BilimindError(`${who} refused the question (${status}). Try a shorter question.`);
+  if (status === 401 || status === 403) return new BilimindError(`${who} did not accept your key. Check it in Settings.`, undefined, { category: 'auth', details: { retryable: false } });
+  if (status === 402) return new BilimindError(`Your ${who} balance is empty. Top it up, or add another key in Settings.`, undefined, { category: 'balance', details: { retryable: false } });
+  if (status === 429) return new BilimindError(`${who} is busy right now. Try again in a minute.`, undefined, { category: 'rate_limit', details: { retryable: true } });
+  if (status >= 500) return new BilimindError(`${who} had a problem answering. Try again in a minute.`, undefined, { category: 'provider_error', details: { retryable: true } });
+  return new BilimindError(`${who} refused the question (${status}). Try a shorter question.`, undefined, { category: 'content_refusal', details: { retryable: true } });
+}
+
+const CAPABILITY_WORDS = /\b(image|images|image_url|vision|visual|photo|picture|audio|input_audio|sound|video|video_url|media|multimodal|modality|attachment)\b/i;
+const CONTENT_SHAPE_WORDS = /\b(content[ _-]?(?:part|type|block|item)|untagged\s+enum|variant|sequence|expected\s+a?\s*string|must\s+be\s+a?\s*string|deserialize)\b/i;
+const UNSUPPORTED_WORDS = /\b(unsupported|not\s+supported|does\s*n[o']?t\s+support|do\s+not\s+support|not\s+accept|can'?t\s+accept|cannot\s+accept|refus\w*|invalid|unknown|unrecognized|not\s+allowed|only\s+(?:supports?\s+)?text|text[- ]only|no\s+support|expected\s+a?\s*string|must\s+be\s+a?\s*string|deserialize|untagged\s+enum|variant|sequence)\b/i;
+const POLICY_WORDS = /\b(content\s+policy|policy\s+violation|moderation|safety|blocked|flagged|prohibited|violat\w*)\b/i;
+const CAPABILITY_WORD: Record<MediaCapability, string> = { image: 'images', audio: 'audio recordings', video: 'video clips' };
+
+/**
+ * A 400/415/422 whose body names a media content part the model cannot take: the learner gets an explicit category,
+ * a reason and the settings path to a model that supports it, never a generic "refused the question".
+ */
+function capabilityFailure(cfg: EngineConfig, model: string, messages: Msg[], status: number, detail: string): BilimindError | null {
+  if (status !== 400 && status !== 415 && status !== 422) return null;
+  const kinds = mediaKindsIn(messages);
+  if (!kinds.length) return null;
+  const said = errorMessage(detail) || detail;
+  const mentionsMedia = CAPABILITY_WORDS.test(said) || (/\b(content|message)\b/i.test(said) && CONTENT_SHAPE_WORDS.test(said));
+  if (status !== 415 && !(mentionsMedia && UNSUPPORTED_WORDS.test(said) && !POLICY_WORDS.test(said))) return null;
+  const names = kinds.map((k) => CAPABILITY_WORD[k]);
+  const list = names.length === 1 ? names[0]! : names.length === 2 ? `${names[0]} or ${names[1]}` : `${names.slice(0, -1).join(', ')}, or ${names.at(-1)}`;
+  return new BilimindError(
+    `The model ${model} can't read ${list}. Switch to a model that supports ${list} in Settings → AI key, then press Try again.`,
+    undefined,
+    { category: 'unsupported_capability', details: { retryable: true, capability: kinds[0]!, capabilities: kinds, provider: cfg.provider, model, switch: { route: '/app/settings?section=keys', label: 'Switch AI model' } } },
+  );
 }
 
 /**
@@ -703,7 +749,7 @@ function streamFailure(who: string, status: number): BilimindError {
  */
 async function streamChatCore(cfg: EngineConfig, req: StreamRequest): Promise<StreamResult> {
   const who = providerLabel(cfg.provider);
-  if (!cfg.apiKey && needsKey(cfg.provider)) throw new BilimindError(`No ${who} API key found.`, 'Add one in Settings.');
+  if (!cfg.apiKey && needsKey(cfg.provider)) throw new BilimindError(`No ${who} API key found.`, 'Add one in Settings.', { category: 'auth', details: { retryable: false } });
   const model = req.model ?? cfg.models.fast;
   const url = `${cfg.baseUrl}/chat/completions`;
   const timeoutMs = Number(process.env.BILIMIND_LLM_TIMEOUT_MS) || 240_000;
@@ -711,7 +757,7 @@ async function streamChatCore(cfg: EngineConfig, req: StreamRequest): Promise<St
   const drop = new Set<string>();
   let doFetch: typeof fetch = fetch;
   let text = '';
-  let failure: BilimindError = new BilimindError(`Could not reach ${who}. Check the internet connection and try again.`);
+  let failure: BilimindError = new BilimindError(`Could not reach ${who}. Check the internet connection and try again.`, undefined, { category: 'network', details: { retryable: true } });
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     let res: Response;
@@ -725,12 +771,15 @@ async function streamChatCore(cfg: EngineConfig, req: StreamRequest): Promise<St
     } catch (e) {
       if (req.signal?.aborted) throw e;
       if (req.fallbackFetch && doFetch !== req.fallbackFetch && isCertError(e)) { doFetch = req.fallbackFetch; attempt--; continue; }
-      if (isCertError(e)) failure = new BilimindError(`This network blocked the secure connection to ${who}. Try another network.`);
+      if (isCertError(e)) failure = new BilimindError(`This network blocked the secure connection to ${who}. Try another network.`, undefined, { category: 'network', details: { retryable: true } });
+      else if ((e as { name?: string }).name === 'TimeoutError') failure = new BilimindError(`Could not reach ${who}. Check the internet connection and try again.`, undefined, { category: 'timeout', details: { retryable: true } });
       await sleep(backoffMs(attempt));
       continue;
     }
     if (!res.ok || !res.body) {
       const detail = await res.text().catch(() => '');
+      const unsupported = capabilityFailure(cfg, model, req.messages, res.status, detail);
+      if (unsupported) throw unsupported;
       failure = streamFailure(who, res.status);
       if (res.status === 400) {
         const param = STREAM_OPTIONAL.find(([k, re]) => !drop.has(k) && re.test(detail))?.[0];
@@ -755,7 +804,7 @@ async function streamChatCore(cfg: EngineConfig, req: StreamRequest): Promise<St
       if (raw === '[DONE]') { finished = true; return; }
       let chunk: { choices?: { delta?: { content?: string | null } }[]; usage?: RawUsage; model?: string; error?: unknown };
       try { chunk = JSON.parse(raw) as typeof chunk; } catch { return; }
-      if (chunk.error) throw new BilimindError(`${who} stopped while answering. Try again.`);
+      if (chunk.error) throw new BilimindError(`${who} stopped while answering. Try again.`, undefined, { category: 'provider_error', details: { retryable: true } });
       if (chunk.usage) usage = chunk.usage;
       if (typeof chunk.model === 'string' && chunk.model) served = chunk.model;
       const piece = chunk.choices?.[0]?.delta?.content;
@@ -776,18 +825,18 @@ async function streamChatCore(cfg: EngineConfig, req: StreamRequest): Promise<St
       if (buffer.trim()) onLine(buffer.trim());
     } catch (e) {
       if (req.signal?.aborted || e instanceof BilimindError) throw e;
-      if (text) throw new BilimindError('The answer was cut off. Try again.');
+      if (text) throw new BilimindError('The answer was cut off. Try again.', undefined, { category: 'interrupted', details: { retryable: true } });
       await sleep(backoffMs(attempt));
       continue;
     } finally {
       reader.cancel().catch(() => undefined);
     }
 
-    if (!text) { failure = new BilimindError(`${who} sent an empty answer. Try again.`); await sleep(backoffMs(attempt)); continue; }
+    if (!text) { failure = new BilimindError(`${who} sent an empty answer. Try again.`, undefined, { category: 'empty_answer', details: { retryable: true } }); await sleep(backoffMs(attempt)); continue; }
 
     const at = res.headers.get('date');
     const billed: RawUsage = usage ?? {
-      prompt_tokens: Math.ceil(req.messages.reduce((n, m) => n + m.content.length, 0) / 3.2),
+      prompt_tokens: Math.ceil(req.messages.reduce((n, m) => n + contentChars(m.content), 0) / 3.2),
       completion_tokens: Math.ceil(text.length / 3.2),
     };
     const cost = round6(costOf(cfg.provider, model, billed, at ? new Date(at) : null));
@@ -813,7 +862,7 @@ export async function streamChat(cfg: EngineConfig, req: StreamRequest): Promise
     if (req.signal?.aborted) throw error;
     const message = redact(error instanceof Error ? error.message : String(error)).slice(0, 300);
     observed({ ok: false, stage: req.stage, provider: cfg.provider, model, duration_ms: Date.now() - t0,
-      blocked: REFUSED.test(message), message });
+      blocked: REFUSED.test(message), category: error instanceof BilimindError ? error.category : undefined, message });
     throw error;
   }
 }

@@ -20,12 +20,42 @@ import type {
 } from '@bilimind/core';
 
 // ---------- shared ----------
+export type ErrorCategory =
+  | 'auth' | 'balance' | 'rate_limit' | 'provider_error' | 'content_refusal'
+  | 'timeout' | 'network' | 'empty_answer' | 'interrupted' | 'budget'
+  | 'unsupported_capability' | 'attachment_too_large' | 'unsupported_media_format' | 'internal';
+
+export type MediaCapability = 'image' | 'audio' | 'video';
+
+/** A chat content part sent to an OpenAI-compatible provider. Media parts carry base64 data, never a URL to the internet. */
+export type ContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+  | { type: 'input_audio'; input_audio: { data: string; format: string } }
+  | { type: 'video_url'; video_url: { url: string } };
+
+export interface ErrorDetails {
+  /** Whether repeating the same turn can succeed once the user acts on the message. */
+  retryable?: boolean;
+  capability?: MediaCapability;
+  capabilities?: MediaCapability[];
+  provider?: string;
+  model?: string;
+  /** Where the learner switches to a model that supports the missing capability. */
+  switch?: { route: string; label: string };
+  [key: string]: unknown;
+}
+
 export class BilimindError extends Error {
   hint: string | undefined;
-  constructor(message: string, hint?: string) {
+  category: ErrorCategory | undefined;
+  details: ErrorDetails | undefined;
+  constructor(message: string, hint?: string, opts?: { category?: ErrorCategory; details?: ErrorDetails }) {
     super(message);
     this.name = 'BilimindError';
     this.hint = hint;
+    this.category = opts?.category;
+    this.details = opts?.details;
   }
 }
 
