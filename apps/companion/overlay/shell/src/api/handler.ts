@@ -1,7 +1,7 @@
 // The /api contract the SPA already speaks, answered in-process: one (Request) => Response, handed to the app://
 // protocol by main. No port, so nothing else on this computer can reach it. Same shapes as the hosted API.
 import { BilimindError } from '@bilimind/engine/contracts'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, unlinkSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { computeReadiness } from '../../../app/companion/readiness.ts'
 import { currentZone, dayKey, setZone, shiftDay } from '../../../app/companion/time.ts'
@@ -28,7 +28,8 @@ import { rebuild } from './planner.ts'
 import { Invalid, UUID } from './rules.ts'
 import { createRow, deleteRow, instantOf, isWritable, listRows, updateRow, validated, wire, worldOf } from './rows.ts'
 import { ORIGIN } from './origin.ts'
-import { COLLECTIONS, openStore, wireTime, type Collection, type Row, type Store } from './store.ts'
+import { classifyStorageError, writeFileAtomic } from './storage.ts'
+import { COLLECTIONS, openStore, wireTime, type Collection, type Migration, type Row, type Store } from './store.ts'
 import { todayView } from './today.ts'
 import { unfurlLink, hostOf } from './unfurl.ts'
 import { usageView } from './usage.ts'
@@ -70,6 +71,8 @@ export interface ApiOptions {
   disableFts?: boolean
   /** Tests only: a virtual clock for calendar feeds/imports. */
   now?: () => number
+  /** Tests only: a different migration list, to exercise an upgrade or a failed migration. */
+  migrations?: Migration[]
 }
 
 // ---------- the one local user ----------
@@ -218,7 +221,7 @@ export function createApi(options: ApiOptions) {
   mkdirSync(options.dataDir, { recursive: true })
   const filesDir = join(options.dataDir, 'files')
   mkdirSync(filesDir, { recursive: true })
-  const store = openStore(join(options.dataDir, 'companion.db'))
+  const store = openStore(join(options.dataDir, 'companion.db'), options.migrations ? { migrations: options.migrations } : {})
   const keys = credentials(options.dataDir, options.configDir, options.vault, options.baseUrl)
   const note = (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => {
     try { options.observe?.(event) } catch { /* logging must never fail the operation */ }
@@ -417,26 +420,33 @@ export function createApi(options: ApiOptions) {
       const topic = refOf('topic_id', 'topics')
       const id = crypto.randomUUID()
       const stored = `${id}.${storedAs.extension}`
-      // Written before the row, so a failed write leaves no row pointing at nothing.
-      writeFileSync(join(filesDir, stored), body)
+      const path = join(filesDir, stored)
+      // Written in full before the row, so a failed write leaves no row and no half file; a failed row removes the file.
+      writeFileAtomic(path, body)
       // Filed only where the learner said; a class without a course is a suggestion, never a filing.
       const suggested = !subject && session ? session.subject_id : null
-      const item = createRow(store, 'items', {
-        id,
-        subject_id: subject?.id ?? null,
-        session_id: session?.id ?? null,
-        topic_id: topic?.id ?? null,
-        kind: storedAs.mime.startsWith('image/') ? 'photo' : 'file',
-        title: cleanName(file.name, kind.extension),
-        meta: {
-          path: stored,
-          mime: storedAs.mime,
-          size: body.length,
-          ...(html ? { source_mime: kind.mime, extracted: true } : {}),
-          ...(suggested ? { suggested_subject_id: suggested } : {}),
-        },
-        source: 'made',
-      })
+      let item: Row
+      try {
+        item = createRow(store, 'items', {
+          id,
+          subject_id: subject?.id ?? null,
+          session_id: session?.id ?? null,
+          topic_id: topic?.id ?? null,
+          kind: storedAs.mime.startsWith('image/') ? 'photo' : 'file',
+          title: cleanName(file.name, kind.extension),
+          meta: {
+            path: stored,
+            mime: storedAs.mime,
+            size: body.length,
+            ...(html ? { source_mime: kind.mime, extracted: true } : {}),
+            ...(suggested ? { suggested_subject_id: suggested } : {}),
+          },
+          source: 'made',
+        })
+      } catch (error) {
+        try { unlinkSync(path) } catch { /* the row failure is the one to report */ }
+        throw error
+      }
       return ok(wire('items', item, origin), 201)
     })
   }
@@ -746,6 +756,11 @@ export function createApi(options: ApiOptions) {
         return await route(req, url, path, requestOrigin(req))
       } catch (error) {
         if (error instanceof Invalid) return json({ message: error.message, errors: error.errors, ...(error.code ? { code: error.code } : {}) }, 422)
+        const storage = classifyStorageError(error)
+        if (storage) {
+          note({ kind: 'storage', action: 'api', outcome: 'error', code: storage.code, path, method: req.method })
+          return json({ code: storage.code, message: storage.message, hint: storage.hint, retryable: storage.retryable }, storage.status)
+        }
         if (error instanceof UpstreamError) return message(error.message, error.status)
         console.error('api', req.method, path, error)
         return message('Something went wrong on this computer.', 500)

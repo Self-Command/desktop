@@ -12,6 +12,9 @@
     "typecheck": "node scripts/ensure-merged.mjs && tsc -p tsconfig.json --noEmit",
     "test": "node scripts/ensure-merged.mjs && vitest run"
   },
+  "dependencies": {
+    "fflate": "0.8.3"
+  },
   "devDependencies": {
     "@bilimind/companion": "workspace:*",
     "@bilimind/core": "workspace:*",
