@@ -678,10 +678,18 @@ try {
           pageA.getByRole('menuitem', { name: /Upload files/ }).click(),
         ])
         await faultChooser.setFiles({ name: 'm4-fault.png', mimeType: 'image/png', buffer: PNG_BYTES })
-        faultShown = await pageA.getByText(/didn't upload|Couldn't add/).first().waitFor({ timeout: 8000 }).then(() => true).catch(() => false)
+        faultShown = await pageA.getByText(/m4-fault\.png didn't upload/).first().waitFor({ timeout: 8000 }).then(() => true).catch(() => false)
+        // DEV-90 contract: a refused write answers { code, message, hint } and the toast shows message + hint.
+        const faultMessage = await pageA.getByText(/Nothing was saved\./).first().waitFor({ timeout: 2000 }).then(() => true).catch(() => false)
+        const faultHint = await pageA
+          .getByText(/Check the disk and the data directory, then try again\.|Make the data directory writable by the user the server runs as, then try again\.|Free disk space on the server, then try again\./)
+          .first()
+          .waitFor({ timeout: 2000 })
+          .then(() => true)
+          .catch(() => false)
         await shot(pageA, '13-upload-failure-toast')
         const itemsAfterFault = (await api('GET', '/companion/items')).json.data
-        check('AC-DATA-08 a failed upload shows a visible error, creates no item row and never reports success', faultShown && !itemsAfterFault.some((i) => i.title === 'm4-fault.png'))
+        check('AC-DATA-08 a failed upload shows the server storage message and recovery hint, creates no item row and never reports success', faultShown && faultMessage && faultHint && !itemsAfterFault.some((i) => i.title === 'm4-fault.png'))
       } finally {
         rmSync(filesDir, { force: true })
         renameSync(`${filesDir}.bak`, filesDir)
