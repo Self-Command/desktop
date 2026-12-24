@@ -532,7 +532,10 @@ try {
     }
 
     const directions = data(await api('GET', `/nodes/${seeded.nodes['Giving directions'].nodeId}`))
-    check('AC-PRC-09 boundary: the generator keeps JavaScript code exercises only (the Python fixture block is dropped before it reaches a lesson)', directions.blocks.every((b) => b.type !== 'code') && directions.assessments.length === 0, `blocks=${directions.blocks.map((b) => b.type).join(',')} assessments=${directions.assessments.length}`)
+    const pyCode = directions.blocks.find((b) => b.type === 'code')
+    check('AC-PRC-09 boundary: a Python code block from the model reaches the lesson with its tests and a code item',
+      pyCode?.payload?.language === 'python' && pyCode?.payload?.mode === 'function' && pyCode?.payload?.tests?.[0]?.name === 'adds' && directions.assessments.length === 1 && directions.assessments[0].kind === 'code',
+      `blocks=${directions.blocks.map((b) => b.type).join(',')} assessments=${directions.assessments.length} language=${pyCode?.payload?.language ?? 'none'}`)
     const quiz = await post('/companion/deadlines', { subject_id: seeded.subjectId, kind: 'quiz', title: 'Quiz 1', due_at: new Date(Date.now() + 2 * 86_400_000).toISOString().replace(/\.\d+Z$/, '+00:00'), weight_pct: 30, topic_ids: [seeded.topics['Passato prossimo'].id, seeded.topics['Ordering food'].id] })
     const final = await post('/companion/deadlines', { subject_id: seeded.subjectId, kind: 'final', title: 'Final', due_at: new Date(Date.now() + 10 * 86_400_000).toISOString().replace(/\.\d+Z$/, '+00:00'), weight_pct: 70 })
     seeded.quizId = quiz.id
@@ -913,8 +916,8 @@ try {
       const text = await pageA.locator('body').innerText()
       check('AC-PRC-08 the deadline page compares what readiness said with the real grade', text.includes('Readiness said 50%. You got 74%.') && text.includes('You did better than your checks showed.'), text.replace(/\s+/g, ' ').match(/Readiness said.{0,80}/)?.[0] ?? '')
       check('AC-PRC-08 the deadline page lists its topics with their check state (checked vs missed)', text.includes('Passato prossimo') && text.includes('Ordering food') && /Checked · \d+ of \d+ right/.test(text) && /Missed in/.test(text))
-      // DEFECT D-2: a hand-added source shows the raw i18n key `today.confidence.own`.
-      xfail('DEFECT D-2 guard: the source standing on a deadline page is translated, not a raw i18n key', !/today\.confidence\./.test(text), text.includes('today.confidence.own') ? 'shows "today.confidence.own"' : '')
+      // D-2 (DEV-58): a hand-added source's confidence is translated, not the raw i18n key.
+      check('D-2 the source standing on a deadline page is translated, not a raw i18n key', !/today\.confidence\./.test(text), text.includes('today.confidence.own') ? 'shows "today.confidence.own"' : '')
       await shot(pageA, '20-deadline-readiness-vs-grade', true)
     })
 
@@ -1246,7 +1249,7 @@ try {
       await waitText(pageA, 'Final', 25_000)
       const actions = await pageA.locator('main button, main a').evaluateAll((els) => els.map((el) => (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean))
       const editDelete = actions.filter((label) => /^(edit|delete|remove|rename)\b/i.test(label) || /\b(delete|remove) (deadline|final)\b/i.test(label))
-      xfail('DEFECT D-6 guard: the deadline page offers edit and delete for date, time, course and kind', editDelete.length >= 2, `controls=${editDelete.join('|') || 'none'}`)
+      check('AC-PLN-05 the deadline page offers edit and delete for date, time, course and kind', editDelete.length >= 2, `controls=${editDelete.join('|') || 'none'}`)
       await shot(pageA, '33-deadline-page')
 
       await pageA.goto(`${base}/app/courses/${seeded.subjectId}?tab=deadlines`)
@@ -1259,9 +1262,9 @@ try {
       await waitText(pageA, 'Times are shown in', 20_000)
       const prefsText = await pageA.locator('body').innerText()
       const tzControls = await pageA.locator('select, input[type="time"], input[type="number"], input[type="search"]').evaluateAll((els) => els.filter((el) => /zone|time|date|format|remind|notif/i.test(`${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('name') ?? ''} ${el.id}`)).length)
-      xfail('DEFECT D-7 guard: the time zone can be changed from Settings', tzControls > 0, `controls=${tzControls} (the zone is shown read-only: "${prefsText.match(/Times are shown in\s*\S*/)?.[0] ?? ''}")`)
+      check('AC-PLN-07 the time zone can be changed from Settings', tzControls > 0, `controls=${tzControls}`)
       const dateFormat = await pageA.locator('select, button, input').evaluateAll((els) => els.filter((el) => /date format|date-format|dateformat/i.test(`${el.getAttribute('aria-label') ?? ''} ${el.textContent ?? ''}`)).length)
-      xfail('DEFECT D-7 guard: a date format setting exists and can be changed', dateFormat > 0, `controls=${dateFormat}`)
+      check('AC-PLN-07 a date format setting exists and can be changed', dateFormat > 0, `controls=${dateFormat}`)
       const switches = await pageA.locator('button[role="switch"]').evaluateAll((els) => els.map((el) => {
         const id = el.getAttribute('aria-labelledby')
         return (id ? document.getElementById(id)?.textContent : el.getAttribute('aria-label'))?.replace(/\s+/g, ' ').trim() ?? ''

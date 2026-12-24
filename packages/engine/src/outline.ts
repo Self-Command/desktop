@@ -3,7 +3,7 @@
 // plannedBlockTypes, never the model), top-6 chunks + thin flag per lesson. Writes crew/outline.json.
 // Owner: WP2. Keep the export names and types (src/contracts.ts).
 import { LABEL, parseArchetype, varietyViolation } from '@bilimind/core';
-import type { Lesson, OutlineResult } from '@bilimind/core';
+import type { CodeLanguage, Lesson, OutlineResult } from '@bilimind/core';
 import type { Ctx, OutlineData, OutlineFn, ReadOutline } from './contracts.ts';
 import { BilimindError } from './contracts.ts';
 import { coursePaths, readJson, readJsonOrNull, writeJson } from './course.ts';
@@ -20,6 +20,15 @@ const CODE_SUBJECT = /\b(data structures?|algorithms?|programming|program|coding
 export function decideAllowsCode(modelSays: boolean, audience: string, ...texts: (string | undefined | null)[]): boolean {
   if (audience === 'staff') return false;
   return modelSays || texts.some(t => !!t && CODE_SUBJECT.test(t));
+}
+
+/** The language a course's code exercises are written in, read off its own words; JavaScript when nothing names one. */
+export function codeLanguageFor(...texts: (string | undefined | null)[]): CodeLanguage {
+  const hay = texts.filter(Boolean).join(' ').toLowerCase();
+  if (/\bpython\b|\bpandas\b|\bdjango\b|\bflask\b|\bnumpy\b/.test(hay)) return 'python';
+  if (/\bsql\b|\bpostgres(?:ql)?\b|\bmysql\b|\bsqlite\b|\bdatabases?\b/.test(hay)) return 'sql';
+  if (/\bhtml\b|\bcss\b/.test(hay)) return 'html';
+  return 'javascript';
 }
 
 interface RawOutline { course_title?: string; allows_code?: boolean; nodes?: { key?: string; archetype?: string; title?: string; summary?: string }[]; further?: unknown }
@@ -81,8 +90,11 @@ export const outline: OutlineFn = async (ctx, opts) => {
     const { depth: _d, ...node } = n;
     return { ...node, index, chunk_ids: src.chunks.map(c => c.id), thin: pool.length > 0 && src.thin, status: 'stub' };
   });
+  const codeLanguage = allowsCode
+    ? (goal.code_language ?? codeLanguageFor(norm.title, goal.topic, goal.sentence, brief.topic, ...norm.nodes.flatMap(n => [n.title, n.summary])))
+    : null;
   const result: OutlineResult = {
-    title: norm.title, allows_code: allowsCode, code_language: allowsCode ? 'javascript' : null,   // HACKATHON: the page runs JS
+    title: norm.title, allows_code: allowsCode, code_language: codeLanguage,
     lessons, further: norm.further, variety_violation: violation, relabel_passes: passes,
   };
   writeJson(p.outline, { ...result, warnings });   // `warnings` is an extra key for the Lead; readers ignore it
