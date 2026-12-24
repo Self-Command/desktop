@@ -1,8 +1,8 @@
 // Reminders (docs/product/reminders-notifications.md §6, §11.2–§11.3). Rows are materialized lazily on read, in the
-// same transaction as the list, and deduplicated by `dedupe_key`. T1 `plan.ready` is deferred until DEV-56 fixes
-// `ensure()`'s tombstone check (spec §15); it will call `ensure(store, date)` and count the day's live tasks.
+// same transaction as the list, and deduplicated by `dedupe_key`. T1 calls `ensure()` so the day's plan exists before
+// it is announced; the switch gates that call too, so a disabled reminder has no side effect.
 import { currentZone, dayKey } from '../../../app/companion/time.ts'
-import { reviewMinutes, when } from './planner.ts'
+import { ensure, reviewMinutes, when } from './planner.ts'
 import { wireTime, type Store } from './store.ts'
 import { dayEnd } from './zone.ts'
 
@@ -69,6 +69,21 @@ function candidates(store: Store, now: number): Candidate[] {
   const date = dayKey(now)
   const prefs = reminderPrefs(store)
   const out: Candidate[] = []
+
+  // T1 plan.ready: build the day's plan on first sight (ensure) and announce it once per local day when it has work.
+  if (prefs.plan !== false) {
+    const tasks = ensure(store, date, now)
+    if (tasks.length > 0) {
+      const minutes = tasks.reduce((sum, t) => sum + t.minutes, 0)
+      out.push({
+        type: 'plan.ready',
+        title: "Today's plan is ready",
+        body: `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} · about ${minutes} min`,
+        payload: { date, tasks: tasks.length, minutes, href: '/app' },
+        dedupe_key: `plan.ready:${date}`,
+      })
+    }
+  }
 
   // T2 deadline.due_soon: one per live upcoming deadline inside the next 24 hours; missed windows are not refilled.
   if (prefs.deadlines !== false) {

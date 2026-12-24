@@ -2,7 +2,7 @@
 // topic is a step on the line, what hangs under it follows it. A lesson already written keeps its own summary, archetype
 // and length, because they came with the lesson and the archetype decides what a rewrite must contain.
 import { plannedBlockTypes, type Archetype } from '@bilimind/core'
-import { decideAllowsCode } from '@bilimind/engine/outline'
+import { codeLanguageFor, decideAllowsCode } from '@bilimind/engine/outline'
 import { UUID } from '../rules.ts'
 import type { Rec, Row, Store } from '../store.ts'
 import { userLanguage } from './language.ts'
@@ -25,7 +25,8 @@ export function courseFor(store: Store, subject: Row): Rec {
   const linked = subject.generated_course_id ? store.rec('course', subject.generated_course_id) : null
   if (linked) return linked
   const topics = store.live('topics').filter((t) => t.subject_id === subject.id)
-  const coding = decideAllowsCode(false, '', String(subject.title ?? ''), ...topics.flatMap((t) => [String(t.title ?? ''), String(t.summary ?? '')]))
+  const subjectTexts = [String(subject.title ?? ''), ...topics.flatMap((t) => [String(t.title ?? ''), String(t.summary ?? '')])]
+  const coding = decideAllowsCode(false, '', ...subjectTexts)
   const course = store.add('course', null, {
     uuid: crypto.randomUUID(),
     slug: null,
@@ -33,7 +34,7 @@ export function courseFor(store: Store, subject: Row): Rec {
     topic: `${subject.title}${subject.code ? ` (${subject.code})` : ''}`,
     language: userLanguage(store),
     allows_code: true,
-    code_language: coding ? 'javascript' : null,
+    code_language: coding ? codeLanguageFor(...subjectTexts) : null,
     level: null,
     goal: null,
     minutes_per_week: null,
