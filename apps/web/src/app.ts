@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { observeLlm } from '@bilimind/engine/llm'
-import { createApi, me } from '../../companion/merged/shell/src/api/handler.ts'
+import { createApi, me, type IntegrationOptions } from '../../companion/merged/shell/src/api/handler.ts'
 import type { FolderDeps } from '../../companion/merged/shell/src/api/lessons/folder.ts'
 import { serveStatic } from '../../companion/merged/shell/src/main/static.ts'
 import { classifyStorageError } from '../../companion/merged/shell/src/api/storage.ts'
@@ -41,6 +41,8 @@ export interface WebHostOptions {
   seedStarter?: boolean
   /** Tests only: an OpenAI-compatible provider on localhost. Never read from the environment. */
   providerBaseUrl?: string
+  /** Third-party integrations: optional YouTube key, a Classroom source, test fetch. */
+  integrations?: IntegrationOptions
   /** Tests only: stand in for the SSRF-guarded fetcher used by link previews and calendar imports. */
   unfurlFetch?: typeof fetch
   /** Tests only: force the search scan path to exercise the degraded ladder. */
@@ -272,6 +274,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
       ...(migrations ? { migrations } : {}),
       ...(seed !== undefined ? { seedStarter: seed } : options.seedStarter !== undefined ? { seedStarter: options.seedStarter } : {}),
       ...(options.providerBaseUrl ? { baseUrl: options.providerBaseUrl } : {}),
+      ...(options.integrations ? { integrations: options.integrations } : {}),
       ...(options.unfurlFetch ? { unfurlFetch: options.unfurlFetch } : {}),
       ...(options.disableFts ? { disableFts: true } : {}),
       ...(options.now ? { now: options.now } : {}),
