@@ -120,6 +120,25 @@ const SHARES_SQL = `
     CREATE UNIQUE INDEX IF NOT EXISTS course_shares_one_live ON course_shares (subject_id) WHERE revoked_at IS NULL;
 `
 
+// Long-running work (lesson writing, folder builds, backup/restore/delete): one row per job, so a restart can tell
+// the user what was running and why it stopped. Expand-only: a new table, nothing existing is touched.
+const JOBS_SQL = `
+    CREATE TABLE IF NOT EXISTS jobs (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      state TEXT NOT NULL,
+      phase TEXT NOT NULL,
+      progress TEXT,
+      started_at TEXT NOT NULL,
+      finished_at TEXT,
+      result TEXT,
+      error TEXT,
+      detail TEXT
+    );
+    CREATE INDEX IF NOT EXISTS jobs_by_started ON jobs (started_at);
+    CREATE INDEX IF NOT EXISTS jobs_by_state ON jobs (state);
+`
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -133,6 +152,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'course-shares',
     up(db) {
       db.exec(SHARES_SQL)
+    },
+  },
+  {
+    version: 3,
+    name: 'jobs',
+    up(db) {
+      db.exec(JOBS_SQL)
     },
   },
 ]
@@ -199,6 +225,9 @@ export function openStore(path: string, opts: StoreOptions = {}) {
 
   const parse = (rows: unknown[]) => rows.map((r) => JSON.parse((r as { body: string }).body) as Row)
   let mutations = 0
+  // Work that started under an epoch stops writing once it is stale. The epoch moves when the data is wiped
+  // (delete-all-data) or this store closes (a restore swaps it out), so late work cannot write into a new world.
+  let epoch = 0
   const liveRows = db.prepare('SELECT body FROM rows WHERE collection = ? AND deleted = 0')
   const oneRow = db.prepare('SELECT body FROM rows WHERE collection = ? AND id = ?')
   const changedRows = db.prepare('SELECT body FROM rows WHERE collection = ? AND updated_ms > ? ORDER BY updated_ms, id')
@@ -305,10 +334,16 @@ export function openStore(path: string, opts: StoreOptions = {}) {
     /** Bumped on every row or record write; the search index rebuilds when it moves. */
     mutations: () => mutations,
 
+    /** The current epoch of this data. Capture it when work starts; compare it before every write that follows an await. */
+    epoch: (): number => epoch,
+
+    /** Make work that started before now stale. delete-all-data calls this right before it wipes the tables. */
+    invalidate: (): void => { epoch += 1 },
+
     /** Where uploaded files live, beside the database. */
     filesDir: join(dirname(path), 'files'),
 
-    close: () => db.close(),
+    close: () => { epoch += 1; db.close() },
   }
   return store
 }

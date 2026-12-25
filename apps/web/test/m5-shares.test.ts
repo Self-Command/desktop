@@ -606,7 +606,7 @@ describe('migration, storage and instrumentation', () => {
     expect(snapshots).toHaveLength(1)
     const live = new DatabaseSync(join(upgraded.dataDir, 'companion.db'), { readOnly: true })
     try {
-      expect(live.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 })
+      expect(live.prepare('PRAGMA user_version').get()).toEqual({ user_version: 3 })
       expect(live.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'course_shares'").get()).toBeTruthy()
     } finally { live.close() }
 
