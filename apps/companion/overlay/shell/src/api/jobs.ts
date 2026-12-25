@@ -40,7 +40,7 @@ export interface Job {
 export const JOB_KINDS: readonly JobKind[] = ['backup', 'restore', 'delete', 'lesson.generate', 'lesson.regenerate', 'block.rewrite', 'folder.build']
 export const JOB_STATES: readonly JobState[] = ['running', 'ready', 'done', 'failed']
 export const DATA_JOB_KINDS: readonly JobKind[] = ['backup', 'restore', 'delete']
-/** How many finished jobs are kept in the table; running ones are never trimmed. */
+/** How many finished jobs are kept in the table; running ones are never trimmed. Enforced on every finished save. */
 export const KEEP_JOBS = 50
 
 interface JobRow {
@@ -106,6 +106,25 @@ export function saveJob(db: DatabaseSync, job: Job): void {
     job.id, job.kind, job.state, job.phase, text(job.progress), job.started_at,
     job.finished_at, text(job.result), text(job.error), text(job.detail),
   )
+  if (job.state !== 'running') trimJobs(db)
+}
+
+/**
+ * Change a job that already has a row; never inserts. Background work (lesson writing, folder builds) uses this
+ * after its first save, so a job whose row was wiped by delete-all — or was not in the restored backup — cannot be
+ * brought back by work that finishes late. Returns false when the row is gone.
+ */
+export function updateJob(db: DatabaseSync, job: Job): boolean {
+  const result = db.prepare(`
+    UPDATE jobs SET kind = ?, state = ?, phase = ?, progress = ?, started_at = ?, finished_at = ?, result = ?, error = ?, detail = ?
+    WHERE id = ?
+  `).run(
+    job.kind, job.state, job.phase, text(job.progress), job.started_at,
+    job.finished_at, text(job.result), text(job.error), text(job.detail), job.id,
+  )
+  if (Number(result.changes) === 0) return false
+  if (job.state !== 'running') trimJobs(db)
+  return true
 }
 
 export function getJob(db: DatabaseSync, id: string): Job | null {

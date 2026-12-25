@@ -337,6 +337,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     db: () => mounted.api.store.db,
     closeStore: () => { mounted.api.close() },
     openStore: (opts) => { mounted = mount(opts?.seed === false ? false : options.seedStarter) },
+    invalidateStore: () => { mounted.api.store.invalidate() },
     sessionOf: (token) => (token ? mounted.auth.verify(token) : null),
   })
   const publicLimiter = options.publicShareLimiter ?? new PublicShareLimiter({}, options.now ?? (() => Date.now()))

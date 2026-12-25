@@ -13,7 +13,7 @@ import type { Chunk, CourseBrief } from '@bilimind/core'
 import { join } from 'node:path'
 import { partialJson } from '../ask/fence.ts'
 import type { KeyState } from '../ask/asker.ts'
-import { newJob, saveJob, type Job, type JobError } from '../jobs.ts'
+import { newJob, saveJob, updateJob, type Job, type JobError } from '../jobs.ts'
 import type { Rec, Store } from '../store.ts'
 import { attachAssessments, retireOrDelete, replaceContent, type WrittenBlock } from './blocks.ts'
 import { planned } from './path.ts'
@@ -261,22 +261,39 @@ export function createWriter(store: Store, deps: WriterDeps) {
     }
   }
 
-  async function writeLesson(nodeId: number, instruction: string | null, regenerate: boolean, job: Job): Promise<void> {
+  async function writeLesson(nodeId: number, instruction: string | null, regenerate: boolean, job: Job, startedIn: number): Promise<void> {
+    // A wipe (delete-all) or a restore changes the store's epoch. Work from before then is stale: it writes nothing.
+    const live = () => store.epoch() === startedIn
+    if (!live()) return
+    const gone = () => {
+      job.state = 'failed'
+      job.finished_at = new Date().toISOString()
+      job.error = { code: 'generation_failed', message: 'This lesson no longer exists.', retryable: false }
+      updateJob(store.db, job)
+    }
     const queued = store.rec('node', nodeId)
     if (!queued) {
-      saveJob(store.db, { ...job, state: 'failed', finished_at: new Date().toISOString(), error: { code: 'generation_failed', message: 'This lesson no longer exists.', retryable: false } })
+      gone()
       return
     }
     const course = store.rec('course', queued.course_id)!
     const draft = new LessonDraft(nodeId, drafts)
     store.save('node', { ...queued, status: 'generating', writing_since: new Date().toISOString(), failure_reason: null })
-    saveJob(store.db, { ...job, phase: 'generating' })
+    job.phase = 'generating'
+    updateJob(store.db, job)
     try {
       const { ctx } = contextFor(course, 'Writer')
       const archetype = await classify(ctx, course, queued)
+      if (!live()) return
       const mandatory = mandatoryFormats(archetype).filter(allows)
-      const node = store.save('node', { ...store.rec('node', nodeId)!, archetype, planned_block_types: planned(archetype).filter(allows) }, false)
+      const fresh = store.rec('node', nodeId)
+      if (!fresh) {
+        gone()
+        return
+      }
+      const node = store.save('node', { ...fresh, archetype, planned_block_types: planned(archetype).filter(allows) }, false)
       const chunks = (await deps.chunksFor?.(course, node)) ?? []
+      if (!live()) return
       const brief = briefOf(course, chunks.length > 0)
       const lesson = nodeForPrompt(node, archetype)
       const { before, after } = readingNeighbours(store, node)
@@ -317,20 +334,32 @@ export function createWriter(store: Store, deps: WriterDeps) {
       if (!blocks.length) throw new BilimindError(FAILED)
       draft.finished()
 
+      if (!live()) return
       await ensureHigherOrder(ctx, course, lesson, brief, blocks)
+      if (!live()) return
       capMcq(blocks, [])
       const finalBlocks = stripCode(blocks, Boolean(course.allows_code), [])
 
       store.tx(() => {
-        const current = store.rec('node', nodeId)!
+        if (!live()) return
+        const current = store.rec('node', nodeId)
+        if (!current) {
+          gone()
+          return
+        }
         ensureCurrent(store, current)
         replaceContent(store, current, finalBlocks as unknown as WrittenBlock[])
         const ready = store.save('node', { ...current, status: 'ready', failure_reason: null, writing_since: null, cost_usd: round6((current.cost_usd ?? 0) + ctx.spend.usd) })
         record(store, ready, regenerate ? 'regenerated' : 'generated', regenerate && instruction ? `Regenerated: ${instruction.slice(0, 120)}` : null)
         settleCourse(course.id)
-        saveJob(store.db, { ...job, state: 'done', phase: 'done', finished_at: new Date().toISOString(), result: { node_id: nodeId, course_id: course.id, blocks: finalBlocks.length } })
+        job.state = 'done'
+        job.phase = 'done'
+        job.finished_at = new Date().toISOString()
+        job.result = { node_id: nodeId, course_id: course.id, blocks: finalBlocks.length }
+        updateJob(store.db, job)
       })
     } catch (error) {
+      if (!live()) return
       store.tx(() => {
         const current = store.rec('node', nodeId)
         if (current) {
@@ -344,7 +373,10 @@ export function createWriter(store: Store, deps: WriterDeps) {
           })
           settleCourse(course.id)
         }
-        saveJob(store.db, { ...job, state: 'failed', finished_at: new Date().toISOString(), error: failureOf(error, 'generation_failed') })
+        job.state = 'failed'
+        job.finished_at = new Date().toISOString()
+        job.error = failureOf(error, 'generation_failed')
+        updateJob(store.db, job)
       })
       throw error
     } finally {
@@ -361,18 +393,25 @@ export function createWriter(store: Store, deps: WriterDeps) {
     if (course.status !== status) store.save('course', { ...course, status })
   }
 
-  async function rewriteBlock(blockId: number, instruction: string | null, job: Job): Promise<void> {
+  async function rewriteBlock(blockId: number, instruction: string | null, job: Job, startedIn: number): Promise<void> {
+    const live = () => store.epoch() === startedIn
+    if (!live()) return
     const block = store.rec('block', blockId)
     if (!block) {
-      saveJob(store.db, { ...job, state: 'failed', finished_at: new Date().toISOString(), error: { code: 'rewrite_failed', message: 'This part no longer exists.', retryable: false } })
+      job.state = 'failed'
+      job.finished_at = new Date().toISOString()
+      job.error = { code: 'rewrite_failed', message: 'This part no longer exists.', retryable: false }
+      updateJob(store.db, job)
       return
     }
     const node = store.rec('node', block.node_id)!
     const course = store.rec('course', node.course_id)!
-    saveJob(store.db, { ...job, phase: 'rewriting' })
+    job.phase = 'rewriting'
+    updateJob(store.db, job)
     try {
       const { ctx } = contextFor(course, 'Writer')
       const chunks = (await deps.chunksFor?.(course, node)) ?? []
+      if (!live()) return
       const others = store.recs('block', node.id).filter((b) => b.id !== blockId).sort(byPosition)
         .map((b) => ({ type: b.type, excerpt: payloadExcerpt(b.payload) }))
       const archetype = (ARCHETYPES as readonly string[]).includes(node.archetype) ? node.archetype as Archetype : FALLBACK_ARCHETYPE
@@ -397,22 +436,40 @@ export function createWriter(store: Store, deps: WriterDeps) {
         .filter((c) => c.type === block.type)
       if (!candidates.length) throw new BilimindError(`The model returned no usable ${blockLabel(block.type).toLowerCase()}.`)
       const written = candidates[0]!
+      if (!live()) return
       store.tx(() => {
-        const current = store.rec('node', node.id)!
+        if (!live()) return
+        const current = store.rec('node', node.id)
+        const existing = store.rec('block', blockId)
+        if (!current || !existing) {
+          job.state = 'failed'
+          job.finished_at = new Date().toISOString()
+          job.error = { code: 'rewrite_failed', message: 'This part no longer exists.', retryable: false }
+          updateJob(store.db, job)
+          return
+        }
         ensureCurrent(store, current)
         retireOrDelete(store, store.recs('assessment', node.id).filter((a) => a.block_id === blockId))
-        const saved = store.save('block', { ...store.rec('block', blockId)!, payload: written.payload, source_material_ids: written.source_material_ids, rewriting_since: null, rewrite_error: null })
+        const saved = store.save('block', { ...existing, payload: written.payload, source_material_ids: written.source_material_ids, rewriting_since: null, rewrite_error: null })
         const position = { next: Math.max(-1, ...store.recs('assessment', node.id).filter(isLive).map((a) => a.position)) + 1 }
         attachAssessments(store, current, saved, written.assessments as never, position)
         const label = blockLabel(block.type).toLowerCase()
         const edited = store.save('node', { ...current, edited_at: new Date().toISOString(), cost_usd: round6((current.cost_usd ?? 0) + ctx.spend.usd) })
         record(store, edited, 'rewritten', instruction ? `Rewrote the ${label}: ${instruction.slice(0, 120)}` : `Rewrote the ${label} with AI`)
-        saveJob(store.db, { ...job, state: 'done', phase: 'done', finished_at: new Date().toISOString(), result: { node_id: node.id, block_id: blockId } })
+        job.state = 'done'
+        job.phase = 'done'
+        job.finished_at = new Date().toISOString()
+        job.result = { node_id: node.id, block_id: blockId }
+        updateJob(store.db, job)
       })
     } catch (error) {
+      if (!live()) return
       const current = store.rec('block', blockId)
       if (current) store.save('block', { ...current, rewriting_since: null, rewrite_error: reasonOf(error) })
-      saveJob(store.db, { ...job, state: 'failed', finished_at: new Date().toISOString(), error: failureOf(error, 'rewrite_failed') })
+      job.state = 'failed'
+      job.finished_at = new Date().toISOString()
+      job.error = failureOf(error, 'rewrite_failed')
+      updateJob(store.db, job)
       throw error
     }
   }
@@ -426,6 +483,7 @@ export function createWriter(store: Store, deps: WriterDeps) {
     expand(course: Rec, nodeIds: number[], instruction: string | null): number[] {
       const wanted = nodeIds.length ? nodeIds : store.recs('node', course.id).filter((n) => n.status === 'stub' || n.status === 'failed').map((n) => n.id)
       const claimed: number[] = []
+      const startedIn = store.epoch()
       for (const id of wanted) {
         const node = store.rec('node', id)
         if (!node || node.course_id !== course.id || (node.status !== 'stub' && node.status !== 'failed')) continue
@@ -433,7 +491,7 @@ export function createWriter(store: Store, deps: WriterDeps) {
         const job = newJob('lesson.generate', 'queued', { detail: { course_id: course.id, node_id: id, title: node.title, instruction } })
         saveJob(store.db, job)
         claimed.push(id)
-        queue.push(() => writeLesson(id, instruction, false, job))
+        queue.push(() => writeLesson(id, instruction, false, job, startedIn))
       }
       if (claimed.length) {
         settleCourse(course.id)
@@ -447,7 +505,8 @@ export function createWriter(store: Store, deps: WriterDeps) {
       const job = newJob('lesson.regenerate', 'queued', { detail: { course_id: node.course_id, node_id: node.id, title: node.title, instruction } })
       saveJob(store.db, job)
       settleCourse(node.course_id)
-      queue.push(() => writeLesson(node.id, instruction, true, job))
+      const startedIn = store.epoch()
+      queue.push(() => writeLesson(node.id, instruction, true, job, startedIn))
       queueMicrotask(run)
     },
 
@@ -456,7 +515,8 @@ export function createWriter(store: Store, deps: WriterDeps) {
       const courseId = store.rec('node', block.node_id)?.course_id ?? null
       const job = newJob('block.rewrite', 'queued', { detail: { course_id: courseId, node_id: block.node_id, block_id: block.id, instruction } })
       saveJob(store.db, job)
-      queue.push(() => rewriteBlock(block.id, instruction, job))
+      const startedIn = store.epoch()
+      queue.push(() => rewriteBlock(block.id, instruction, job, startedIn))
       queueMicrotask(run)
     },
 

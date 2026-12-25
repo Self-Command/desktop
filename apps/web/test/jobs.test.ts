@@ -1,7 +1,7 @@
 // DEV-127: durable job records (schema v3) — lesson writing and folder builds persist their state beside the
 // backup/restore/delete jobs; after a restart a job that was running reads as interrupted with a reason and a retry,
 // finished jobs keep their results, and backup / restore / delete stay consistent with the jobs table.
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -38,19 +38,22 @@ const LESSON = {
   ],
 }
 
-function replyFor(lesson: () => FakeReply) {
+const REWRITE = { blocks: [{ type: 'analogy', payload: { markdown: 'A new mirror.', breaks_down_when: 'Never quite.' } }] }
+
+function replyFor(lesson: () => FakeReply, rewrite: () => FakeReply = () => ({ pieces: [JSON.stringify(REWRITE)] })) {
   return (body: any): FakeReply => {
     const system = String(body.messages?.[0]?.content ?? '')
     const user = String(body.messages?.at(-1)?.content ?? '')
     if (system.includes('You classify one lesson')) return { pieces: [JSON.stringify({ archetype: 'conceptual' })] }
     if (system.includes('You check one answer') || system.includes('higher_order') || system.includes('one question that asks more')) return { pieces: [JSON.stringify({ assessments: [] })] }
+    if (user.includes('THE PART TO REWRITE')) return rewrite()
     if (user.includes('ARCHETYPE:')) return lesson()
     return { pieces: ['Ok.'] }
   }
 }
 
-async function start(overrides: { lesson?: () => FakeReply; host?: Parameters<typeof startHost>[0] } = {}) {
-  const provider = await fakeProvider(replyFor(overrides.lesson ?? (() => ({ pieces: inPieces(JSON.stringify(LESSON), 200) }))))
+async function start(overrides: { lesson?: () => FakeReply; rewrite?: () => FakeReply; host?: Parameters<typeof startHost>[0] } = {}) {
+  const provider = await fakeProvider(replyFor(overrides.lesson ?? (() => ({ pieces: inPieces(JSON.stringify(LESSON), 200) })), overrides.rewrite))
   providers.push(provider)
   const h = await startHost({ providerBaseUrl: provider.url, ...(overrides.host ?? {}) })
   running.push(h)
@@ -93,6 +96,30 @@ async function waitDataJob(base: string, token: string, id: string, timeoutMs = 
     if (Date.now() > deadline) throw new Error(`job ${id} did not finish in ${timeoutMs}ms`)
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
+}
+
+async function waitFor(check: () => Promise<boolean>, what: string, timeoutMs = 15_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if (await check()) return
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`)
+    await new Promise((resolve) => setTimeout(resolve, 15))
+  }
+}
+
+/** Whether any file under the data root (except the local log and the ignored folders) still holds this text. */
+function dataFilesContain(dataDir: string, marker: string, skip: string[] = []): boolean {
+  const logs = join(dataDir, 'logs')
+  const visit = (at: string): boolean => {
+    for (const entry of readdirSync(at, { withFileTypes: true })) {
+      const path = join(at, entry.name)
+      if (path === logs || skip.some((prefix) => path === prefix || path.startsWith(prefix))) continue
+      if (entry.isDirectory()) { if (visit(path)) return true; continue }
+      if (entry.isFile() && readFileSync(path).includes(Buffer.from(marker))) return true
+    }
+    return false
+  }
+  return visit(dataDir)
 }
 
 describe('jobs schema v3 (expand-only)', () => {
@@ -168,6 +195,7 @@ describe('lesson writing jobs', () => {
     expect(failedJob.error).toMatchObject({ code: 'generation_failed', retryable: true })
     expect(failedJob.error.message).toBeTruthy()
     expect(failedJob.detail).toMatchObject({ course_id: bridgeB.json.data.course_id, node_id: bridgeB.json.data.node_id })
+    expect(failedJob.phase).toBe('generating')
     expect(failedJob.finished_at).toBeTruthy()
 
     fail = false
@@ -183,6 +211,128 @@ describe('lesson writing jobs', () => {
     const nodeA = (await api(reopened.h, reopened.token, 'GET', `/api/nodes/${bridgeA.json.data.node_id}`)).json.data
     expect(nodeA.status).toBe('ready')
     expect(nodeA.blocks.length).toBeGreaterThanOrEqual(3)
+  }, 60_000)
+
+  it('records a block rewrite as done, and a failed rewrite keeps its rewriting phase', async () => {
+    let fail = false
+    const { h, token } = await start({ rewrite: () => (fail ? { status: 500, error: 'rewriter down' } : { pieces: inPieces(JSON.stringify(REWRITE), 80) }) })
+    await seedCourse(h, token)
+    const bridge = await startLesson(h, token, 'Topic A')
+    await api(h, token, 'POST', `/api/courses/${bridge.course_id}/expand`, { node_ids: [bridge.node_id] })
+    await h.host.api.settled()
+    const node = (await api(h, token, 'GET', `/api/nodes/${bridge.node_id}`)).json.data
+    const block = node.blocks.find((b: any) => b.type === 'analogy')
+    expect(block).toBeTruthy()
+
+    const rewritten = await api(h, token, 'POST', `/api/nodes/${bridge.node_id}/blocks/${block.id}/rewrite`, { instruction: 'tighter' })
+    expect(rewritten.status, rewritten.text).toBe(202)
+    await h.host.api.settled()
+    const done = (await api(h, token, 'GET', '/api/jobs?kind=block.rewrite')).json.data[0]
+    expect(done).toMatchObject({ state: 'done', phase: 'done', result: { node_id: bridge.node_id, block_id: block.id } })
+    expect(done.detail).toMatchObject({ course_id: bridge.course_id, node_id: bridge.node_id, block_id: block.id, instruction: 'tighter' })
+    expect((await api(h, token, 'GET', `/api/nodes/${bridge.node_id}`)).json.data.blocks.find((b: any) => b.id === block.id).payload.markdown).toBe('A new mirror.')
+
+    fail = true
+    const again = await api(h, token, 'POST', `/api/nodes/${bridge.node_id}/blocks/${block.id}/rewrite`, { instruction: 'again' })
+    expect(again.status, again.text).toBe(202)
+    await h.host.api.settled()
+    const failed = (await api(h, token, 'GET', '/api/jobs?kind=block.rewrite&state=failed')).json.data[0]
+    expect(failed).toMatchObject({ state: 'failed', phase: 'rewriting', detail: { node_id: bridge.node_id, block_id: block.id, instruction: 'again' } })
+    expect(failed.error).toMatchObject({ code: 'rewrite_failed', retryable: true })
+    // The previous content stayed.
+    expect((await api(h, token, 'GET', `/api/nodes/${bridge.node_id}`)).json.data.blocks.find((b: any) => b.id === block.id).payload.markdown).toBe('A new mirror.')
+  }, 60_000)
+})
+
+describe('retention', () => {
+  it('keeps the jobs table at 50 finished rows, writer jobs included', async () => {
+    const { h, token } = await start()
+    const insert = h.host.api.store.db.prepare(`INSERT INTO jobs (id, kind, state, phase, progress, started_at, finished_at, result, error, detail) VALUES (?, 'lesson.generate', 'done', 'done', NULL, ?, ?, NULL, NULL, NULL)`)
+    for (let i = 0; i < 60; i += 1) {
+      const stamp = String(i % 60).padStart(2, '0')
+      insert.run(crypto.randomUUID(), `2026-01-01T00:00:${stamp}.000Z`, `2026-01-01T00:01:${stamp}.000Z`)
+    }
+    expect((h.host.api.store.db.prepare('SELECT count(*) AS n FROM jobs').get() as { n: number }).n).toBe(60)
+
+    await seedCourse(h, token)
+    const bridge = await startLesson(h, token, 'Topic A')
+    expect((await api(h, token, 'POST', `/api/courses/${bridge.course_id}/expand`, { node_ids: [bridge.node_id] })).status).toBe(202)
+    await h.host.api.settled()
+
+    // The writer's terminal update trims the table itself, without the data job center doing anything.
+    expect((h.host.api.store.db.prepare('SELECT count(*) AS n FROM jobs').get() as { n: number }).n).toBe(50)
+    expect((await api(h, token, 'GET', '/api/jobs?limit=1')).json.data[0]).toMatchObject({ kind: 'lesson.generate', state: 'done' })
+    expect((await api(h, token, 'GET', '/api/jobs')).json.data).toHaveLength(50)
+  }, 60_000)
+})
+
+describe('delete and restore races with in-flight work', () => {
+  it('delete-all leaves only the delete job when a lesson write finishes after the wipe', async () => {
+    // A slow stream keeps the lesson write in flight while delete-all runs.
+    const pieces = inPieces(JSON.stringify(LESSON), 40)
+    const { h, token } = await start({ lesson: () => ({ pieces, delayMs: 100 }) })
+    await seedCourse(h, token)
+    const bridge = await startLesson(h, token, 'Topic A')
+    const expanded = await api(h, token, 'POST', `/api/courses/${bridge.course_id}/expand`, { node_ids: [bridge.node_id], instruction: 'secret topic note' })
+    expect(expanded.status, expanded.text).toBe(202)
+    await waitFor(async () => (await api(h, token, 'GET', '/api/jobs?state=running')).json.data.some((j: any) => j.kind === 'lesson.generate'), 'the lesson job to be running')
+    const lessonJob = (await api(h, token, 'GET', '/api/jobs?state=running')).json.data.find((j: any) => j.kind === 'lesson.generate')
+
+    const started = await call(h.base, 'POST', '/api/data/delete', { token, body: { confirm: 'delete-all' } })
+    expect(started.status, started.text).toBe(202)
+    const deleted = await waitDataJob(h.base, token, started.json.data.id)
+    expect(deleted.state).toBe('done')
+
+    // The writer finishes its model call after the wipe: it must write nothing back.
+    await h.host.api.settled()
+    expect((await api(h, token, 'GET', '/api/jobs')).json.data.map((j: any) => j.id)).toEqual([deleted.id])
+    const db = h.host.api.store.db
+    expect((db.prepare('SELECT count(*) AS n FROM jobs').get() as { n: number }).n).toBe(1)
+    expect((db.prepare('SELECT count(*) AS n FROM records').get() as { n: number }).n).toBe(0)
+    expect((db.prepare('SELECT count(*) AS n FROM rows').get() as { n: number }).n).toBe(0)
+    expect((await api(h, token, 'GET', `/api/jobs/${lessonJob.id}`)).status).toBe(404)
+    // The deleted lesson's instruction did not come back into any file under the data root.
+    expect(dataFilesContain(h.dataDir, 'secret topic note')).toBe(false)
+  }, 60_000)
+
+  it('restore leaves no trace of a lesson write that was in flight when the database was swapped', async () => {
+    let slow = false
+    const slowPieces = inPieces(JSON.stringify(LESSON), 40)
+    const { h, token } = await start({ lesson: () => (slow ? { pieces: slowPieces, delayMs: 100 } : { pieces: inPieces(JSON.stringify(LESSON), 200) }) })
+    await seedCourse(h, token)
+    const bridgeA = await startLesson(h, token, 'Topic A')
+    await api(h, token, 'POST', `/api/courses/${bridgeA.course_id}/expand`, { node_ids: [bridgeA.node_id] })
+    await h.host.api.settled()
+    const jobA = (await api(h, token, 'GET', '/api/jobs?kind=lesson.generate')).json.data[0]
+    const backup = (await call(h.base, 'POST', '/api/data/backup', { token, body: {} })).json.data
+    const backupDone = await waitDataJob(h.base, token, backup.id)
+    expect(backupDone.state).toBe('ready')
+
+    // A slow lesson write starts after the backup, then the backup is restored while it is still writing.
+    slow = true
+    const bridgeB = await startLesson(h, token, 'Topic B')
+    const oldApi = h.host.api
+    const expanded = await api(h, token, 'POST', `/api/courses/${bridgeB.course_id}/expand`, { node_ids: [bridgeB.node_id], instruction: 'must not come back' })
+    expect(expanded.status, expanded.text).toBe(202)
+    await waitFor(async () => (await api(h, token, 'GET', '/api/jobs?state=running')).json.data.some((j: any) => j.kind === 'lesson.generate'), 'the lesson job to be running')
+    const racingJob = (await api(h, token, 'GET', '/api/jobs?state=running')).json.data.find((j: any) => j.kind === 'lesson.generate')
+    expect(racingJob.detail.instruction).toBe('must not come back')
+
+    const started = await call(h.base, 'POST', '/api/data/restore', { token, body: { backup_id: backupDone.result.backup_id } })
+    expect(started.status, started.text).toBe(202)
+    const restored = await waitDataJob(h.base, token, started.json.data.id)
+    expect(restored.state).toBe('done')
+
+    // The old writer finishes its model call after the swap; nothing it did reached the restored database.
+    await oldApi.settled()
+    const after = (await api(h, token, 'GET', '/api/jobs')).json.data
+    expect(after.map((j: any) => j.id).sort()).toEqual([jobA.id, restored.id].sort())
+    expect((await api(h, token, 'GET', `/api/jobs/${racingJob.id}`)).status).toBe(404)
+    const nodeB = (await api(h, token, 'GET', `/api/nodes/${bridgeB.node_id}`)).json.data
+    expect(nodeB.status).toBe('stub')
+    expect(nodeB.blocks).toEqual([])
+    // Nothing in the live data root (the pre-restore snapshot under backups/ is the rollback copy, not live data).
+    expect(dataFilesContain(h.dataDir, 'must not come back', [join(h.dataDir, 'backups')])).toBe(false)
   }, 60_000)
 })
 

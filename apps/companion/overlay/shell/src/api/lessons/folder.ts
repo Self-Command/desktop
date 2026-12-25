@@ -13,7 +13,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { basename, extname, join } from 'node:path'
 import { dayKey } from '../../../../app/companion/time.ts'
 import { cleanName } from '../files.ts'
-import { newJob, saveJob } from '../jobs.ts'
+import { newJob, saveJob, updateJob } from '../jobs.ts'
 import { createRow } from '../rows.ts'
 import { Invalid } from '../rules.ts'
 import { wireTime, type Raw, type Rec, type Store } from '../store.ts'
@@ -472,6 +472,7 @@ export function folderBuilds(store: Store, deps: {
       building = { id: `folder:${id}`, title: entry.title }
       cancelled = false
       const started = Date.now()
+      const startedIn = store.epoch()
       const job = newJob('folder.build', 'building', { detail: { title: entry.title, origin: entry.origin } })
       saveJob(store.db, job)
       progress(`Reading ${entry.title}. This takes several minutes, and it keeps going if you leave this chat.`)
@@ -483,13 +484,19 @@ export function folderBuilds(store: Store, deps: {
           config,
           progress,
         })
+        // The data was wiped or restored while the worker ran: the build belongs to a world that is gone.
+        if (store.epoch() !== startedIn) throw new BilimindError('The data was cleared or restored while the build was running.')
         const built = JSON.parse(readFileSync(join(out.course, 'course.json'), 'utf8')) as Raw
         let sourceMap = out.sources
         if (!sourceMap && (entry.origin === 'upload' || entry.origin === 'server')) {
           try { sourceMap = sourceMapFor(entry.dir, entry.origin, entry.prefix) } catch { sourceMap = undefined }
         }
         const { subject, report, course } = store.tx(() => importBuilt(store, built, out.course, deps.zone(), deps.filesDir, sourceMap, deps.voiceAllowed))
-        saveJob(store.db, { ...job, state: 'done', phase: 'done', finished_at: new Date().toISOString(), result: { course_id: course.id, subject_id: subject.id } })
+        job.state = 'done'
+        job.phase = 'done'
+        job.finished_at = new Date().toISOString()
+        job.result = { course_id: course.id, subject_id: subject.id }
+        updateJob(store.db, job)
         const r = built.receipts ?? {}
         deps.observe?.({ kind: 'folder', action: 'build', outcome: 'ok', course_id: course.id, source: entry.origin, lessons: Number(r.lessons ?? built.lessons?.length ?? 0), cost_usd: Number(r.cost_usd) || 0, duration_ms: Date.now() - started })
         const lines = [
@@ -507,14 +514,14 @@ export function folderBuilds(store: Store, deps: {
       } catch (error) {
         deps.observe?.({ kind: 'folder', action: 'build', outcome: 'error', source: entry.origin, duration_ms: Date.now() - started })
         const reason = (error instanceof Error && error.message ? error.message : 'The build stopped before it finished.').slice(0, 500)
-        saveJob(store.db, {
-          ...job,
-          state: 'failed',
-          finished_at: new Date().toISOString(),
-          error: cancelled
+        if (store.epoch() === startedIn) {
+          job.state = 'failed'
+          job.finished_at = new Date().toISOString()
+          job.error = cancelled
             ? { code: 'cancelled', message: 'The build was cancelled.', retryable: true }
-            : { code: 'build_failed', message: reason, retryable: true },
-        })
+            : { code: 'build_failed', message: reason, retryable: true }
+          updateJob(store.db, job)
+        }
         if (error instanceof BilimindError && error.message) return say(`I couldn't finish building that course. ${error.message}`)
         console.error('folder build', error)
         return say("I couldn't finish building that course. Whatever it spent is in Settings, under Spending.")

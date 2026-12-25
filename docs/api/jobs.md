@@ -45,7 +45,8 @@ CREATE INDEX IF NOT EXISTS jobs_by_state ON jobs (state);
   build refuses a v3 database with `schema_newer`, as the migration contract says). The snapshot is validated by the
   migration test. Forward fix is always safe: the table is additive and nothing older reads it.
 - Retention: `KEEP_JOBS = 50` finished rows (running rows are never trimmed), in the same order the in-memory job
-  list used (`started_at DESC, id DESC`).
+  list used (`started_at DESC, id DESC`). It is enforced by the shared job store whenever a job is saved in a
+  finished state, so web jobs and desktop jobs (lesson writing, folder builds) trim in the same place.
 - **Reconciliation on open**: when the database opens (`createApi`), any row still `state = 'running'` belonged to
   a process that is gone — a restart, or a backup restored into this instance. It becomes `state = 'failed'` with
   `finished_at` = now, its last `phase` kept, and
@@ -135,6 +136,12 @@ order and no cursor.
   restore is the restored history plus the restore that just ran. Jobs created after the backup are gone.
 - **Delete all data** clears the `jobs` table with every other business table; the completed delete job is written
   back as the one remaining record (same as the other tables' `data_deleted_at` marker).
+- **In-flight work across delete/restore**: every store has an epoch. Delete-all moves it right before wiping; a
+  restore closes the old store (which moves it) and opens a new one. Lesson writes, block rewrites and folder
+  builds capture the epoch when they start and write nothing once it has moved: no job row, no record, no course
+  import. Background jobs also only ever *update* their own existing row after the first save — never insert — so
+  a job wiped by delete-all (with the deleted lesson's title and instruction in its `detail`) or absent from a
+  restored backup cannot be resurrected by work that finishes late.
 
 ## 6. Failure modes and recovery
 
@@ -148,6 +155,8 @@ order and no cursor.
 | Database write of a progress tick fails | Swallowed; the in-memory job keeps going | The next tick or the terminal state rewrites the row; a restart falls back to the last written state |
 | Restore replaces the database | `jobs.reload()` after the store reopens | In-memory list is reloaded from the restored database with the live restore job kept visible until it finishes |
 | Delete wipes the database | `jobs.reload()` after the wipe | In-memory list is the single delete job; stale rows cannot reappear |
+| Lesson write / folder build finishes after delete-all or restore | Store epoch differs from the one captured at start | Late work writes nothing (no job row, record or import); delete leaves only the delete job, restore keeps only the backup-point history plus the restore job |
+| Job table grows past 50 | `KEEP_JOBS` | The shared save path trims finished rows to the 50 newest (running rows kept) on every terminal write, web and desktop alike |
 | Migration v3 fails | `MigrationFailedError`, pre-migration v2 snapshot kept | Transaction rolls back; the host refuses to start; the v2 snapshot is the rollback artefact |
 
 Telemetry: the acceptance log gains `kind: "jobs", action: "interrupt", outcome: "ok"` with `count` and `kinds` on

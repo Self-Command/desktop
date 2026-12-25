@@ -43,6 +43,8 @@ export interface DataApiDeps {
   db(): DatabaseSync
   closeStore(): void
   openStore(options?: { seed?: boolean }): void
+  /** Make in-flight writer/folder work stale before a delete-all wipes the tables (the store's epoch moves). */
+  invalidateStore?(): void
   sessionOf(token: string | null): { tokenHash: string; expiresAt: string } | null
 }
 
@@ -259,6 +261,9 @@ export function createDataApi(deps: DataApiDeps) {
       try {
         update({ phase: 'wipe', percent: 5 })
         await tick()
+        // Work that started earlier (a lesson write, a folder build) must stop writing before the tables go: it
+        // must not bring a job row — or the deleted lesson's title — back after the wipe.
+        deps.invalidateStore?.()
         const result = deleteAllData({
           db: deps.db(),
           dataDir: deps.dataDir,
