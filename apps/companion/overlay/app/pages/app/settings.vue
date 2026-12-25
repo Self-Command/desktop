@@ -6,6 +6,7 @@
  * or second device lands on the same tab.
  */
 import { isDesktopApp } from '~/companion/platform'
+import { resolveSettingsSection } from '~/companion/settings-section'
 
 definePageMeta({ layout: 'companion' })
 useSeoMeta({ title: 'Settings · BiliMind' })
@@ -37,7 +38,10 @@ const webSections = computed(() => [
 
 const sections = computed(() => (desktop.value ? desktopSections.value : webSections.value))
 const fallback = computed(() => (desktop.value ? 'keys' : 'usage'))
-const active = computed(() => sections.value.find((s) => s.id === route.query.section)?.id ?? fallback.value)
+const sectionState = computed(() =>
+  resolveSettingsSection(sections.value.map((s) => s.id), route.query.section, fallback.value),
+)
+const active = computed(() => sectionState.value.active)
 
 function open(id: string): void {
   const query: Record<string, string | string[] | null> = {}
@@ -49,6 +53,14 @@ function open(id: string): void {
   query.section = id
   void router.replace({ query })
 }
+
+watch(
+  () => sectionState.value.normalizedTo,
+  (id) => {
+    if (id !== null) open(id)
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
