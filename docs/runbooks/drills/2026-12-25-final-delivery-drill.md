@@ -1,8 +1,9 @@
 # 最终交付演练记录 — 2026-12-25（DEV-146 / AC-DEL-11 · AC-DATA-07 · AC-SU-12）
 
 - **被验 SHA**：`1ce009d027ed2d4ce30a38e36995576548a3ace1`（演练执行时 `origin/main` HEAD，2026-12-25T11:26Z）。
-  整理本记录时 `main` 前进到 `1d14d1e`（PR #130，DEV-143），差异仅为 `.github/workflows/ci.yml`（1 file，+21/−3），
-  不影响构建产物与运行时；其余步骤与结果仍适用。
+  演练后到合并前 `main` 依次前进：`1d14d1e`（#130，仅 `.github/workflows/ci.yml`）、`3f3bf0a`（#125，上传解析）、
+  `7d9e6f2`（#113，M5 文档；已把 runbook §5 的 `schema_version` 同步为 3）。这些提交都不改本演练覆盖的部署/迁移/备份逻辑，
+  被验 SHA 仍为 `1ce009d`。
 - **上一版代码**：`5d42499ee9c0a9c91b66f7a3f0d6640ff3aeb5b2`（`883bcc4` DEV-127 jobs 持久化的父提交，schema v2，无 `jobs` 表）。
 - **环境**：Windows 11 Pro for Workstations（Git Bash `MINGW64_NT-10.0-26200`）、Node `v24.22.2`、pnpm `10.18.1`（仓库内，`packageManager` 固定）。
 - **Docker 路径**：本次**不可用**——`docker info` 返回 `Error response from daemon: Docker Desktop is unable to start`；
@@ -13,7 +14,7 @@
   数据根位于仓库外的临时目录 `$DRILL/{data-clean,data-fresh,data-fresh-auth,data-bootstrap,data-old}`；
   结束后 5 个临时宿主全部停止，端口 3456–3460 均已释放。
 - **结果**：干净环境部署、登录访问、备份/恢复（同环境 + 全新环境 ×2）、升级 v2→v3、回滚（`schema_newer` 拒绝 + 旧版恢复备份）
-  与定向迁移测试 **全部通过**；文档发现 2 处与实测不一致（已在本 PR 修正，见 §11）。
+  与定向迁移测试 **全部通过**；文档核对与修正见 §11（runbook §5 版本号在合并前已由 #113 同步，本 PR 保留 §4.2 拼写、演练索引与示例修正）。
 
 ## 0. 汇总
 
@@ -298,16 +299,17 @@ Test Files  2 passed (2)
 `pre-migration-v<from>-<UTC>.db` 与 `backup pre-migration ok` / `migration schema ok`、`schema_newer` 拒绝启动、升级前全量备份仍是硬前提、
 `.env.example` 仅占位符（`bash scripts/secret-scan.sh deploy/.env.example` → `real-key check: clean (0 keys checked)`）。
 
-发现并随本 PR 修正的不一致（docs-only）：
+发现的不一致与处理（docs-only）：
 
 1. **runbook §5 版本号过期**：原文写「本版 `schema_version = 1`（基线…）；旧数据根 `user_version = 0` 也走同一路径迁移到 1」，
-   实测当前 `schema_version = 3`（v1 baseline、v2 `course-shares`、v3 `jobs`），`user_version` 0/1/2 按顺序迁移到 3。已更新。
+   实测当前 `schema_version = 3`（v1 baseline、v2 `course-shares`、v3 `jobs`），`user_version` 0/1/2 按顺序迁移到 3。
+   PR #113（`7d9e6f2`，M5 文档）在本 PR 合并前已把 §5 更新为 `schema_version = 3`（措辞略异，与实测一致）；合并后保留 main 版本。
 2. **runbook §4.2 命令拼写**：新环境恢复示例里的文件名写成 `./billimind-backup-<ts>.tar.gz`（双 `l`），实际归档前缀为
-   `bilimind-backup-`。已修正。
+   `bilimind-backup-`。本 PR 修正。
 3. **演练记录索引**：runbook 头部/§10、`docs/runbooks/README.md`、`docs/self-hosting.md` 相关链接仅列 2026-12-23 M1 演练，
-   已补充本记录。
-4. `docs/self-hosting.md` 恢复输出示例中的 `user_version: 0` 为旧示例，已更新为 `user_version: 3` 以匹配当前构建输出；
-   其余示例数值为示意。`docs/self-hosting.md` 顶部「适用范围（M1）」措辞属文档范围，未在本 PR 改写（留给 @quill）。
+   本 PR 补充本记录。
+4. `docs/self-hosting.md` 恢复输出示例中的 `user_version: 0` 为旧示例，本 PR 更新为 `user_version: 3` 以匹配当前构建输出
+   （其余示例数值为示意）；顶部「适用范围」措辞已由 PR #113 更新为 M5 已交付。
 
 ## 12. 未覆盖 / unknown（含获取方式）
 
