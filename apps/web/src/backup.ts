@@ -206,6 +206,16 @@ export async function createBackup(opts: BackupOptions): Promise<BackupResult> {
     emit('snapshot', 0)
     const snapshotPath = join(workDir, 'companion.db')
     snapshotDatabase(dbPath, snapshotPath)
+    // The backup's own job row is in the snapshot because it is running now. Leave it out: a backup restored later
+    // must not report the backup that produced it as interrupted by a restart.
+    const snapshotDb = new DatabaseSync(snapshotPath)
+    try {
+      snapshotDb.prepare("DELETE FROM jobs WHERE kind = 'backup' AND state = 'running'").run()
+    } catch {
+      /* a database from before the jobs table has nothing to remove */
+    } finally {
+      snapshotDb.close()
+    }
     const info = inspectDatabase(snapshotPath)
     const dbBytes = statSync(snapshotPath).size
     const dbSha = sha256File(snapshotPath)
