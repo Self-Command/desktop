@@ -13,3 +13,4 @@ Append-only history of consequential decisions. Filing rules live in the `adr` s
 | [ADR-007](007-m4b-page-pdf-and-avatar-rulings.md) | M4-B 页面 PDF 走浏览器打印；头像首字母 + 诚实说明，`avatar_url` 非空 422（R6） | 2026-12-25 | Proposed（R6b Operator 待确认） | product, export, avatar, ac-ruling |
 | [ADR-008](008-m5-model-capability-boundary.md) | M5 能力边界：仅读图 + 语言模型；TTS / STT / 图像生成按未配置态验收（Q3） | 2026-12-25 | Superseded（by ADR-009） | ai, capabilities, m5, ac-ruling |
 | [ADR-009](009-q3-capability-boundary-m5-acceptance.md) | Q3 能力边界：仅语言模型 + 读图；TTS / STT / 图像生成按未配置态验收（M5 P1） | 2026-12-25 | Accepted | ai, capabilities, acceptance, external-services |
+| [ADR-010](010-ac-src-10-auto-sync-v2-ruling.md) | AC-SRC-10 口径收窄：M4 = 状态词表 + 手动 Sync now，后台自动同步移入 v2（R8） | 2026-12-25 | Proposed（Operator 待确认） | product, integrations, ac-ruling, sync |

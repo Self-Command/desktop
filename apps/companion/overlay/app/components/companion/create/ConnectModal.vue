@@ -1,9 +1,11 @@
 <script setup lang="ts">
-/** The chat's "connect your school" door: a PDF works here, what needs a server says so. */
+/** The chat's "connect your school" door: a photo or PDF works here; what needs a hosted service says so. */
 import type { ConnectKind } from '~/companion/create'
 
 const props = defineProps<{ kind: ConnectKind | null }>()
 const emit = defineEmits<{ close: [] }>()
+
+const { t } = useI18n()
 
 const open = computed({
   get: () => props.kind !== null,
@@ -16,16 +18,23 @@ const open = computed({
 <template>
   <UiModal
     v-model:open="open"
-    :title="kind === 'photo' ? 'Exam timetable PDF' : 'Needs an account on bilimind.com'"
+    :title="kind === 'photo' ? t('selfhosted.m5.vision.connectTitle') : t('selfhosted.m5.vision.connectElsewhereTitle')"
     size="md"
   >
     <CompanionCreatePhotoImport v-if="kind === 'photo'" />
-    <p
+    <div
       v-else
-      class="text-[15px] leading-relaxed text-text-body"
+      class="grid justify-items-start gap-4"
     >
-      Timetable links, Moodle and forwarded email are part of bilimind.com. An exam
-      timetable PDF works here.
-    </p>
+      <p class="text-[15px] leading-relaxed text-text-body">
+        {{ t('selfhosted.m5.vision.connectElsewhere') }}
+      </p>
+      <UiBtn
+        variant="secondary"
+        to="/app/settings?section=integrations"
+      >
+        {{ t('selfhosted.m5.vision.openIntegrations') }}
+      </UiBtn>
+    </div>
   </UiModal>
 </template>
