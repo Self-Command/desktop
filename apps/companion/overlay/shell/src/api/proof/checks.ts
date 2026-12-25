@@ -370,13 +370,21 @@ export function createChecks(store: Store, reader: Reader, ask: Ask) {
     return leavesOf(chosen)
   }
 
-  /** A sitting of this purpose, on these topics, from the last week and not finished. */
+  /**
+   * A sitting of this purpose, on these topics, from the last week and not finished.
+   * A cold sitting is the due topics, not the entry that opened it: Today prefetches
+   * with the check task's deadline, while Practice and the check page name a subject
+   * or nothing, and all of them must find the same open batch. Other purposes stay
+   * tied to the deadline they were written for (`prepare` is for one assessment).
+   */
   function openSitting(purpose: string, deadlineId: string | null, scope: Set<string>, now: number): Row[] | null {
+    const cold = purpose === 'cold'
     const recent = store.live('checks').filter((c) => c.purpose === purpose && !c.result && at(c.asked_at) >= now - OPEN_DAYS * DAY)
       .sort((a, b) => at(b.asked_at) - at(a.asked_at))
     for (const batch of new Set(recent.map((c) => c.batch_id))) {
       const checks = store.live('checks').filter((c) => c.batch_id === batch).sort((a, b) => at(a.asked_at) - at(b.asked_at) || a.id.localeCompare(b.id))
-      if (checks.length && checks.every((c) => (c.deadline_id ?? null) === deadlineId && c.topic_id && scope.has(c.topic_id))) return checks
+      const sameDeadline = cold || checks.every((c) => (c.deadline_id ?? null) === deadlineId)
+      if (checks.length && sameDeadline && checks.every((c) => c.topic_id && scope.has(c.topic_id))) return checks
     }
     return null
   }

@@ -25,6 +25,7 @@ import { ref, type Ref } from 'vue'
 import * as Y from 'yjs'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import { useToast } from '~/composables/useToast'
+import { translate } from '~/utils/i18n'
 import type { CompanionRepo } from '../repo'
 import { clearSaveFailure, setSaveFailure } from '../save-failure'
 import { storageFailureOf, type StorageFailureInfo } from '../storage-error'
@@ -140,7 +141,7 @@ export function openBoard(id: string, repo: CompanionRepo): BoardSync {
       const storage = storageFailureOf(error)
       if (storage) {
         state.value = 'failed'
-        if (!destroyed) reportFailure(storage, "This whiteboard wasn't saved")
+        if (!destroyed) reportFailure(storage, translate('selfhosted.save.boardFailed'))
         if (!storage.retryable) halted = true
       } else {
         state.value = 'offline'
@@ -191,7 +192,7 @@ export function openBoard(id: string, repo: CompanionRepo): BoardSync {
       const storage = storageFailureOf(error)
       if (storage) {
         state.value = 'failed'
-        if (!destroyed) reportFailure(storage, "This whiteboard couldn't be opened")
+        if (!destroyed) reportFailure(storage, translate('selfhosted.save.boardOpenFailed'))
         if (!storage.retryable) halted = true
       } else {
         state.value = 'offline'

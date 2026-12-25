@@ -63,7 +63,10 @@ async function launchBrowser() {
   const attempts = [{ channel: 'chrome' }, { channel: 'msedge' }, {}]
   const errors = []
   for (const options of attempts) {
-    try { return await chromium.launch({ headless: true, ...options }) } catch (error) { errors.push(`${options.channel ?? 'chromium'}: ${error instanceof Error ? error.message.split('\n')[0] : error}`) }
+    try {
+      // A fake microphone lets the real MediaRecorder -> /api/speech/transcribe path run in headless Chrome.
+      return await chromium.launch({ headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'], ...options })
+    } catch (error) { errors.push(`${options.channel ?? 'chromium'}: ${error instanceof Error ? error.message.split('\n')[0] : error}`) }
   }
   console.log(`SKIP no browser could be launched (${errors.join(' | ')})`)
   return null
@@ -252,7 +255,7 @@ try {
     }
 
     // ---------- AC-DATA-02 / AC-DATA-01 in the browser: sign-in, refresh, close+reopen, logout/login ----------
-    const contextA = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
+    const contextA = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US', permissions: ['microphone'] })
     const pageA = await contextA.newPage()
     pageA.setDefaultTimeout(25_000)
     track(pageA)
@@ -305,7 +308,7 @@ try {
     })
 
     // ---------- AC-HOST-01: three viewports see the same instance; writes from either device appear on the other ----------
-    const desktopCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
+    const desktopCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US', permissions: ['microphone'] })
     const desktop = await desktopCtx.newPage()
     desktop.setDefaultTimeout(25_000)
     track(desktop)
@@ -380,35 +383,41 @@ try {
       check('AC-CRT-13 all 8 hosted blocks rendered without a page error', pageErrors.length === errorsBefore, pageErrors.slice(errorsBefore).join(' | ').slice(0, 200))
       await shotIf(desktop, '05-hosted-blocks-lesson', true)
 
-      // Audio: no TTS on this instance -> clicking Listen must say so with a reason and a retry, not "Not found.".
+      // Audio: TTS is off on this instance -> Listen must name the missing capability (DEV-123 structured 503), not a bare 404.
       const audioBlock = desktop.locator(`#block-${blockIds.audio}`)
       await audioBlock.getByRole('button', { name: 'Listen' }).first().click()
       await desktop.waitForTimeout(1200)
       const audioText = (await audioBlock.innerText()).replace(/\s+/g, ' ').trim()
-      gap('AC-AI-14 audio Listen shows an explicit unconfigured reason (and a retry), not a bare 404', /configur|not set up|unavailable|disabled/i.test(audioText) && /retry|try again/i.test(audioText), JSON.stringify(audioText.slice(-140)))
+      check('AC-AI-14 audio: unconfigured TTS explains itself ("…(tts) cannot run… Settings"), no bare 404', /synthesis \(tts\) cannot run/i.test(audioText) && /Settings/i.test(audioText) && !/Not found\./.test(audioText), JSON.stringify(audioText.slice(-140)))
+      gap('AC-AI-14 audio: unconfigured TTS offers an inline retry/settings action (DEV-125 UI state)', (await audioBlock.getByRole('button', { name: /try again|retry|open settings|settings/i }).count()) > 0 || (await audioBlock.getByRole('link', { name: /settings/i }).count()) > 0, JSON.stringify(audioText.slice(-140)))
 
-      // Speaking: the client refuses with an explicit STT reason and an alternative.
+      // Speaking: record (fake microphone) -> stop -> the server's STT 503 reason is shown in the block.
       const speakBlock = desktop.locator(`#block-${blockIds.speaking}`)
       await speakBlock.getByRole('button', { name: 'Speak', exact: true }).first().click()
-      await desktop.waitForTimeout(600)
+      await desktop.waitForTimeout(1200)
+      const stopRecord = speakBlock.getByRole('button', { name: 'Stop', exact: true }).first()
+      if (await stopRecord.count()) await stopRecord.click()
+      await desktop.waitForTimeout(1800)
       const speakText = (await speakBlock.innerText()).replace(/\s+/g, ' ').trim()
-      check('AC-AI-14 speaking practice explains that speech-to-text is not available and offers a typed fallback', /speech-to-text service/i.test(speakText) && /type your reply/i.test(speakText), JSON.stringify(speakText.slice(-160)))
+      check('AC-AI-15 speaking: an STT-less recording is refused with the server reason ("…(stt) cannot run… Settings"), no fake transcript', /transcription \(stt\) cannot run/i.test(speakText) && /Settings/i.test(speakText), JSON.stringify(speakText.slice(-180)))
 
-      // Dialogue: no /speech/dialogue endpoint -> sending a reply must not fail with a bare 404.
+      // Dialogue: no AI key in this e2e host -> the block shows the server's explicit reason (not "Not found.").
       const dialogueBlock = desktop.locator(`#block-${blockIds.dialogue}`)
       await dialogueBlock.getByRole('button', { name: 'Start the conversation' }).click()
       await dialogueBlock.locator('input[type="text"]').fill('A coffee, please.')
       await dialogueBlock.getByRole('button', { name: 'Send' }).click()
       await desktop.waitForTimeout(1200)
       const dialogueText = (await dialogueBlock.innerText()).replace(/\s+/g, ' ').trim()
-      gap('AC-AI-14 role-play shows an explicit unconfigured reason (and a retry) instead of "Not found."', /configur|not set up|unavailable|disabled/i.test(dialogueText) && /retry|try again/i.test(dialogueText), JSON.stringify(dialogueText.slice(-160)))
+      check('AC-AI-14 role-play: an unconfigured text model explains itself instead of "Not found."', /needs your AI key/i.test(dialogueText) && /Settings/i.test(dialogueText) && !/Not found\./.test(dialogueText), JSON.stringify(dialogueText.slice(-160)))
+      gap('AC-AI-14 role-play: unconfigured state offers an inline retry/settings action (DEV-125 UI state)', (await dialogueBlock.getByRole('button', { name: /try again|retry|open settings|settings/i }).count()) > 0 || (await dialogueBlock.getByRole('link', { name: /settings/i }).count()) > 0, JSON.stringify(dialogueText.slice(-160)))
 
-      // Illustration: alt text renders as the degraded teaching state; no fake image; owner must see why no picture.
+      // Illustration: alt text renders as the teaching fallback, no fake image, and the owner sees why no picture was drawn.
       const illustrationBlock = desktop.locator(`#block-${blockIds.illustration}`)
       const illustrationText = (await illustrationBlock.innerText()).replace(/\s+/g, ' ').trim()
       const illustrationImgs = await illustrationBlock.locator('img').count()
       check('AC-CRT-13 illustration shows its alt-text teaching fallback and invents no placeholder image', illustrationText.includes('A verb splits into essere and avere.') && illustrationImgs === 0, `imgs=${illustrationImgs} text=${JSON.stringify(illustrationText.slice(0, 100))}`)
-      gap('AC-AI-12 illustration tells the owner why no picture was drawn and offers a retry', /configur|not set up|unavailable|disabled/i.test(illustrationText) && /retry|try again/i.test(illustrationText), JSON.stringify(illustrationText.slice(-140)))
+      check('AC-AI-12 illustration explains the unconfigured image service ("cannot run… Settings") instead of a silent alt text', /image generation cannot run/i.test(illustrationText) && /Settings/i.test(illustrationText), JSON.stringify(illustrationText.slice(-160)))
+      gap('AC-AI-12 illustration: unconfigured state offers an inline retry/settings action (DEV-125 UI state)', (await illustrationBlock.getByRole('button', { name: /try again|retry|open settings|settings/i }).count()) > 0 || (await illustrationBlock.getByRole('link', { name: /settings/i }).count()) > 0, JSON.stringify(illustrationText.slice(-160)))
 
       // Exam: renders the real assessment list from the lesson, not a dead empty block.
       const examBlock = desktop.locator(`#block-${blockIds.exam}`)

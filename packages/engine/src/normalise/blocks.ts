@@ -4,7 +4,7 @@
 // `.optional()`. The page's WebAssembly sandbox runs javascript (bundled QuickJS), python (Pyodide), sql (sql.js)
 // and html (no runtime: the markup is parsed, never executed), so code blocks are normalised per language and
 // mode; a mode that does not fit its language is dropped with a reason. Playground keys are lower-cased.
-import type { EnabledBlockType } from '@bilimind/core';
+import type { BlockType } from '@bilimind/core';
 import { cap, compact, isObj, letter, number, stringList, text, textOf, words } from './util.ts';
 import type { Raw } from './util.ts';
 
@@ -514,8 +514,43 @@ function misconception(p: Raw): PayloadResult {
 const need = (p: Raw, key: string, build: () => Raw, what: string): PayloadResult =>
   text(p, key) === null ? { payload: null, why: what } : { payload: build() };
 
+const ILLUSTRATION_INTENTS = ['depiction', 'contrast', 'scene', 'metaphor'];
+
+function illustration(p: Raw): PayloadResult {
+  const subject = textOf(p, 'subject', 'what_to_draw');
+  const alt = textOf(p, 'alt_text', 'alt');
+  if (subject === null || alt === null) return { payload: null, why: 'an illustration needs a subject and alt_text' };
+  const rawIntent = textOf(p, 'intent')?.toLowerCase();
+  const intent = rawIntent && ILLUSTRATION_INTENTS.includes(rawIntent) ? rawIntent : 'depiction';
+  const points: Raw[] = [];
+  for (const row of Array.isArray(p.points) ? p.points : []) {
+    if (!isObj(row)) continue;
+    const x = number(row.x_pct ?? row.x);
+    const y = number(row.y_pct ?? row.y);
+    const label = textOf(row, 'label', 'text');
+    if (x === null || y === null || label === null) continue;
+    points.push(compact({ x_pct: Math.max(0, Math.min(100, x)), y_pct: Math.max(0, Math.min(100, y)), label: cap(label, 120, ''), detail: textOf(row, 'detail', 'why') }));
+    if (points.length >= 6) break;
+  }
+  return { payload: compact({ subject: cap(subject, 600, ''), alt_text: cap(alt, 1200, ''), caption: textOf(p, 'caption'), intent,
+    points: points.length ? points : null }) };
+}
+
+function exam(p: Raw): PayloadResult {
+  const intro = textOf(p, 'intro', 'description');
+  const raw = number(p.time_limit_minutes ?? p.time_limit);
+  const minutes = raw !== null && raw >= 1 && raw <= 600 ? Math.round(raw) : null;
+  return { payload: compact({ intro: intro ? cap(intro, 600, '') : null, time_limit_minutes: minutes }) };
+}
+
+/** The research-backed types need a live research list; this build runs no research stage, so a block is refused
+ * with a reason instead of persisted as an empty shell. */
+function needsResearch(type: string): PayloadResult {
+  return { payload: null, why: `a ${type} block needs the research stage, which this build does not run` };
+}
+
 /** One payload, by type. Unknown/disabled types are the caller's business (they never reach here). */
-export function normalisePayload(type: EnabledBlockType, payload: unknown, ctx: PayloadContext): PayloadResult {
+export function normalisePayload(type: BlockType, payload: unknown, ctx: PayloadContext): PayloadResult {
   const p: Raw = isObj(payload) ? payload : {};
   switch (type) {
     case 'explainer': return need(p, 'markdown', () => ({ markdown: text(p, 'markdown')! }), 'an explainer was empty');
@@ -552,5 +587,8 @@ export function normalisePayload(type: EnabledBlockType, payload: unknown, ctx: 
     case 'quiz': return { payload: compact({ intro: quizIntro(text(p, 'intro')) }) };
     case 'audio': return audio(p, ctx);
     case 'reflection': return need(p, 'prompt', () => ({ prompt: text(p, 'prompt')! }), 'a reflection had no prompt');
+    case 'exam': return exam(p);
+    case 'illustration': return illustration(p);
+    case 'annotated_media': case 'video': case 'resource': return needsResearch(type);
   }
 }

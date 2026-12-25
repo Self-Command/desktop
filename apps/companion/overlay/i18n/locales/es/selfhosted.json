@@ -79,6 +79,13 @@
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
   },
+  "save": {
+    "pageFailed": "Esta página no se guardó",
+    "boardFailed": "Esta pizarra no se guardó",
+    "boardOpenFailed": "No se pudo abrir esta pizarra",
+    "notSaved": "No guardado",
+    "notSavedYet": "Los cambios aún no se guardan."
+  },
   "reminders": {
     "title": "Reminders",
     "hint": "Worked out on this server from your plan, deadlines and flashcards. They show in Activity.",

@@ -79,6 +79,13 @@
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
   },
+  "save": {
+    "pageFailed": "Эта страница не сохранилась",
+    "boardFailed": "Эта доска не сохранилась",
+    "boardOpenFailed": "Не удалось открыть эту доску",
+    "notSaved": "Не сохранено",
+    "notSavedYet": "Изменения пока не сохранены."
+  },
   "reminders": {
     "title": "Reminders",
     "hint": "Worked out on this server from your plan, deadlines and flashcards. They show in Activity.",

@@ -97,6 +97,13 @@
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
   },
+  "save": {
+    "pageFailed": "This page wasn't saved",
+    "boardFailed": "This whiteboard wasn't saved",
+    "boardOpenFailed": "This whiteboard couldn't be opened",
+    "notSaved": "Not saved",
+    "notSavedYet": "Changes are not saved yet."
+  },
   "reminders": {
     "title": "Reminders",
     "hint": "Worked out on this server from your plan, deadlines and flashcards. They show in Activity.",

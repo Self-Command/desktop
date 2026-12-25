@@ -95,7 +95,7 @@ export interface ImportedBuilt {
 }
 
 /** What's in a built course goes in as an ordinary one: a goal, a path of topics, lessons with their questions. */
-export function importBuilt(store: Store, built: Raw, folder: string, zone: string, filesDir: string, sources?: FolderSource[]): ImportedBuilt {
+export function importBuilt(store: Store, built: Raw, folder: string, zone: string, filesDir: string, sources?: FolderSource[], voiceAllowed?: (type: string) => boolean): ImportedBuilt {
   const today = dayKey(Date.now())
   const goalIn: Raw = built.goal ?? {}
   const minutes = Number(goalIn.minutes_per_day) > 0 ? Number(goalIn.minutes_per_day) : 45
@@ -164,7 +164,7 @@ export function importBuilt(store: Store, built: Raw, folder: string, zone: stri
   const lessons = new Map<string, Raw>((built.lessons ?? []).map((l: Raw) => [l.id, l]))
   const places: Raw[] = built.path?.length ? built.path : (built.lessons ?? []).map((l: Raw) => ({ id: l.id, title: l.title, summary: l.summary, lesson: l.id, minutes: l.minutes, archetype: l.archetype, section: l.section }))
   const writeLesson = (node: Rec, lesson: Raw) => {
-    const blocks: WrittenBlock[] = (lesson.blocks as Raw[]).filter((b) => !NEEDS_VOICE.has(String(b.type))).map((b) => {
+    const blocks: WrittenBlock[] = (lesson.blocks as Raw[]).filter((b) => !NEEDS_VOICE.has(String(b.type)) || voiceAllowed?.(String(b.type)) === true).map((b) => {
       // A block's sources by which file, so its chip counts them: the quotes themselves are in the report.
       const cites = (Array.isArray(b.cites) ? b.cites : []) as Raw[]
       const files: string[] = [...new Set(cites.map((c) => String(c?.file ?? '')))]
@@ -369,6 +369,7 @@ export function folderBuilds(store: Store, deps: {
   host?: FolderDeps
   uploadsDir?: string
   observe?: (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => void
+  voiceAllowed?: (type: string) => boolean
 }) {
   const picked = new Map<string, PickedFolder>()
   const uploadsDir = deps.uploadsDir ?? join(deps.dataDir, 'imports')
@@ -481,7 +482,7 @@ export function folderBuilds(store: Store, deps: {
         if (!sourceMap && (entry.origin === 'upload' || entry.origin === 'server')) {
           try { sourceMap = sourceMapFor(entry.dir, entry.origin, entry.prefix) } catch { sourceMap = undefined }
         }
-        const { subject, report, course } = store.tx(() => importBuilt(store, built, out.course, deps.zone(), deps.filesDir, sourceMap))
+        const { subject, report, course } = store.tx(() => importBuilt(store, built, out.course, deps.zone(), deps.filesDir, sourceMap, deps.voiceAllowed))
         const r = built.receipts ?? {}
         deps.observe?.({ kind: 'folder', action: 'build', outcome: 'ok', course_id: course.id, source: entry.origin, lessons: Number(r.lessons ?? built.lessons?.length ?? 0), cost_usd: Number(r.cost_usd) || 0, duration_ms: Date.now() - started })
         const lines = [
