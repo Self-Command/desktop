@@ -295,6 +295,50 @@ describe('delete and restore races with in-flight work', () => {
     expect(dataFilesContain(h.dataDir, 'secret topic note')).toBe(false)
   }, 60_000)
 
+  // Guard for DEV-139: delete-all invalidates the store before it wipes, so a delete that fails midway leaves the
+  // in-flight writer stale; the writer returns without finishing its job row or its node. Once delete-all's failure
+  // path closes those out, this test passes (XPASS) and becomes a plain `it`.
+  it.fails('DEV-139: a delete-all that fails midway leaves no in-flight writer job running and no node generating', async () => {
+    const pieces = inPieces(JSON.stringify(LESSON), 40)
+    const { h, token, provider } = await start({ lesson: () => ({ pieces, delayMs: 100 }) })
+    await seedCourse(h, token)
+    const bridge = await startLesson(h, token, 'Topic A')
+    const expanded = await api(h, token, 'POST', `/api/courses/${bridge.course_id}/expand`, { node_ids: [bridge.node_id] })
+    expect(expanded.status, expanded.text).toBe(202)
+    // Wait until the writer is streaming its lesson, so the delete runs while the write is in flight.
+    await waitFor(async () => provider.requests.some((r: any) => r.body?.stream === true), 'the lesson model call to start')
+    const lessonJob = (await api(h, token, 'GET', '/api/jobs?state=running')).json.data.find((j: any) => j.kind === 'lesson.generate')
+    expect(lessonJob).toMatchObject({ state: 'running', phase: 'generating' })
+    expect((await api(h, token, 'GET', `/api/nodes/${bridge.node_id}`)).json.data.status).toBe('generating')
+
+    // Make delete-all fail inside its database transaction: the file cleanup has run, and the tables stay as they were.
+    h.host.api.store.db.exec(`
+      CREATE TABLE injected_delete_failure (id INTEGER PRIMARY KEY);
+      INSERT INTO injected_delete_failure (id) VALUES (1);
+      CREATE TRIGGER injected_delete_failure_abort BEFORE DELETE ON injected_delete_failure
+      BEGIN SELECT RAISE(ABORT, 'injected delete-all failure'); END;
+    `)
+    const started = await call(h.base, 'POST', '/api/data/delete', { token, body: { confirm: 'delete-all' } })
+    expect(started.status, started.text).toBe(202)
+    const failed = await waitDataJob(h.base, token, started.json.data.id)
+    expect(failed.state).toBe('failed')
+    expect(failed.error).toMatchObject({ code: 'delete_failed', retryable: true })
+
+    // The writer finishes its model call after the failed delete. Neither its job nor its lesson may stay mid-flight.
+    await h.host.api.settled()
+    expect((await api(h, token, 'GET', '/api/jobs?state=running')).json.data).toEqual([])
+    const stored = (await api(h, token, 'GET', `/api/jobs/${lessonJob.id}`)).json.data
+    expect(stored.state).not.toBe('running')
+    expect(stored.finished_at).toBeTruthy()
+    if (stored.state === 'failed') expect(stored.error?.retryable).toBe(true)
+    const node = (await api(h, token, 'GET', `/api/nodes/${bridge.node_id}`)).json.data
+    expect(['ready', 'stub', 'failed']).toContain(node.status)
+    expect(node.writing_for).toBeNull()
+    // The failed delete kept the tables, so the lesson write was not a wipe and its records are still there.
+    const db = h.host.api.store.db
+    expect((db.prepare('SELECT count(*) AS n FROM records').get() as { n: number }).n).toBeGreaterThan(0)
+  }, 60_000)
+
   it('restore leaves no trace of a lesson write that was in flight when the database was swapped', async () => {
     let slow = false
     const slowPieces = inPieces(JSON.stringify(LESSON), 40)
