@@ -47,6 +47,8 @@ const STORAGE_CORRUPT = {
   retryable: false,
 }
 const PLAIN_500 = { message: 'Something went wrong on this computer.' }
+// A valid 1x1 PNG, so the chat composer accepts the file.
+const PNG_BYTES = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
 let failed = 0
 function check(name, ok, extra = '') {
@@ -309,6 +311,68 @@ try {
     await page.waitForTimeout(400)
     const afterRecovery = await bodyText()
     check('whiteboard autosave recovers when the storage works again', recovered && !afterRecovery.includes(STORAGE_FULL.hint), `attempts=${attempts}`)
+  })
+
+  await section('chat-attachment', async () => {
+    const name = 'chat-storage-fault.png'
+    await routeWrite('**/api/companion/items/upload', 'POST', 507, STORAGE_FULL)
+    await page.goto(`${base}/app/chat`)
+    await page.getByRole('heading', { name: 'What should we learn?' }).waitFor({ timeout: 20_000 })
+    await page.locator('input[type="file"]').first().setInputFiles({ name, mimeType: 'image/png', buffer: PNG_BYTES })
+    const hintShown = await textShown(STORAGE_FULL.hint, 10_000)
+    const body = await bodyText()
+    const chip = page.locator('.ac-pop').filter({ hasText: name }).first()
+    const chipTitle = (await chip.getAttribute('title').catch(() => '')) ?? ''
+    check('chat attachment upload shows the storage message and hint', hintShown && body.includes(STORAGE_FULL.message) && body.includes(STORAGE_FULL.hint), `chip=${chipTitle.slice(0, 120)}`)
+    check('chat attachment chip title carries the message and hint', chipTitle.includes(STORAGE_FULL.message) && chipTitle.includes(STORAGE_FULL.hint))
+    const items = (await api('GET', '/companion/bootstrap')).json.data.items
+    check('chat attachment upload creates no item row', !items.some((i) => i.title === name))
+    await shot(page, 'storage-paths-chat-attachment')
+    await page.unroute('**/api/companion/items/upload')
+  })
+
+  await section('language-switch', async () => {
+    await page.goto(`${base}/app/settings?section=preferences`)
+    const language = page.locator('select').filter({ has: page.locator('option[value="en"]') }).first()
+    await language.waitFor({ timeout: 20_000 })
+    await routeWrite('**/api/auth/profile', 'PATCH', 507, STORAGE_FULL)
+    await language.selectOption('ru')
+    const hintShown = await textShown(STORAGE_FULL.hint, 10_000)
+    const body = await bodyText()
+    check('language switch shows the storage message and hint', hintShown && body.includes(STORAGE_FULL.message) && body.includes(STORAGE_FULL.hint))
+    check('language switch keeps the account locale unchanged on failure', ((await api('GET', '/auth/me')).json.user.locale ?? 'en') === 'en')
+    await shot(page, 'storage-paths-language-switch')
+    await page.unroute('**/api/auth/profile')
+    await language.selectOption('en')
+    const restored = await page.getByLabel('Language').waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
+    check('language switch restores the English interface after the failure', restored)
+  })
+
+  await section('i18n-status-copy', async () => {
+    await page.goto(`${base}/app/settings?section=preferences`)
+    const language = page.locator('select').filter({ has: page.locator('option[value="en"]') }).first()
+    await language.waitFor({ timeout: 20_000 })
+    await language.selectOption('ru')
+    const russian = await page.getByLabel('Язык').waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
+    await page.route('**/api/companion/items/*/updates', (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      return route.fulfill({ status: 507, contentType: 'application/json', body: JSON.stringify(STORAGE_FULL) })
+    })
+    await page.goto(`${base}/app/notes/${welcome.id}`)
+    await page.locator('.ProseMirror').first().waitFor({ timeout: 20_000 })
+    await page.locator('.ProseMirror').first().click()
+    await page.keyboard.type(' storage i18n probe')
+    const statusShown = await page.locator('.pg-status').filter({ hasText: 'Не сохранено' }).waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
+    const toastShown = await textShown('Эта страница не сохранилась', 10_000)
+    const body = await bodyText()
+    check('non-English locale shows the translated page status and failure toast', russian && statusShown && toastShown && body.includes(STORAGE_FULL.hint), `status=${statusShown} toast=${toastShown}`)
+    await shot(page, 'storage-paths-i18n-status')
+    await page.unroute('**/api/companion/items/*/updates')
+    await page.goto(`${base}/app/settings?section=preferences`)
+    const back = page.locator('select').filter({ has: page.locator('option[value="en"]') }).first()
+    await back.waitFor({ timeout: 20_000 })
+    await back.selectOption('en')
+    await page.getByLabel('Language').waitFor({ timeout: 10_000 }).catch(() => undefined)
   })
 
   await section('account-name', async () => {

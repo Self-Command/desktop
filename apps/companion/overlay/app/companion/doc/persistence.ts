@@ -2,6 +2,7 @@ import { ref, type Ref } from 'vue'
 import * as Y from 'yjs'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import { useToast } from '~/composables/useToast'
+import { translate } from '~/utils/i18n'
 import type { CompanionRepo } from '../repo'
 import { clearSaveFailure, setSaveFailure } from '../save-failure'
 import { storageFailureOf, type StorageFailureInfo } from '../storage-error'
@@ -129,7 +130,7 @@ export function attachDocPersistence(
     }
     failureToastCode = failure.code
     failureToast = toast.error({
-      title: "This page wasn't saved",
+      title: translate('selfhosted.save.pageFailed'),
       body: `${failure.message} ${failure.hint}`,
       duration: 0,
     })
