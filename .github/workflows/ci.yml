@@ -4,7 +4,7 @@
 # On Linux it also runs the app end to end against a fake AI provider (apps/companion/test/e2e.mjs). That never
 # runs a generation: the one test run uses a fake key and must fail cleanly at the first AI call.
 # The web smoke job also drives the built web host in a real browser (apps/web/test/e2e-m1.mjs, e2e-m2-nonchat-ai.mjs,
-# e2e-m3a.mjs, e2e-m4a.mjs, e2e-m4-settings.mjs, e2e-m5a.mjs, e2e-m5b.mjs, e2e-dev110-sheet-slow-tap.mjs,
+# e2e-m3a.mjs, e2e-m4a.mjs, e2e-m4-settings.mjs, e2e-m5a.mjs, e2e-m5b.mjs, e2e-final-del.mjs, e2e-dev110-sheet-slow-tap.mjs,
 # e2e-dev112-ask-rename.mjs, e2e-dev144-transcript-nits.mjs); a skipped browser run fails its step
 # (BILIMIND_E2E_STRICT=1), so a missing browser cannot turn the gate green.
 name: ci
@@ -87,6 +87,12 @@ jobs:
           BILIMIND_E2E_STRICT: '1'
           M5B_EVIDENCE_DIR: '${{ runner.temp }}/m5b-evidence'
         run: node apps/web/test/e2e-m5b.mjs
+
+      - name: 'Browser e2e (final delivery AC-DEL-07: one full flow on a desktop 1440x900 and a phone 390x844)'
+        env:
+          BILIMIND_E2E_STRICT: '1'
+          FINAL_DEL_EVIDENCE_DIR: '${{ runner.temp }}/final-del-evidence'
+        run: node apps/web/test/e2e-final-del.mjs
 
       - name: 'Browser e2e (DEV-110 phone bottom sheets: slow taps on notes and menu actions)'
         env:
