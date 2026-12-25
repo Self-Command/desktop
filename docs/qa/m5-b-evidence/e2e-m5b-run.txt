@@ -1,0 +1,44 @@
+PASS signed-out /app redirects to /login
+PASS sign-in lands on Today
+PASS AC-DATA-02 after sign-in: Today shows the seeded task and course, and the note page shows its title  task=true course=true note="M5B Lifecycle Note"
+PASS AC-DATA-02 page refresh keeps the note
+PASS AC-DATA-02 after closing and reopening the browser: Today shows the seeded task and course, and the note page shows its title  task=true course=true note="M5B Lifecycle Note"
+PASS AC-DATA-02 after sign out and signing in again: Today shows the seeded task and course, and the note page shows its title  task=true course=true note="M5B Lifecycle Note"
+PASS AC-DATA-02 after restarting the server: Today shows the seeded task and course, and the note page shows its title  task=true course=true note="M5B Lifecycle Note"
+PASS AC-HOST-01 desktop (1440px) sees the course and the seeded task
+PASS AC-HOST-01 tablet (768px) sees the course and the seeded task
+PASS AC-HOST-01 phone (390px) sees the course and the seeded task
+PASS AC-HOST-01 the phone session writes a task to the instance  status=201
+PASS AC-HOST-01 a task written from the phone appears on the desktop after reload
+PASS AC-HOST-01 the desktop session writes a task to the instance  status=201
+PASS AC-HOST-01 a task written from the desktop appears on the phone after reload
+PASS AC-HOST-01 the phone Today page has no horizontal overflow
+PASS AC-CRT-13 the explainer block renders on the lesson page (not blank / not "Unknown")  "Remembering something takes three steps, and studying can go wrong at any of the"
+PASS AC-CRT-13 the diagram block renders on the lesson page (not blank / not "Unknown")  "Every recall runs the path back the other way, and that is what makes it stronge"
+PASS AC-CRT-13 the analogy block renders on the lesson page (not blank / not "Unknown")  "Analogy A memory is less like a file in a drawer and more like a path across a f"
+PASS AC-CRT-13 the misconception block renders on the lesson page (not blank / not "Unknown")  "Common misconception “If I reread my notes until they feel familiar, I have lear"
+PASS AC-CRT-13 the key_points block renders on the lesson page (not blank / not "Unknown")  "01 Remembering takes three steps: encoding, storage and retrieval. 02 Working me"
+PASS AC-CRT-13 the quiz block renders on the lesson page (not blank / not "Unknown")  "Check yourself 0/3 passed Three quick checks. Answer from memory first, then loo"
+PASS AC-CRT-13 the reflection block renders on the lesson page (not blank / not "Unknown")  "For you · never graded Think of something you learnt once and still know years l"
+PASS AC-CRT-13 the audio block renders on the lesson page (not blank / not "Unknown")  "Listen This passage Whole lesson Listen 0:00 0:20 Listen to this passage about e"
+PASS AC-CRT-13 the speaking block renders on the lesson page (not blank / not "Unknown")  "Say it Say each phrase aloud. Good morning Speak Thank you Speak"
+PASS AC-CRT-13 the dialogue block renders on the lesson page (not blank / not "Unknown")  "Role-play Order a coffee at a bar. You are the customer; you're talking to the b"
+PASS AC-CRT-13 the illustration block renders on the lesson page (not blank / not "Unknown")  "Illustration A verb splits into essere and avere."
+PASS AC-CRT-13 the annotated_media block renders on the lesson page (not blank / not "Unknown")  "1 CC BY-SA 4.0 · Local fixture source 1 Essere"
+PASS AC-CRT-13 the video block renders on the lesson page (not blank / not "Unknown")  "Video example.org Passato prossimo video Video · 3:00 · en"
+PASS AC-CRT-13 the resource block renders on the lesson page (not blank / not "Unknown")  "Go deeper example.org Italian grammar reference Article · en Read this after the"
+PASS AC-CRT-13 the exam block renders on the lesson page (not blank / not "Unknown")  "Exam 10 min 0/1 Midterm check of helper verbs. 1 question · 10 minutes suggested"
+PASS AC-CRT-13 all 8 hosted blocks rendered without a page error
+XFAIL AC-AI-14 audio Listen shows an explicit unconfigured reason (and a retry), not a bare 404  "Listen This passage Whole lesson Listen 0:00 0:20 Not found. The transcript is below. Listen to this passage about essere."
+PASS AC-AI-14 speaking practice explains that speech-to-text is not available and offers a typed fallback  "actice needs a speech-to-text service, and BiliMind's DeepSeek and OpenRouter keys don't include one. Listen to the phrase and say it aloud, or type your reply."
+XFAIL AC-AI-14 role-play shows an explicit unconfigured reason (and a retry) instead of "Not found."  "Role-play Order a coffee at a bar. You are the customer; you're talking to the barista. Goal: Order a coffee What can I get you? A coffee, please. Not found."
+PASS AC-CRT-13 illustration shows its alt-text teaching fallback and invents no placeholder image  imgs=0 text="Illustration A verb splits into essere and avere."
+XFAIL AC-AI-12 illustration tells the owner why no picture was drawn and offers a retry  "Illustration A verb splits into essere and avere."
+PASS AC-CRT-13 the exam block renders its intro and its assessment (not an empty dead block)  "Exam 10:00 0/1 Midterm check of helper verbs. 1 Multiple choice Checked instantly A student closes the book and tries to write out what they just read. Which st"
+PASS AC-HOST-11 search across everything opens from Ctrl+K and returns hits for a seeded lesson word  hits=10
+PASS AC-HOST-11 phone flow: Today -> course -> lesson -> note -> settings all open
+PASS AC-HOST-11 phone flow: no horizontal overflow on the settings surface
+PASS AC-HOST-11 zero requests leave the self-hosted instance (no bilimind.com or other third party)
+PASS no uncaught page errors across the M5-B flows
+
+M5-B browser e2e: OK — 3 known-gap XFAIL, 0 FAIL
