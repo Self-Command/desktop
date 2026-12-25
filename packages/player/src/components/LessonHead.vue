@@ -6,6 +6,7 @@ import type { Course, CourseLesson } from '@bilimind/core';
 import { archetypeTag, taskBlocks } from '../runtime/model.ts';
 import { fmtClock, fmtMinutes } from '../runtime/time.ts';
 import { toggle, voice } from '../runtime/narration.ts';
+import { assetUrl } from '../runtime/assets.ts';
 import Orb from './Orb.vue';
 
 const props = defineProps<{ course: Course; lesson: CourseLesson; step: number; of: number }>();
@@ -22,7 +23,7 @@ const sub = computed(() => {
   return `${fmtClock(n.duration_ms)} · read to you`;
 });
 const objOk = ref(true);
-const obj = computed(() => `img/${tag.value.object}.webp`);
+const obj = computed(() => assetUrl(`img/${tag.value.object}.webp`));
 </script>
 
 <template>

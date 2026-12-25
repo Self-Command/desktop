@@ -5,6 +5,7 @@ import type { Course } from '@bilimind/core';
 import { examInfo } from '../runtime/time.ts';
 import { isExamGoal, lessonOrder, questionCount } from '../runtime/model.ts';
 import { confetti } from '../runtime/motion.ts';
+import { assetUrl } from '../runtime/assets.ts';
 
 const props = defineProps<{ course: Course }>();
 const emit = defineEmits<{ close: [] }>();
@@ -12,7 +13,7 @@ const exam = computed(() => examInfo(props.course.goal.exam_at, props.course.goa
 const slab = ref<HTMLElement | null>(null);
 const closeBtn = ref<HTMLButtonElement | null>(null);
 const trophyOk = ref(true);
-const trophySrc = 'img/obj-trophy.webp';   // relative to index.html (not bundled)
+const trophySrc = assetUrl('img/obj-trophy.webp');   // relative to index.html, or inlined by a single-file export
 const stats = computed(() => [
   { n: String(lessonOrder(props.course).length), l: 'lessons done' },
   { n: String(questionCount(props.course)), l: 'questions in your deck' },

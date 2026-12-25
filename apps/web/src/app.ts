@@ -54,6 +54,9 @@ export interface WebHostOptions {
   limiter?: LoginLimiter
   /** Tests only: a virtual clock for session expiry. */
   now?: () => number
+  /** Offline course export: explicit built player template and object-image folder (default: env or repo/image layout). */
+  templatePath?: string
+  assetsDir?: string
   /** Tests only: a different migration list, to exercise an upgrade or a failed migration. */
   migrations?: Migration[]
   /** How many in-app backups to keep in data/backups (default BILIMIND_BACKUP_KEEP or 7). */
@@ -278,6 +281,9 @@ export function createWebHost(options: WebHostOptions): WebHost {
       ...(options.unfurlFetch ? { unfurlFetch: options.unfurlFetch } : {}),
       ...(options.disableFts ? { disableFts: true } : {}),
       ...(options.now ? { now: options.now } : {}),
+      ...(options.templatePath || options.assetsDir
+        ? { offline: { ...(options.templatePath ? { templatePath: options.templatePath } : {}), ...(options.assetsDir ? { assetsDir: options.assetsDir } : {}) } }
+        : {}),
     })
     const auth = createAuth({
       db: api.store.db,
