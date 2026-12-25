@@ -250,8 +250,8 @@ docker compose logs --tail 100 bilimind
 
 **启动迁移与自动快照**（M4 起）：
 
-- 宿主启动读取 `PRAGMA user_version`；本版 `schema_version = 1`（基线：现有 schema + 历史 `finish_kind` 归一化）。旧数据根
-  `user_version = 0` 也走同一路径迁移到 1。
+- 宿主启动读取 `PRAGMA user_version`；当前 `main` 的 `schema_version = 3`（v1 基线：现有 schema + 历史 `finish_kind` 归一化；v2
+  仅新增 `course_shares` 分享表；v3 仅新增 `jobs` 长任务表与两个索引）。旧数据根 `user_version = 0`、`1` 或 `2` 走同一路径迁移到 3。
 - `user_version < 当前`：先 `VACUUM INTO` 写 `backups/pre-migration-v<from>-<UTC>.db`（**仅数据库**，验收事件
   `backup pre-migration ok`；同秒重名追加 `-2`…），再按顺序迁移；每个迁移单独事务，成功后记 `migration schema ok`。
   自动快照写不出则记 `backup pre-migration error`、拒绝迁移、启动失败（`storage_*`），数据不动。

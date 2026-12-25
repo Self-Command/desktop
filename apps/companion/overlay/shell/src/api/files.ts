@@ -20,8 +20,11 @@ const REFUSED_MARKUP = /^(?:<(?:script|svg)\b|<!doctype\b(?!\s+html\b))/i
 
 /** The first markup of a text buffer: BOM, whitespace, an XML declaration and leading comments skipped. */
 function leadingMarkup(b: Buffer): string {
-  const from = b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf ? 3 : 0
-  const raw = b.toString('latin1', from, Math.min(b.length, from + 1024))
+  const utf8Bom = b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf
+  const utf16 = b.length >= 2 && ((b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff))
+  const raw = utf16
+    ? new TextDecoder(b[0] === 0xff ? 'utf-16le' : 'utf-16be').decode(b.subarray(0, Math.min(b.length, 2048)))
+    : b.toString('latin1', utf8Bom ? 3 : 0, Math.min(b.length, 1024 + (utf8Bom ? 3 : 0)))
   return raw.replace(/^(?:\s+|<\?xml\b[^>]*\?>|<!--[\s\S]*?-->)*/i, '')
 }
 
@@ -33,20 +36,21 @@ export function sniff(b: Buffer, name: string): { mime: string; extension: strin
   const ext = name.includes('.') ? name.split('.').pop()!.toLowerCase() : ''
   const starts = (...bytes: number[]) => bytes.every((v, i) => b[i] === v)
   const ascii = (at: number, s: string) => b.toString('latin1', at, at + s.length) === s
+  const utf16 = starts(0xff, 0xfe) || starts(0xfe, 0xff)
   if (starts(0x89, 0x50, 0x4e, 0x47)) return { mime: 'image/png', extension: 'png' }
   if (starts(0xff, 0xd8, 0xff)) return { mime: 'image/jpeg', extension: 'jpg' }
   if (ascii(0, 'GIF8')) return { mime: 'image/gif', extension: 'gif' }
   if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) return { mime: 'image/webp', extension: 'webp' }
   if (ascii(0, 'RIFF') && ascii(8, 'WAVE')) return { mime: 'audio/wav', extension: 'wav' }
   if (ascii(0, '%PDF-')) return { mime: 'application/pdf', extension: 'pdf' }
-  if (ascii(0, 'ID3') || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0)) return { mime: 'audio/mpeg', extension: 'mp3' }
+  // A UTF-16LE BOM (`FF FE`) also passes the frame-sync check; MP3 is Layer III, whose sync bytes are never `FF FE`.
+  if (!utf16 && (ascii(0, 'ID3') || (b[0] === 0xff && ((b[1] ?? 0) & 0xe0) === 0xe0))) return { mime: 'audio/mpeg', extension: 'mp3' }
   if (ascii(0, 'OggS')) return { mime: 'audio/ogg', extension: 'ogg' }
   if (starts(0x1a, 0x45, 0xdf, 0xa3)) return { mime: 'video/webm', extension: 'webm' }
   if (ascii(4, 'ftyp')) return ascii(8, 'M4A') ? { mime: 'audio/mp4', extension: 'm4a' } : { mime: 'video/mp4', extension: 'mp4' }
   if (ascii(0, 'PK\x03\x04')) return OFFICE_TYPES[ext] ? { mime: OFFICE_TYPES[ext]!, extension: ext } : null
   const head = leadingMarkup(b).toLowerCase()
   if (REFUSED_MARKUP.test(head)) return null
-  const utf16 = (b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff)
   // Binary is never a document; UTF-16 text carries NUL bytes by design.
   if (utf16 || !b.includes(0)) {
     if (ext === 'html' || ext === 'htm' || HTML_DOC.test(head)) return { mime: 'text/html', extension: 'html' }
