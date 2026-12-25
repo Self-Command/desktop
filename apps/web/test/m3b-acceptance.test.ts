@@ -840,3 +840,31 @@ describe('AC-CRS-04 course icons written by the app persist on the web host', ()
     expect(boot.subjects.find((s: any) => s.id === id).icon).toBe('bulb')
   })
 })
+
+/* ---------- D-15: a prefetched check must be reused by another entry into the same topics ---------- */
+
+describe('AC-PRC-03/PRC-11 defect guard: a prefetched sitting is reused by another check entry', () => {
+  it.fails('D-15 guard: a subject-scoped cold check reuses the open deadline-scoped sitting instead of writing a second batch', async () => {
+    const { h, token } = await start()
+    const { subjectId, topics } = await seedCourse(h, token, ['Passato prossimo', 'Ordering food'])
+    const quiz = await api(h, token, 'POST', '/api/companion/deadlines', {
+      subject_id: subjectId, kind: 'quiz', title: 'Quiz 1', due_at: new Date(Date.now() + 2 * 86_400_000).toISOString(), weight_pct: 30,
+      topic_ids: topics.map((t: any) => t.id),
+    })
+    expect(quiz.status).toBe(201)
+    // Two classes two days ago make both topics due for a cold check.
+    for (const t of topics) {
+      await api(h, token, 'POST', '/api/companion/sessions', { id: uuid(), subject_id: subjectId, topic_id: t.id, title: `Lecture: ${t.title}`, starts_at: hoursAgo(52), ends_at: hoursAgo(50) })
+    }
+    // Today's hero prefetches the sitting for the plan's check task: purpose=cold with the task's deadline.
+    const prefetched = await api(h, token, 'POST', '/api/companion/checks', { purpose: 'cold', deadline_id: quiz.json.data.id })
+    expect(prefetched.status).toBe(201)
+    // Practice ▸ "Check now" opens the same two due topics scoped to the course.
+    const opened = await api(h, token, 'POST', '/api/companion/checks', { purpose: 'cold', subject_id: subjectId })
+    expect(opened.status).toBe(200)
+    expect(opened.json.data.batch_id).toBe(prefetched.json.data.batch_id)
+    const cold = (await api(h, token, 'GET', '/api/companion/checks')).json.data.filter((c: any) => c.purpose === 'cold')
+    expect(cold).toHaveLength(4)
+    expect(new Set(cold.map((c: any) => c.batch_id)).size).toBe(1)
+  })
+})

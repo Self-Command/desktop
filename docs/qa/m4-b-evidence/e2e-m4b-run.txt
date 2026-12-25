@@ -1,0 +1,106 @@
+PASS AC-SET-08 web settings shows the seven official tabs plus Spending and Local logs  Usage | Spending | Preferences | Integrations | Account | Plan & billing | API keys | Team | Local logs
+PASS AC-SET-08 /app/settings defaults to Usage on the web host
+PASS AC-SET-12 Usage shows the empty-ledger state honestly ($0.00, no fake plan or credits)  Settings Usage Spending Preferences Integrations Account Plan & billing API keys Team Loca
+PASS AC-SET-12 settings → Usage shows the real ledger: today, daily cap and percent of limit  bar=25
+PASS AC-SET-12 Usage shows this week and the by-stage split with no fake plan or credits
+PASS AC-SET-12 /companion/usage reports real ledger usage (not the zero placeholder)  {"today":0.5,"week":0.5,"on":[{"stage":"companion_ask","usd":0.5,"percent":100}],"plan":"local"}
+PASS AC-SET-12 Usage and Spending show the same ledger cost  Settings Usage Spending Preferences Integrations Account Plan & billing API keys Team Local logs Tod
+PASS AC-SET-08 an unknown ?section falls back to Usage (no blank page)
+PASS AC-SET-08 ?section=plan deep link opens Plan & billing
+PASS AC-SET-08 ?section=team deep link opens Team
+PASS AC-SET-08 ?section=logs deep link opens Local logs
+PASS AC-SET-08 ?section=integrations deep link opens Integrations
+PASS AC-SET-08 ?section=account deep link opens Account
+PASS AC-SET-08 ?section=keys deep link opens API keys
+PASS AC-SET-08 ?section=preferences deep link opens Preferences
+PASS AC-SET-08 ?section=spending deep link opens Spending
+PASS AC-SET-08 Plan & billing states the honest single-user state with no fake plan or price
+PASS AC-SET-08 Team shows the single account and no fake invite controls
+PASS AC-SET-08 Local logs keeps the server-only log view
+PASS AC-SET-11 API keys shows the active preset summary and masked key
+PASS AC-SET-11 provider choices offer Custom (OpenAI-compatible) and never bilimind  openrouter:OpenRouter,deepseek:DeepSeek,custom:Custom (OpenAI-compatible)
+PASS AC-SET-11 choosing Custom shows Base URL, Fast model and Smart model fields
+PASS AC-SET-11 custom provider validation names the missing fields without a request
+PASS AC-SET-11 a bilimind.com base URL is refused client-side before any request
+PASS AC-SET-11 saving a custom provider succeeds through the real host  status=201
+PASS AC-SET-11 saved custom provider shows host, fast/smart models and last four, never the full key  Settings Usage Spending Preferences Integrations Account Plan & billing API keys Team Local logs This computer has no sy
+PASS AC-SET-11 the stored custom credential is active with base_url and models, key only as last four  {"id":3,"provider":"custom","label":"E2E custom","last_four":"5b4a","active":true,"created_at":"2026-12-24T21:24:16.055Z","last_used_at":null,"base_url":"http://127.0.0.1:9/v1","models":{"fast":"e2e-fast","smart":"e2e-smart"}}
+PASS AC-SET-11 the acceptance log never contains the custom key
+PASS AC-SET-05 Integrations lists the 20 official entries in 7 groups  rows=20 groups=7
+PASS AC-SET-05 hosted integrations show the honest self-hosted state  Moodle Courses, files by week, assignments, quizzes and grades, kept current Not available on this s
+PASS AC-SET-05 Integrations search filters the directory
+PASS AC-SET-05 ?open=chatgpt opens the hosted-limit sheet without fake Connect controls
+PASS AC-HOST-04 calendar sheet keeps the official explanation
+PASS AC-HOST-04 the settings page generates a personal .ics link  http://127.0.0.1:53885/api/companion/feed/<token>
+PASS AC-HOST-04 the generated link serves a calendar with the seeded deadline without a session
+PASS AC-HOST-04 "Make a new link" rotates the link and the old one stops working at once  old=404 new=200
+PASS AC-HOST-04 the calendar row shows Link made / Manage after the link exists
+PASS AC-SET-01 Account profile shows initials and the honest avatar note
+PASS AC-SET-01 the profile shows the account initials  initials="O"
+PASS AC-SET-01 display name saves through the real profile, persists across reload, and initials follow  initials="AL"
+PASS AC-SET-06 Account offers export, backup, restore and delete entries
+PASS AC-EXP-04 the official archive is distinguished from the restorable full backup
+PASS AC-EXP-04 settings downloads the official archive zip with pages, spreadsheet and flashcards  BiliMind backup 2026-12-25.zip entries=9
+PASS AC-EXP-06/AC-SET-06 the restore dialog warns, validates the file and enables restore only for a zip
+PASS AC-EXP-07/AC-SET-09/AC-DATA-10 the delete dialog lists the consequences, warns and requires typing DELETE
+PASS AC-EXP-07 keeping the account leaves all data in place
+PASS page menu offers the official exports  Rename | Unpin | Move to… | Copy link | Add a link | Download as Word | Download as Markdown | Download as plain text | Print or save as PDF | Delete
+PASS AC-EXP-01/02 page Markdown downloads and matches the page  Welcome to BiliMind.md
+PASS AC-EXP-01/02 page Word (.docx) downloads and contains the page content  Welcome to BiliMind.docx
+PASS AC-EXP-01/02 page plain text downloads and matches the page  Welcome to BiliMind.txt
+PASS AC-EXP-01 page PDF path opens the browser print dialog (web build makes no PDF file itself)
+PASS board menu offers PNG and PDF  Rename | Pin to the top | Move to… | Copy link | Download as PNG | Download as PDF | Delete
+PASS AC-EXP-01/02 board PNG downloads as a real image  How learning sticks.png 140104B
+PASS AC-EXP-01/02 board PDF downloads as a real PDF  How learning sticks.pdf 106850B
+PASS course menu offers "Download this course"  Quiz me on this unit | Practice | Revision whiteboard | A page from a template | Icon and colour… | Download this course | Archive
+PASS AC-EXP-01/04 course zip carries pages (docx+md), spreadsheet, flashcards CSV and Anki text  Learning how to learn/Pages/M4 Lecture notes.docx | Learning how to learn/Pages/M4 Lecture notes.md | Learning how to learn/Deadlines, tasks and grades.xlsx | Learning how to learn/Cards for flashcard apps.txt | Learning
+PASS AC-EXP-02 course zip page Markdown matches the page data
+PASS AC-EXP-02 course zip Cards.csv holds the card front and back
+PASS AC-EXP-01 course zip flashcard text is Anki import format
+PASS AC-EXP-02 course zip spreadsheet holds the deadline title  Learning how to learn.zip Learning how to learn/Deadlines, tasks and grades.xlsx
+PASS AC-EXP-01/02 deadline CSV downloads with the deadline row  Learning how to learn – deadlines.csv
+PASS AC-EXP-01/02 deadline spreadsheet downloads with the deadline row  Learning how to learn – deadlines and grades.xlsx
+PASS Tasks board lists the seeded task and offers the official exports  1 thing to do today Tasks Your own to-dos and your courses’ deadlines. Drag a card when you start it
+PASS AC-EXP-01/02 task CSV downloads with the task row  Tasks.csv
+PASS AC-EXP-01/02 tasks spreadsheet downloads  Deadlines, tasks and grades.xlsx
+XFAIL AC-EXP-01 export formats include a calendar file (.ics)
+XFAIL AC-EXP-03 offline single-file course page export entry exists
+PASS AC-EXP-08 a long export shows a progress toast while it works
+PASS AC-EXP-08 a failed export shows a clear error instead of a half file
+PASS AC-EXP-08 the export can be retried and then succeeds
+PASS AC-SET-01 language switch applies at once and persists across reload  Settings Uso Spending Preferencias Integraciones Cuenta Plan
+PASS AC-SET-02 theme switch applies and persists across reload
+PASS AC-SET-01 time zone can be changed and persists across reload  Europe/Rome
+PASS AC-SET-01 date format can be changed and persists in the profile  mdy {"date_format":"mdy"}
+PASS AC-SET-07 reminder settings and channel explanations exist
+PASS AC-SET-07 reminder switch saves and persists across reload  true -> false
+PASS AC-SET-07 browser notification channel shows a real state (enabled on this secure origin)  false
+PASS AC-SET-10 "Make me try first" saves and persists  true
+PASS AC-SET-10 "Share my results with my class" shows the honest single-user fact (no switch, no class, nothing sent)  switches=0
+PASS AC-SET-10 Quiet AI hides the AI entry points on notes and stays on across reload  askBefore=2 quiet=0 reload=0
+PASS AC-SET-10 turning Quiet AI off brings the AI entry points back
+PASS AC-SET-02 reading settings expose text size, typeface, width and background
+PASS AC-SET-02 reading settings save to the account and persist across reload  scale=1.05 dialog=Text size 105% A A Typeface Sans Serif Width Norma
+PASS AC-SET-02 sidebar collapse is remembered across reload  null -> closed -> closed
+PASS AC-SET-01 Preferences carries language, theme, time zone, date format and reading preferences
+PASS AC-DATA-04 an upload from the course lands on disk and is listed in the course materials  id=b9115521-144c-43b1-84d7-00c34fede19e subject=2baadf5c-8090-4906-8f48-e87fda6744b7
+PASS AC-DATA-04 the uploaded file is previewable/downloadable at its file URL from the browser  {"status":200,"bytes":70}
+PASS AC-DATA-04 upload is still listed after a reload
+PASS AC-SET-09 the account menu offers Settings and Sign out (Delete account lives in Settings → Account)
+PASS AC-SET-09 sign out clears the session and revokes the old token
+PASS AC-DATA-04 upload is still listed after sign-out and sign-in
+PASS AC-DATA-08 a failed upload shows a visible error, creates no item row and never reports success
+PASS AC-DATA-08 retrying the upload after the storage recovers succeeds
+PASS browser made zero requests to any host other than the instance
+PASS no uncaught page errors during the run
+PASS host acceptance log shows no egress to bilimind.com
+PASS AC-EXP-09 phone browser can export/download a page (Markdown) with no dead button  Welcome to BiliMind.md
+PASS AC-EXP-09 phone settings (Usage and Preferences) has no horizontal overflow  usage=false prefs=false
+PASS tablet settings page has no horizontal overflow
+PASS AC-EXP-04/05 Full backup in Settings downloads a real backup zip with manifest, DB, uploads, config and logs, no secrets  bilimind-backup-20261224T212511Z.zip entries=6 format=bilimind-backup/1
+PASS AC-HOST-03 /api/data/status reports the schema and stored backup after the UI backup  {"schema":1,"backups":1,"active":null}
+PASS setup: data changed after the backup
+PASS AC-EXP-08 a bad backup shows a clear restore error, keeps the dialog and leaves live data untouched
+PASS AC-EXP-06/AC-DATA-06 restoring from the downloaded backup brings the backup state back and keeps the session signed in  titles=Learning how to learn name=Operator file=200 snapshots=1
+PASS AC-EXP-07/AC-SET-09/AC-DATA-10 Delete my account really deletes all data and files with no residue, keeps sign-in and lands on an empty app  nonEmpty= files=true config=true keys=true auth=true
+e2e-m4b: all checks passed (2 XFAIL guards)

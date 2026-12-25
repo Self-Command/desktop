@@ -10,6 +10,8 @@ import type { DocStatus } from '~/companion/doc/persistence'
 import type { MenuAction } from '~/components/ui/Menu.vue'
 import { usePagesRepo } from '~/companion/doc/repo'
 import { useCompanion } from '~/companion/store'
+import { saveFailureOf } from '~/companion/save-failure'
+import { storageFailureText } from '~/companion/storage-error'
 import { useQuietAi } from '~/companion/quiet-ai'
 import { openCompanionTab, renameCompanionTab } from '~/companion/tabs'
 import { contextFrom } from '~/companion/doc/context'
@@ -150,8 +152,8 @@ const actions: PageActions = {
         subject_id: page.value.subject_id ?? undefined,
         session_id: page.value.session_id ?? undefined,
       })
-    } catch {
-      toast.error({ title: `Couldn't add ${file.name}`, body: 'Check the connection and try again.' })
+    } catch (error) {
+      toast.error({ title: `Couldn't add ${file.name}`, body: storageFailureText(error) ?? 'Check the connection and try again.' })
       return null
     }
   },
@@ -231,8 +233,8 @@ async function newBoard(): Promise<void> {
       title: titleValue.value ? `${titleValue.value} whiteboard` : null,
     })
     env.open({ id: board.id, kind: 'board' })
-  } catch {
-    toast.error({ title: "Couldn't make the whiteboard", body: 'Check the connection and try again.' })
+  } catch (error) {
+    toast.error({ title: "Couldn't make the whiteboard", body: storageFailureText(error) ?? 'Check the connection and try again.' })
   } finally {
     makingBoard.value = false
   }
@@ -303,6 +305,12 @@ watch(quiet, (on) => {
   }
 })
 
+const saveFailure = computed(() => saveFailureOf(props.page.id))
+const saveFailureTitle = computed(() => {
+  const failure = saveFailure.value
+  return failure ? `${failure.message} ${failure.hint}` : 'Changes are not saved yet.'
+})
+
 const statusLabel = computed(() => {
   switch (props.status) {
     case 'saving':
@@ -311,6 +319,8 @@ const statusLabel = computed(() => {
       return 'Saved'
     case 'offline':
       return 'Offline, kept on this device'
+    case 'failed':
+      return 'Not saved'
     default:
       return ''
   }
@@ -587,9 +597,9 @@ function addBelow(): void {
         <div class="pg-top-actions">
           <span
             class="pg-status"
-            :class="`is-${status}`"
+            :class="status === 'failed' ? 'is-offline' : `is-${status}`"
             role="status"
-            :title="status === 'saved' ? 'Everything you type is saved as you go' : undefined"
+            :title="status === 'failed' ? saveFailureTitle : status === 'saved' ? 'Everything you type is saved as you go' : undefined"
           >{{ statusLabel }}</span>
           <UiBtn
             v-if="!quiet && canCompare"

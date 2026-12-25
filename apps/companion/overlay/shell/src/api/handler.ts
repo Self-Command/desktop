@@ -1,30 +1,38 @@
 // The /api contract the SPA already speaks, answered in-process: one (Request) => Response, handed to the app://
 // protocol by main. No port, so nothing else on this computer can reach it. Same shapes as the hosted API.
 import { BilimindError } from '@bilimind/engine/contracts'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, unlinkSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { computeReadiness } from '../../../app/companion/readiness.ts'
 import { currentZone, dayKey, setZone, shiftDay } from '../../../app/companion/time.ts'
 import { createAsker, readInput } from './ask/asker.ts'
 import { materialReader } from './ask/material.ts'
+import { calendarApi } from './calendar.ts'
 import { credentials, type Vault } from './credentials.ts'
 import { proofApi } from './proof/routes.ts'
 import { folderBuilds, type FolderDeps } from './lessons/folder.ts'
 import { chunksForCourse } from './lessons/grounding.ts'
 import { ACCEPTED, cleanName, MAX_UPLOAD_BYTES, serveFile, sniff } from './files.ts'
+import { extractHtml } from './html.ts'
 import { lessonApi } from './lessons/routes.ts'
 import { createWriter } from './lessons/writer.ts'
 import { NOTION_PICKER_UNAVAILABLE, importNotionZip, notionStatus } from './imports/notion.ts'
+import { integrationsApi, type IntegrationOptions } from './integrations/api.ts'
 import { listNotifications, markRead } from './notifications.ts'
-import { empty, json, message, notFound, ok } from './respond.ts'
+import { offlineExport, type OfflineExportOptions } from './offline.ts'
+import { empty, json, message, notFound, ok, UpstreamError } from './respond.ts'
 import { removeStarterKit, seedStarterKit } from './starter.ts'
 import { setCaps, spendView } from './spend.ts'
+import { searchStore } from './search.ts'
 import { rebuild } from './planner.ts'
 import { Invalid, UUID } from './rules.ts'
 import { createRow, deleteRow, instantOf, isWritable, listRows, updateRow, validated, wire, worldOf } from './rows.ts'
 import { ORIGIN } from './origin.ts'
-import { COLLECTIONS, openStore, wireTime, type Collection, type Row, type Store } from './store.ts'
+import { classifyStorageError, writeFileAtomic } from './storage.ts'
+import { COLLECTIONS, openStore, wireTime, type Collection, type Migration, type Row, type Store } from './store.ts'
 import { todayView } from './today.ts'
+import { unfurlLink, hostOf } from './unfurl.ts'
+import { usageView } from './usage.ts'
 import { zoneFor } from './zone.ts'
 
 const MAX_UPDATE_BYTES = 2_000_000
@@ -33,6 +41,8 @@ const WEEK = 7 * 86_400_000
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
 
 export { json }
+
+export type { IntegrationOptions }
 
 export interface ApiOptions {
   /** Where the database and uploaded files live. */
@@ -49,8 +59,20 @@ export interface ApiOptions {
   seedStarter?: boolean
   /** The folder dialog and the pipeline that runs in a process of its own. Absent, building from a folder says so. */
   folders?: FolderDeps
+  /** Offline course page export: where the built player template and its object images live. */
+  offline?: OfflineExportOptions
   /** Local acceptance log: key operations only, never keys, passwords or request bodies. */
   observe?: (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => void
+  /** Third-party integrations: optional YouTube key, a Classroom source, test fetch. Absent means nothing configured. */
+  integrations?: IntegrationOptions
+  /** Tests only: stand in for the SSRF-guarded fetcher used by link previews and calendar imports. */
+  unfurlFetch?: typeof fetch
+  /** Tests only: force the search scan path to exercise the degraded ladder. */
+  disableFts?: boolean
+  /** Tests only: a virtual clock for calendar feeds/imports. */
+  now?: () => number
+  /** Tests only: a different migration list, to exercise an upgrade or a failed migration. */
+  migrations?: Migration[]
 }
 
 // ---------- the one local user ----------
@@ -91,6 +113,12 @@ function mergeReminders(previous: unknown, patch: Record<string, any>): unknown 
 
 /** `reading`, `companion` and `companion.reminders` merge key by key, so turning one switch never resets another; the rest replaces. */
 function updateProfile(store: Store, name: string, input: Record<string, any>, note?: NonNullable<ApiOptions['observe']>) {
+  // Avatar pictures are not supported on this self-hosted instance: only `null` (no avatar) is a no-op. Anything
+  // else is refused before any field is written, so a request never gets a false 200.
+  if (input.avatar_url !== undefined && input.avatar_url !== null) {
+    note?.({ kind: 'prefs', action: 'profile.avatar_url', outcome: 'blocked' })
+    throw new Invalid({ avatar_url: ['The avatar_url field is invalid.'] })
+  }
   const user = userOf(store, name)
   if (!isPlain(user.preferences)) user.preferences = {}
   if (typeof input.name === 'string' && input.name.trim() && input.name.length <= 120) user.name = input.name.trim()
@@ -199,11 +227,19 @@ export function createApi(options: ApiOptions) {
   mkdirSync(options.dataDir, { recursive: true })
   const filesDir = join(options.dataDir, 'files')
   mkdirSync(filesDir, { recursive: true })
-  const store = openStore(join(options.dataDir, 'companion.db'))
+  const store = openStore(join(options.dataDir, 'companion.db'), options.migrations ? { migrations: options.migrations } : {})
   const keys = credentials(options.dataDir, options.configDir, options.vault, options.baseUrl)
+  const note = (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => {
+    try { options.observe?.(event) } catch { /* logging must never fail the operation */ }
+  }
+  const calendar = calendarApi(store, {
+    observe: note,
+    ...(options.unfurlFetch ? { fetch: options.unfurlFetch } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  })
   const name = options.userName
   const reader = materialReader(store, filesDir)
-  const folders = folderBuilds(store, { dataDir: options.dataDir, filesDir, zone: () => zoneFor(store), ...(options.folders ? { host: options.folders } : {}) })
+  const folders = folderBuilds(store, { dataDir: options.dataDir, filesDir, zone: () => zoneFor(store), uploadsDir: join(options.dataDir, 'imports'), observe: note, ...(options.folders ? { host: options.folders } : {}) })
   const asker = createAsker(store, reader, {
     key: () => keys.keyState(),
     zone: () => {
@@ -233,10 +269,7 @@ export function createApi(options: ApiOptions) {
     })
   }
 
-  const note = (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => {
-    try { options.observe?.(event) } catch { /* logging must never fail the operation */ }
-  }
-
+  const integrations = integrationsApi(store, { observe: note, ...options.integrations })
   /** A row of the collection, or the 404 the hosted API gives for one that isn't there. */
   function byId(collection: Collection, id: string, what = 'Not found.'): Row | Response {
     if (!UUID.test(id)) return notFound(what)
@@ -251,11 +284,19 @@ export function createApi(options: ApiOptions) {
     if (method === 'POST' && path === '/companion/items/upload') return uploadItem(req, origin)
     if (method === 'POST' && path === '/companion/imports/notion') return notionZip(req)
     if (method === 'POST' && path === '/companion/ask') return ask(req)
-    if (method === 'POST' && path === '/companion/folders/pick') return ok(await folders.pick())
+    if (method === 'POST' && path === '/companion/links/unfurl') return unfurl(req)
+    if (method === 'POST' && path === '/companion/ingest/ics') return calendar.ingest(req)
+    if (method === 'POST' && path === '/companion/folders/pick') return pickFolder(req)
+    if (method === 'POST' && path === '/companion/folders/upload') return uploadFolder(req)
+    if (method === 'GET' && path === '/companion/folders/server') return ok(await folders.browse(params.get('path') ?? ''))
+    const offline = offlineExport(store, method, path, params, options.offline ?? {}, note)
+    if (offline) return offline
     const proved = await proof.early(req, method, path)
     if (proved) return proved
     const early = await lessons.early(req, method, path, origin)
     if (early) return early
+    const integrated = await integrations.early(req, method, path)
+    if (integrated) return integrated
     const fileMatch = path.match(/^\/companion-files\/([^/]+)$/)
     if (fileMatch && (method === 'GET' || method === 'HEAD')) {
       const item = byId('items', fileMatch[1]!, 'That file is no longer here.')
@@ -365,6 +406,12 @@ export function createApi(options: ApiOptions) {
     const bytes = Buffer.from(await file.arrayBuffer())
     const kind = sniff(bytes, file.name)
     if (!kind) throw new Invalid({ file: [ACCEPTED] })
+    // HTML is stored only as its extracted text: the raw page never reaches disk or a response.
+    const html = kind.mime === 'text/html'
+    const extracted = html ? extractHtml(bytes) : null
+    if (extracted && !extracted.ok) throw new Invalid({ file: [extracted.reason] })
+    const body = extracted?.ok ? Buffer.from(extracted.text, 'utf8') : bytes
+    const storedAs = html ? { mime: 'text/plain', extension: 'txt' } : kind
 
     return store.tx(() => {
       const refOf = (field: string, collection: Collection) => {
@@ -378,23 +425,58 @@ export function createApi(options: ApiOptions) {
       const session = refOf('session_id', 'sessions')
       const topic = refOf('topic_id', 'topics')
       const id = crypto.randomUUID()
-      const stored = `${id}.${kind.extension}`
-      // Written before the row, so a failed write leaves no row pointing at nothing.
-      writeFileSync(join(filesDir, stored), bytes)
+      const stored = `${id}.${storedAs.extension}`
+      const path = join(filesDir, stored)
+      // Written in full before the row, so a failed write leaves no row and no half file; a failed row removes the file.
+      writeFileAtomic(path, body)
       // Filed only where the learner said; a class without a course is a suggestion, never a filing.
       const suggested = !subject && session ? session.subject_id : null
-      const item = createRow(store, 'items', {
-        id,
-        subject_id: subject?.id ?? null,
-        session_id: session?.id ?? null,
-        topic_id: topic?.id ?? null,
-        kind: kind.mime.startsWith('image/') ? 'photo' : 'file',
-        title: cleanName(file.name, kind.extension),
-        meta: { path: stored, mime: kind.mime, size: bytes.length, ...(suggested ? { suggested_subject_id: suggested } : {}) },
-        source: 'made',
-      })
+      let item: Row
+      try {
+        item = createRow(store, 'items', {
+          id,
+          subject_id: subject?.id ?? null,
+          session_id: session?.id ?? null,
+          topic_id: topic?.id ?? null,
+          kind: storedAs.mime.startsWith('image/') ? 'photo' : 'file',
+          title: cleanName(file.name, kind.extension),
+          meta: {
+            path: stored,
+            mime: storedAs.mime,
+            size: body.length,
+            ...(html ? { source_mime: kind.mime, extracted: true } : {}),
+            ...(suggested ? { suggested_subject_id: suggested } : {}),
+          },
+          source: 'made',
+        })
+      } catch (error) {
+        try { unlinkSync(path) } catch { /* the row failure is the one to report */ }
+        throw error
+      }
       return ok(wire('items', item, origin), 201)
     })
+  }
+
+  /** `POST /companion/links/unfurl`: read a public web page's title, picture, summary and embed URL. */
+  async function unfurl(req: Request): Promise<Response> {
+    let body: Record<string, any>
+    try {
+      const text = await req.text()
+      body = text ? JSON.parse(text) as Record<string, any> : {}
+    } catch {
+      throw new Invalid({ url: ['That request could not be read.'] })
+    }
+    const started = Date.now()
+    const host = hostOf(body?.url)
+    try {
+      const preview = await unfurlLink(body?.url, options.unfurlFetch ? { fetch: options.unfurlFetch } : {})
+      note({ kind: 'links', action: 'unfurl', outcome: 'ok', provider: preview.provider, host, duration_ms: Date.now() - started })
+      return ok(preview)
+    } catch (error) {
+      const status = error instanceof UpstreamError ? error.status : 500
+      note({ kind: 'links', action: 'unfurl', outcome: status === 422 ? 'blocked' : 'error', host, status, duration_ms: Date.now() - started })
+      throw error
+    }
   }
 
   /** The Notion export zip: one form field `file`, an optional `subject_id` where the pages go. */
@@ -414,9 +496,49 @@ export function createApi(options: ApiOptions) {
     return store.tx(() => ok(importNotionZip(store, bytes, subjectId)))
   }
 
+  /** Pick a folder: the desktop dialog, or the server import root by relative path on the web host. */
+  async function pickFolder(req: Request): Promise<Response> {
+    let input: Record<string, any> = {}
+    try {
+      const text = await req.text()
+      if (text) {
+        const parsed = JSON.parse(text) as unknown
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return message('That request could not be read.', 400)
+        input = parsed as Record<string, any>
+      }
+    } catch {
+      return message('That request could not be read.', 400)
+    }
+    if ('path' in input && typeof input.path !== 'string') throw new Invalid({ path: ['The path field is invalid.'] }, 'path_invalid')
+    return ok(await folders.pick(typeof input.path === 'string' ? input.path : undefined))
+  }
+
+  /** Upload a folder as a zip: validated and unpacked into the imports folder, then handed back as a folder token. */
+  async function uploadFolder(req: Request): Promise<Response> {
+    let form: FormData
+    try {
+      form = await req.formData()
+    } catch {
+      throw new Invalid({ file: ['The file field is required.'] }, 'file_required')
+    }
+    const file = form.get('file')
+    if (!(file instanceof File)) throw new Invalid({ file: ['The file field is required.'] }, 'file_required')
+    const title = form.get('title')
+    return ok(await folders.upload(file, typeof title === 'string' ? title : undefined), 201)
+  }
+
   function answer(method: string, path: string, params: URLSearchParams, input: Record<string, any>, origin = ORIGIN): Response {
     const zone = currentZone()
     const key = `${method} ${path}`
+
+    // The calendar feed is the one route under /api a calendar client reads without a session: the token in the path is its only key.
+    const feedToken = calendar.feedTokenPath(path)
+    if (feedToken && (method === 'GET' || method === 'HEAD')) return calendar.feedResponse(feedToken)
+    // Calendar export: the same events as the feed, as a one-off attachment for a signed-in session.
+    if (path === '/companion/export/calendar.ics') {
+      if (method === 'GET' || method === 'HEAD') return calendar.exportResponse(params)
+      return json({ code: 'method_not_allowed', message: 'Method not allowed.', retryable: false }, 405)
+    }
 
     // The local user and the stubs that make the hosted app's account screens stand down.
     if (key === 'GET /auth/me') return json(me(store, name))
@@ -426,10 +548,21 @@ export function createApi(options: ApiOptions) {
       const meter = (m: string) => ({ meter: m, metered: false, plan_limit: null, plan_used: 0, plan_remaining: 0, topup_remaining: 0, remaining: null, percent_used: 0, unmetered: true })
       return ok({ lessons: meter('node_expansion'), illustrations: meter('illustration'), packs: [] })
     }
-    if (key === 'GET /companion/usage') {
-      const window = { percent: 0, resets_at: null }
-      return ok({ session: window, week: window, credits: 0, credits_expire_at: null, on: [], own_key: true, plan: 'local', packs: [] })
+    if (key === 'GET /search') {
+      const rawCourse = params.get('course_id')
+      let course: Row | null = null
+      if (rawCourse) {
+        course = UUID.test(rawCourse) ? store.get('subjects', rawCourse) : null
+        if (!course) return notFound('Course not found.')
+      }
+      const found = searchStore(store, params, { course, ...(options.disableFts ? { disableFts: true } : {}) })
+      const results = found.groups.reduce((sum, group) => sum + group.results.length, 0)
+      note({ kind: 'search', action: 'query', outcome: 'ok', groups: found.groups.length, results, took_ms: found.took_ms, degraded: found.degraded, retrieval: found.retrieval })
+      return ok(found)
     }
+    if (key === 'GET /companion/usage') return ok(usageView(options.configDir, options.now ? options.now() : Date.now()))
+    if (key === 'GET /companion/feed') return ok({ url: calendar.feedUrl(origin) })
+    if (key === 'POST /companion/feed') return ok({ url: calendar.rotateFeed(origin) })
     if (key === 'GET /notifications') return ok(listNotifications(store, Date.now(), note))
     const readMatch = path.match(/^\/notifications\/([^/]+)\/read$/)
     if (readMatch && method === 'POST') {
@@ -440,6 +573,8 @@ export function createApi(options: ApiOptions) {
     }
     if (key === 'GET /companion/imports/notion') return ok(notionStatus())
     if (path.startsWith('/companion/imports/notion/')) return message(NOTION_PICKER_UNAVAILABLE, 503)
+    const integration = integrations.answer(method, path, params, input, origin)
+    if (integration) return integration
     if (key === 'GET /companion/ask/threads') return ok(asker.threads())
     const quizMark = path.match(/^\/companion\/ask\/messages\/([^/]+)\/quiz$/)
     if (quizMark && method === 'PUT') {
@@ -465,7 +600,8 @@ export function createApi(options: ApiOptions) {
       removeStarterKit(store)
       return empty()
     }
-    if (key === 'GET /companion/spending') return ok({ ...spendView(store, keys.keyState(), options.configDir), building_from_folder: folders.running() })
+    if (key === 'GET /companion/spending') return ok({ ...spendView(store, keys.keyState(), options.configDir, options.now ? options.now() : Date.now()), building_from_folder: folders.running() })
+    if (key === 'GET /companion/folders/status') return ok(folders.status())
     if (key === 'DELETE /companion/folders/build') return folders.stop() ? empty() : notFound('Nothing is being built.')
     if (key === 'PUT /companion/spending/caps') {
       const caps = setCaps(options.configDir, input)
@@ -630,7 +766,13 @@ export function createApi(options: ApiOptions) {
       try {
         return await route(req, url, path, requestOrigin(req))
       } catch (error) {
-        if (error instanceof Invalid) return json({ message: error.message, errors: error.errors }, 422)
+        if (error instanceof Invalid) return json({ message: error.message, errors: error.errors, ...(error.code ? { code: error.code } : {}) }, 422)
+        const storage = classifyStorageError(error)
+        if (storage) {
+          note({ kind: 'storage', action: 'api', outcome: 'error', code: storage.code, path, method: req.method })
+          return json({ code: storage.code, message: storage.message, hint: storage.hint, retryable: storage.retryable }, storage.status)
+        }
+        if (error instanceof UpstreamError) return message(error.message, error.status)
         console.error('api', req.method, path, error)
         return message('Something went wrong on this computer.', 500)
       }
@@ -640,6 +782,6 @@ export function createApi(options: ApiOptions) {
     /** Let lessons being written finish, for tests. */
     settled: () => writer.settled(),
 
-    close: () => store.close(),
+    close: () => { folders.stop(); store.close() },
   }
 }

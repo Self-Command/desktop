@@ -24,6 +24,7 @@
 import { apiBaseUrl, AUTH_COOKIE, authCookieOptions, useApi } from '~/composables/useApi'
 import type { AiAction, AiAskBody, AiErrorCategory, AiErrorInfo, AiErrorSwitch, AiMessage, AiProposal, AiStep, AiThread } from './types'
 import { errorInfoOf } from './error'
+import { storageFailureText } from '../storage-error'
 
 export interface AskHandlers {
   start?: (event: { thread_id: string; message_id?: string | null }) => void
@@ -150,14 +151,17 @@ function dispatch(name: string, data: unknown, on: AskHandlers): boolean {
     case 'done':
       on.done({ thread_id: String(payload.thread_id ?? ''), message: payload.message as AiMessage })
       return true
-    case 'error':
-      // Out of AI: the reason alone, because the reply draws the ways forward as links.
+    case 'error': {
+      // Out of AI: the reason alone, because the reply draws the ways forward as links. A storage failure
+      // keeps its message and recovery hint, which the reply shows like any other answer error.
+      const storage = storageFailureText(payload)
       throw new AiAskError(
-        String((payload.status === 402 && payload.reason) || payload.message || '') || plainMessage(500),
+        storage ?? (String((payload.status === 402 && payload.reason) || payload.message || '') || plainMessage(500)),
         Number(payload.status ?? 500),
         null,
         errorInfoOf(payload),
       )
+    }
     default:
       return false
   }
@@ -222,19 +226,23 @@ export async function askStream(body: AiAskBody, on: AskHandlers, signal?: Abort
     let message = ''
     let threadId: string | null = null
     let info: AiErrorInfo = {}
+    let storage: string | null = null
     try {
-      const json = (await response.json()) as { message?: string; reason?: string; thread_id?: string }
+      const json = (await response.json()) as { message?: string; reason?: string; thread_id?: string; code?: string; hint?: string }
       // A 402 from the meter carries its reason alone; the reply adds the ways forward.
       message = response.status === 402 && typeof json?.reason === 'string'
         ? json.reason
         : typeof json?.message === 'string' ? json.message : ''
       threadId = typeof json?.thread_id === 'string' ? json.thread_id : null
       info = errorInfoOf(json)
+      // A storage failure from the host (DEV-90 contract) is shown with its recovery hint.
+      if (response.status !== 402) storage = storageFailureText(json)
     } catch {
       // No body worth reading; the status says enough.
     }
+    if (storage) message = storage
     // Laravel's generic sentences say nothing a learner can act on.
-    if (!message || /^(Server Error|Unauthenticated\.?|Too Many Attempts\.?)$/i.test(message)) {
+    else if (!message || /^(Server Error|Unauthenticated\.?|Too Many Attempts\.?)$/i.test(message)) {
       message = plainMessage(response.status)
     }
     throw new AiAskError(message, response.status, threadId, info)

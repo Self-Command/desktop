@@ -1,6 +1,8 @@
 // Mermaid, lazily: the player is one offline file, so Mermaid (2.5 MB) is never bundled. A diagram first
 // uses payload.svg (pre-rendered by `bilimind build`), else loads Mermaid from jsDelivr once (classic
 // <script>, works from file://) with the cobalt theme, else falls back to the alt text + a chip flow.
+// A single-file export (marked by #bm-assets) never reaches the network: it goes straight to the fallback.
+import { isOfflineExport } from '../../runtime/assets.ts';
 
 export const MERMAID_URL = 'https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js';
 
@@ -39,6 +41,7 @@ export function loadMermaid(timeoutMs = 9000): Promise<MermaidApi> {
   if (typeof window === 'undefined') return Promise.reject(new Error('no window'));
   if (window.mermaid) return Promise.resolve(ready(window.mermaid));
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.reject(new Error('offline'));
+  if (isOfflineExport()) return Promise.reject(new Error('offline'));
   if (!loading) {
     loading = new Promise<MermaidApi>((resolve, reject) => {
       const s = document.createElement('script');

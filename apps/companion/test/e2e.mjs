@@ -230,7 +230,7 @@ try {
   await page.locator('#cred-provider').selectOption('deepseek')
   await page.getByLabel('Secret key').fill(FAKE_KEY)
   await page.getByRole('button', { name: 'Save key' }).click()
-  await page.getByText('In use').waitFor({ timeout: 10_000 })
+  await page.getByText('In use', { exact: true }).waitFor({ timeout: 10_000 })
   const screen = await page.locator('body').innerText()
   check('the key shows by its last four, never whole', screen.includes('wxyz') && !screen.includes(FAKE_KEY))
   const keyFile = join(home, 'profile', 'data', 'keys.json')

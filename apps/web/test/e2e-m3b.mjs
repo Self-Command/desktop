@@ -982,7 +982,12 @@ try {
         await classBlock.scrollIntoViewIfNeeded()
         await classBlock.click()
         await pageA.waitForURL((url) => url.pathname.startsWith('/app/courses/'), { timeout: 15_000 })
-        check('AC-HOME-04 a Today week class block opens the course at that class', /open=class%3A|open=class:/.test(pageA.url()), pageA.url().replace(base, ''))
+        // openClass() opens or creates the class's lecture note and the address settles on ?open=note:<id>
+        // (a transient ?open=class:<id> comes first), so wait for the opened object and the class's name.
+        await pageA.waitForURL((url) => url.pathname.startsWith('/app/courses/') && /[?&]open=(class|note)(%3A|:)/.test(url.search), { timeout: 15_000 }).catch(() => undefined)
+        const classNoteShown = await pageA.getByText('Grammar lab').first().waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
+        const opened = pageA.url().replace(base, '')
+        check('AC-HOME-04 a Today week class block opens the course at that class', opened.startsWith(`/app/courses/${seeded.subjectId}`) && classNoteShown, opened)
       } else {
         check('AC-HOME-04 a Today week class block opens the course at that class', false, 'no class block on Today')
       }
@@ -1292,6 +1297,8 @@ try {
         return (id ? document.getElementById(id)?.textContent : el.getAttribute('aria-label'))?.replace(/\s+/g, ' ').trim() ?? ''
       }))
       const reminderLabels = ["Today's plan", 'Deadlines and exams', 'Flashcards due', 'Browser notifications']
+      // Since DEV-93 the Share row is a single-user fact, not a switch; the two older switches are Quiet AI and try-first.
+      const olderSwitches = ['Quiet AI', 'Make me try first']
       const reminderSwitches = reminderLabels.map((name) => pageA.getByRole('switch', { name }))
       const checked = []
       for (const sw of reminderSwitches) checked.push((await sw.count()) ? await sw.getAttribute('aria-checked') : null)
@@ -1301,7 +1308,9 @@ try {
       check(
         'AC-R-01 the Reminders group sits after the older switches and before Language, with the four defaults',
         /remind/i.test(prefsText) &&
-          switchLabels.slice(3, 7).join('|') === reminderLabels.join('|') &&
+          switchLabels.length === olderSwitches.length + reminderLabels.length &&
+          switchLabels.slice(0, olderSwitches.length).join('|') === olderSwitches.join('|') &&
+          switchLabels.slice(-4).join('|') === reminderLabels.join('|') &&
           checked.join(',') === 'true,true,true,false' &&
           order[0] >= 0 && order[1] > order[0] && order[2] > order[1],
         `labels=${switchLabels.join(', ')} checked=${checked.join(',')} order=${order.join('/')}`,
@@ -1363,7 +1372,8 @@ try {
       await waitText(pageA, 'Times are shown in', 20_000)
       const bell = bellButton(pageA)
       await bell.waitFor({ timeout: 10_000 })
-      await pageA.waitForTimeout(500)
+      // The unread dot appears once the notifications poll answers after the reload.
+      await bell.locator('span.bg-rose').first().waitFor({ timeout: 10_000 }).catch(() => undefined)
       check('AC-R-08 the bell shows an unread dot after a new reminder arrives', (await bell.locator('span.bg-rose').count()) > 0)
       await bell.click()
       let dialog = pageA.getByRole('dialog')

@@ -18,6 +18,34 @@ describe('the local user and the stubs', () => {
     expect(json.user.preferences.companion).toEqual({ try_first: true, share_results: false })
   })
 
+  it('refuses a non-null avatar_url with 422 and changes nothing else in the request', async () => {
+    const before = (await t.get('/auth/me')).json.user
+    for (const avatar_url of ['https://example.invalid/ada.png', '', 42]) {
+      const res = await t.patch('/auth/profile', {
+        name: 'Grace Hopper', locale: 'es', preferences: { companion: { try_first: true } }, avatar_url,
+      })
+      expect(res.status).toBe(422)
+      expect(res.json).toEqual({ message: 'The avatar_url field is invalid.', errors: { avatar_url: ['The avatar_url field is invalid.'] } })
+    }
+    expect((await t.get('/auth/me')).json.user).toEqual(before)
+  })
+
+  it('treats avatar_url null as a no-op and keeps applying the other fields', async () => {
+    const res = await t.patch('/auth/profile', { name: 'Grace Hopper', avatar_url: null })
+    expect(res.status).toBe(200)
+    expect(res.json.user).toMatchObject({ name: 'Grace Hopper', locale: 'en', avatar_url: null })
+    const bare = await t.patch('/auth/profile', { avatar_url: null })
+    expect(bare.status).toBe(200)
+    expect(bare.json.user).toMatchObject({ name: 'Grace Hopper', locale: 'en', avatar_url: null })
+  })
+
+  it('leaves the profile update unchanged when avatar_url is absent', async () => {
+    const res = await t.patch('/auth/profile', { name: 'Ada Lovelace', locale: 'es', preferences: { companion: { try_first: true } } })
+    expect(res.status).toBe(200)
+    expect(res.json.user).toMatchObject({ name: 'Ada Lovelace', locale: 'es', avatar_url: null })
+    expect(res.json.user.preferences.companion).toEqual({ try_first: true })
+  })
+
   it('stands the hosted account screens down', async () => {
     expect((await t.get('/companion/usage')).data.own_key).toBe(true)
     expect((await t.get('/allowance')).data.lessons.unmetered).toBe(true)
@@ -228,6 +256,101 @@ describe('files', () => {
       expect((await t.call('POST', '/companion/items/upload', form(body, name))).status).toBe(422)
     }
     expect((await t.call('POST', '/companion/items/upload', form('notes', 'a.txt'))).status).toBe(201)
+  })
+
+  it('extracts an HTML page to visible plain text: title first, scripts, styles and embedded blocks dropped, entities decoded', async () => {
+    const page = [
+      '<!DOCTYPE html>',
+      '<html><head><title>Lecture 1 &mdash; Trees</title>',
+      '<style>body { color: red }</style>',
+      '<script>window.secret = "no"</script></head>',
+      '<body onload="evil()">',
+      '<!-- hidden note -->',
+      '<h1>Binary trees</h1>',
+      '<p>Each node has <b>at most two</b> children &amp; a parent.</p>',
+      '<noscript>Enable JS</noscript>',
+      '<template><p>template text</p></template>',
+      '<svg><text>svg text</text></svg>',
+      '<iframe src="https://example.com">iframe text</iframe>',
+      '<object data="x">object text</object>',
+      '<embed src="x.swf">',
+      '<ul><li>Left</li><li>Right</li></ul>',
+      '</body></html>',
+    ].join('\n')
+    const res = await t.call('POST', '/companion/items/upload', form(page, 'lecture.html'))
+    expect(res.status).toBe(201)
+    expect(res.data).toMatchObject({ kind: 'file', title: 'lecture.html', meta: { mime: 'text/plain', source_mime: 'text/html', extracted: true } })
+    expect(res.data.meta.path).toMatch(/\.txt$/)
+    const text = readFileSync(join(t.store.filesDir, res.data.meta.path), 'utf8')
+    expect(text.startsWith('Lecture 1 — Trees\n')).toBe(true)
+    for (const kept of ['Binary trees', 'Each node has at most two children & a parent.', 'Left', 'Right']) expect(text).toContain(kept)
+    for (const gone of ['<', '>', 'window.secret', 'color: red', 'hidden note', 'Enable JS', 'template text', 'svg text', 'iframe text', 'object text', 'onload']) {
+      expect(text, gone).not.toContain(gone)
+    }
+    // The download is the extracted text as text/plain, never the original page.
+    const file = await t.get(`/companion-files/${res.data.id}`)
+    expect(file.headers.get('content-type')).toBe('text/plain')
+    expect(file.headers.get('content-disposition')).toMatch(/^attachment;/)
+    expect(file.text).toBe(text)
+  })
+
+  it('recognises HTML by extension or by its bytes (including a .txt) and decodes UTF-8 BOM and declared charsets', async () => {
+    const byExt = await t.call('POST', '/companion/items/upload', form('<!doctype html><html><body>Plain-looking page</body></html>', 'notes.htm'))
+    expect(byExt.status).toBe(201)
+    expect(byExt.data).toMatchObject({ title: 'notes.htm', meta: { mime: 'text/plain', source_mime: 'text/html', extracted: true } })
+    expect(readFileSync(join(t.store.filesDir, byExt.data.meta.path), 'utf8')).toBe('Plain-looking page')
+
+    const byBytes = await t.call('POST', '/companion/items/upload', form('<!doctype html><html><body><p>Disguised as text</p></body></html>', 'notes.txt'))
+    expect(byBytes.status).toBe(201)
+    expect(byBytes.data).toMatchObject({ title: 'notes.txt', meta: { mime: 'text/plain', source_mime: 'text/html', extracted: true } })
+    expect(readFileSync(join(t.store.filesDir, byBytes.data.meta.path), 'utf8')).toBe('Disguised as text')
+
+    const bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('<!doctype html><html><body>Bom page</body></html>')])
+    const withBom = await t.call('POST', '/companion/items/upload', form(bom, 'bom.html'))
+    expect(withBom.status).toBe(201)
+    expect(readFileSync(join(t.store.filesDir, withBom.data.meta.path), 'utf8')).toBe('Bom page')
+
+    // A page that declares GBK is decoded with its charset, never stored as mojibake.
+    const gbk = Buffer.concat([
+      Buffer.from('<!doctype html><html><head><meta http-equiv="Content-Type" content="text/html; charset=gbk"></head><body><p>'),
+      Buffer.from([0xc4, 0xe3, 0xba, 0xc3]),
+      Buffer.from('</p></body></html>'),
+    ])
+    const decoded = await t.call('POST', '/companion/items/upload', form(gbk, 'gbk.html'))
+    expect(decoded.status).toBe(201)
+    expect(readFileSync(join(t.store.filesDir, decoded.data.meta.path), 'utf8')).toBe('你好')
+
+    // A fragment without <body> is still read for its visible text.
+    const fragment = await t.call('POST', '/companion/items/upload', form('<h1>Fragment</h1><p>Still readable</p>', 'frag.html'))
+    expect(fragment.status).toBe(201)
+    expect(readFileSync(join(t.store.filesDir, fragment.data.meta.path), 'utf8')).toBe('Fragment\n\nStill readable')
+  })
+
+  it('refuses SVG, script-led, script-only, empty and undecodable HTML with a reason and creates no item', async () => {
+    const before = (await t.get('/companion/items')).data.length
+    const cases: [string, string, RegExp][] = [
+      ['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', 'pic.svg', /cannot attach that kind of file/i],
+      ['<svg onload="x()"/>', 'pic.txt', /cannot attach that kind of file/i],
+      ['<script>alert(1)</script><p>hi</p>', 'script.html', /cannot attach that kind of file/i],
+      ['<!doctype html><html><body><script>alert(1)</script></body></html>', 'script-only.html', /no readable text/i],
+      ['<html><body></body></html>', 'empty.html', /no readable text/i],
+      ['<html><body><script>alert(1)</script></body></html>', 'empty.txt', /no readable text/i],
+    ]
+    for (const [body, name, reason] of cases) {
+      const res = await t.call('POST', '/companion/items/upload', form(body, name))
+      expect(res.status, name).toBe(422)
+      expect(res.json.errors.file[0], name).toMatch(reason)
+    }
+    // Declared UTF-8 with bytes that are not UTF-8: refused, never stored as mojibake.
+    const broken = Buffer.concat([
+      Buffer.from('<!doctype html><html><head><meta charset="utf-8"></head><body>'),
+      Buffer.from([0xff, 0xfe, 0xfd]),
+      Buffer.from('</body></html>'),
+    ])
+    const undecodable = await t.call('POST', '/companion/items/upload', form(broken, 'broken.html'))
+    expect(undecodable.status).toBe(422)
+    expect(undecodable.json.errors.file[0]).toMatch(/could not be decoded/i)
+    expect((await t.get('/companion/items')).data).toHaveLength(before)
   })
 
   it('never reads outside its folder, whatever meta.path says', async () => {

@@ -473,11 +473,13 @@ try {
       await shot(pageA, '20-today-plan-ask')
     })
 
-    // -------- R-1: search palette — "Ask Bili: …" opens a chat with the question sent --------
+    // -------- R-1: command palette — "Ask Bili: …" opens a chat with the question sent --------
+    // Ctrl+K opens the global search (DEV-97 R7); the companion's quick-launch palette lives on `/`.
     await runSection('palette', async () => {
       await pageA.goto(`${base}/app`)
       await pageA.locator('main textarea[aria-label="Ask Bili"]').first().waitFor({ timeout: 20_000 })
-      await pageA.keyboard.press('Control+K')
+      await pageA.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+      await pageA.keyboard.press('/')
       const field = pageA.locator('input[role="combobox"]').first()
       await field.waitFor({ timeout: 10_000 })
       await field.fill('NONCHAT-PALETTE: why do joins duplicate rows?')

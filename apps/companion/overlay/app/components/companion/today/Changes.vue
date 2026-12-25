@@ -29,6 +29,7 @@ import { describeSignal, uncoursedFacts, type SignalView } from '~/companion/sig
 import { courseColor } from '~/companion/colors'
 import { checkHref } from '~/companion/checks'
 import { useCapture } from '~/companion/capture'
+import { storageFailureText } from '~/companion/storage-error'
 
 const { t } = useI18n()
 const c = useCompanion()
@@ -75,8 +76,10 @@ async function apply(s: Signal, view?: SignalView, uncoursed: number[] = [], sub
         action: { label: t('today.changes.seeNeeds'), handler: () => void navigateTo(checkHref({ purpose: 'prepare', deadlineId: made.id })) },
       })
     } else toast.success(title)
-  } catch {
-    toast.error(t('today.signal.failed'))
+  } catch (error) {
+    const storage = storageFailureText(error)
+    const message = t('today.signal.failed')
+    toast.error(storage ? { title: message, body: storage } : message)
   } finally {
     busy.value = null
   }
