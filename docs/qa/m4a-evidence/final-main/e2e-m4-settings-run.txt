@@ -1,0 +1,81 @@
+PASS Web settings shows the 9 tabs in the official order  Usage | Spending | Preferences | Integrations | Account | Plan & billing | API keys | Team | Local logs
+PASS /app/settings defaults to Usage on the web host
+PASS an unknown section falls back to Usage, never a blank page
+PASS Usage shows today, the daily cap and the percent of limit
+PASS Usage shows this week and the by-stage split
+PASS Usage renders no Pro upgrade, credits or packs on a self-hosted instance
+PASS Usage progress bar carries aria-valuenow  8
+PASS the Usage → Spending link opens the Spending tab
+PASS Usage with an empty ledger says costs appear after the first request
+PASS Usage load failure shows an alert with the reason and Retry
+PASS Usage Retry loads the real numbers again
+PASS Usage with no key guides to add one instead of showing fake spend
+PASS API keys shows the active provider summary and keeps the existing key row
+PASS choosing Custom shows Base URL, Fast model and Smart model
+PASS custom provider validation names each missing field
+PASS custom provider client validation sends no request
+PASS a bilimind.com base URL is refused before any request
+PASS custom provider POST sends base_url (trailing slash stripped) and models {fast, smart}  {"provider":"custom","base_url":"https://api.example.com/v1","models":{"fast":"gpt-4o-mini","smart":"gpt-4o"},"key":"sk-custom-secret-1234567890"}
+PASS saved custom provider shows summary, host and models, and never echoes the key
+PASS the form closes and clears after a successful save
+PASS a 422 from the server lands on the field and keeps the input
+PASS Integrations lists all 20 official entries in 7 groups  rows=20
+PASS entries use the official descriptions
+PASS hosted entries show the self-hosted unavailable state and no Connect button
+PASS search filters the catalog to matching entries
+PASS the group filter narrows to one group
+PASS an empty search shows the no-match state
+PASS ?open=chatgpt opens the ChatGPT sheet explaining the hosted limit
+PASS the sheet has no fake interactive controls beyond Close
+PASS closing the deep-linked sheet removes open from the URL
+PASS ?open=claude opens the Claude sheet
+PASS Make my calendar link and Make a new link each rotate the feed link  http://127.0.0.1/api/companion/feed/2.ics
+PASS the row shows Link made after a calendar link exists
+PASS the timetable sheet carries the official note
+PASS a connected timetable row offers Sync now
+PASS Sync now re-imports and shows the checked time
+PASS the disconnect confirmation focuses the safe button and explains what stays  Keep it connected
+PASS Keep it connected closes without disconnecting
+PASS a failed disconnect keeps the dialog open with the server detail
+PASS disconnecting returns the row to Not connected
+PASS Classroom keeps the entry, shows the server reason and a Retry button
+PASS a connected Classroom row shows its checked state and Sync now
+PASS disconnecting Classroom removes the connection and keeps the entry
+PASS an existing MCP connection shows Connected and can be disconnected
+PASS a YouTube import reports its counts and links to the new page
+PASS a not-configured YouTube import shows the reason, a Retry and the Notes alternative
+PASS Quizlet opens the exported paste modal
+PASS Notion opens /app/notion
+PASS Dropbox opens /app/notes
+PASS Account shows Profile, official archive, Full backup, Restore and Delete account
+PASS the official archive is distinguished from the restorable full backup
+PASS an empty display name cannot be saved
+PASS Profile saves a new display name
+PASS full backup runs a job without secrets and downloads only once it is ready  bilimind-backup-20261225T000000Z.zip
+PASS full backup polls the job for progress and completion  polls=3
+PASS a failed backup says what happened, that nothing changed, and the storage hint
+PASS Retry on a failed backup succeeds and downloads the archive
+PASS restore modal opens with focus on Keep everything and Restore disabled  Keep everything
+PASS restore intro warns that current data will be replaced
+PASS a non-zip file is rejected before upload and Restore stays disabled
+PASS a chosen zip shows its name and enables Restore everything
+PASS a failed restore says nothing was changed and keeps the dialog open
+PASS a successful restore reports done and reloads the app
+PASS the delete dialog lists the consequences and what stays
+PASS the delete dialog starts on Keep my account with Delete everything disabled  Keep my account
+PASS a wrong confirmation phrase keeps Delete everything disabled
+PASS typing DELETE enables Delete everything
+PASS a failed delete keeps the dialog open with a retryable alert
+PASS delete sends confirm delete-all and lands on an empty app after success
+PASS Plan & billing shows the honest single-user state and the real ledger totals
+PASS Plan & billing renders no upgrade, buy, checkout or price
+PASS Plan & billing links to Usage and Spending
+PASS Team shows the single account and no fake invite/add controls
+PASS Preferences shows the honest single-user Share state (no switch, no class-numbers promise)
+PASS Preferences keeps all reminder switches and the About block  switches=6 reminders=4
+PASS Spending still opens from its M1 deep link
+PASS Local logs still opens from its M1 deep link
+PASS Integrations at 320px has no page horizontal scroll; the tabs scroll inside the nav  {"overflow":false,"tabsScroll":true}
+PASS Account at 320px has no horizontal scroll
+PASS row actions are at least 44px tall on a phone  {"x":20,"y":974.375,"width":123.34375,"height":44}
+e2e-m4-settings: all checks passed
