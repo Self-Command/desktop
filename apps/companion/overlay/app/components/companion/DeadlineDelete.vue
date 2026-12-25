@@ -7,6 +7,7 @@
  */
 import type { Deadline } from '~/companion/types'
 import { useCompanion } from '~/companion/store'
+import { storageFailureText } from '~/companion/storage-error'
 
 const props = defineProps<{ deadline: Deadline | null }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -26,8 +27,10 @@ async function remove(): Promise<void> {
     toast.success({ title: t('selfhosted.deadline.deleted', { title: d.title }) })
     open.value = false
     emit('deleted', d)
-  } catch {
-    toast.error(t('selfhosted.deadline.errDelete'))
+  } catch (error) {
+    const storage = storageFailureText(error)
+    const message = t('selfhosted.deadline.errDelete')
+    toast.error(storage ? { title: message, body: storage } : message)
   } finally {
     deleting.value = false
   }

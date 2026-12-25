@@ -38,6 +38,7 @@ import { draftPress, draftsCreating, useAiThread } from '~/companion/ai/thread'
 import { useCompanion } from '~/companion/store'
 import { courseColor } from '~/companion/colors'
 import { dayKey, relativeDay, whenLabel } from '~/companion/time'
+import { storageFailureText } from '~/companion/storage-error'
 
 const props = defineProps<{
   action: AiAction
@@ -223,7 +224,7 @@ async function press(): Promise<void> {
   } catch (error) {
     state.value = 'idle'
     if (error instanceof QuietActionError) return
-    toast.error({ title: `Couldn't ${look.value?.button.toLowerCase() ?? 'do that'}`, body: (error as Error).message || 'Check the connection and try again.' })
+    toast.error({ title: `Couldn't ${look.value?.button.toLowerCase() ?? 'do that'}`, body: storageFailureText(error) ?? ((error as Error).message || 'Check the connection and try again.') })
   }
 }
 

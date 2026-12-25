@@ -9,6 +9,7 @@ let seen: Set<number> | null = null
 <script setup lang="ts">
 import type { Notification as ActivityNotification } from '~/types/api'
 import { allRemindersOff, browserChannel, readReminders } from '~/companion/reminders'
+import { storageFailureText } from '~/companion/storage-error'
 
 const { t } = useI18n()
 
@@ -97,26 +98,36 @@ function retry(): void {
   void load()
 }
 
-async function readOne(notification: ActivityNotification): Promise<boolean> {
-  if (notification.read_at) return true
+type ReadResult = { ok: true } | { ok: false; error: unknown }
+
+async function readOne(notification: ActivityNotification): Promise<ReadResult> {
+  if (notification.read_at) return { ok: true }
   const before = notification.read_at
   notification.read_at = new Date().toISOString() // optimistic
   try {
     await api.post(`/notifications/${notification.id}/read`)
-    return true
-  } catch {
+    return { ok: true }
+  } catch (error) {
     notification.read_at = before
-    return false
+    return { ok: false, error }
   }
 }
 
+function notSaved(error: unknown): void {
+  const storage = storageFailureText(error)
+  const fallback = t('common.notSaved')
+  toast.error(storage ? { title: fallback, body: storage } : fallback)
+}
+
 async function markRead(notification: ActivityNotification): Promise<void> {
-  if (!(await readOne(notification))) toast.error(t('common.notSaved'))
+  const result = await readOne(notification)
+  if (!result.ok) notSaved(result.error)
 }
 
 async function markAllRead(): Promise<void> {
   const results = await Promise.all(unread.value.slice(0, 50).map((n) => readOne(n)))
-  if (results.some((ok) => !ok)) toast.error(t('common.notSaved'))
+  const failed = results.find((result): result is { ok: false; error: unknown } => !result.ok)
+  if (failed) notSaved(failed.error)
 }
 
 function openReminderSettings(): void {
