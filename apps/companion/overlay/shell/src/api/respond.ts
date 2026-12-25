@@ -12,3 +12,11 @@ export class UpstreamError extends Error {
     this.name = 'UpstreamError'
   }
 }
+
+/** A route's own structured error body (capability switches, upstream media calls): answered verbatim with `status`. */
+export class HttpFailure extends Error {
+  constructor(public status: number, public body: Record<string, unknown>) {
+    super(String(body.message ?? 'Request failed.'))
+    this.name = 'HttpFailure'
+  }
+}

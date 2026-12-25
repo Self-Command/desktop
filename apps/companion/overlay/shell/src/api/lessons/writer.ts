@@ -2,7 +2,7 @@
 // the model writes them. Written in the background by a small pool, because a lesson takes minutes and the page polls
 // `/nodes/{id}`; what has been written so far lives in memory, in a shape the page draws as it comes.
 import { BilimindError, type Ctx, type EngineConfig } from '@bilimind/engine/contracts'
-import { ARCHETYPES, CARRIES_ASSESSMENTS, HIGHER_ORDER, mandatoryFormats, type Archetype, type BlockType, type EnabledBlockType } from '@bilimind/core'
+import { ARCHETYPES, CARRIES_ASSESSMENTS, HIGHER_ORDER, mandatoryFormats, type Archetype, type BlockType } from '@bilimind/core'
 import { callJson, setEngineConfig } from '@bilimind/engine/llm'
 import { normalisePayload } from '@bilimind/engine/normalise/blocks'
 import { normaliseItem } from '@bilimind/engine/normalise/assessment'
@@ -110,7 +110,7 @@ const typeOf = (row: any): string | null => (typeof row.type === 'string' && row
 
 function shown(type: string, row: any) {
   if (!SHOWN.includes(type) || !row.payload || typeof row.payload !== 'object') return null
-  return normalisePayload(type as EnabledBlockType, row.payload, { language: 'en' }).payload
+  return normalisePayload(type as BlockType, row.payload, { language: 'en' }).payload
 }
 
 function prose(type: string, row: any): string {
@@ -138,9 +138,13 @@ export interface WriterDeps {
   fallbackFetch?: typeof fetch
   /** Excerpts of what a course was built from, for a lesson of a course that has them. */
   chunksFor?: (course: Rec, node: Rec) => Chunk[] | Promise<Chunk[]>
+  /** Voice-capable blocks are written only when their service is configured; the default keeps the desktop behaviour. */
+  voiceAllowed?: (type: string) => boolean
 }
 
 export function createWriter(store: Store, deps: WriterDeps) {
+  /** Whether the writer may emit a block of this type at all (voice blocks follow the host's capability switches). */
+  const allows = (type: string): boolean => (NEEDS_VOICE.has(type) ? deps.voiceAllowed?.(type) === true : true)
   const drafts = new Map<number, DraftState>()
   const queue: (() => Promise<void>)[] = []
   const idle: (() => void)[] = []
@@ -265,8 +269,8 @@ export function createWriter(store: Store, deps: WriterDeps) {
     try {
       const { ctx } = contextFor(course, 'Writer')
       const archetype = await classify(ctx, course, queued)
-      const mandatory = mandatoryFormats(archetype).filter((t) => !NEEDS_VOICE.has(t))
-      const node = store.save('node', { ...store.rec('node', nodeId)!, archetype, planned_block_types: planned(archetype) }, false)
+      const mandatory = mandatoryFormats(archetype).filter(allows)
+      const node = store.save('node', { ...store.rec('node', nodeId)!, archetype, planned_block_types: planned(archetype).filter(allows) }, false)
       const chunks = (await deps.chunksFor?.(course, node)) ?? []
       const brief = briefOf(course, chunks.length > 0)
       const lesson = nodeForPrompt(node, archetype)
@@ -298,10 +302,10 @@ export function createWriter(store: Store, deps: WriterDeps) {
           onThinking: draft.thinking,
           fallbackFetch: deps.fallbackFetch,
         })
-        const candidate: DraftBlock[] = normaliseRawBlocks(out.data?.blocks, options, []).filter((b) => !NEEDS_VOICE.has(b.type))
+        const candidate: DraftBlock[] = normaliseRawBlocks(out.data?.blocks, options, []).filter((b) => allows(b.type))
         // Keep the best attempt so far: a lesson merely missing a format beats whatever a second attempt might fail to return.
         if (candidate.length) blocks = candidate
-        const missing: string[] = missingFormats(archetype, candidate).filter((t) => !NEEDS_VOICE.has(t))
+        const missing: string[] = missingFormats(archetype, candidate).filter(allows)
         correction = missing.length ? formatViolation(candidate.map((b) => b.type), missing) : null
         if (!correction) break
       }

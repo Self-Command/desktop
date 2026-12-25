@@ -2,7 +2,7 @@
 // payload (the canonical shape AFTER normalisation; the normaliser in packages/engine folds aliases first),
 // and the assessment item schemas. course-schema.ts builds course.json on top of these.
 import { z } from 'zod';
-import { BLOOM, GRADERS, ITEM_LABELS } from './types.ts';
+import { BLOOM, BLOCK_TYPES, GRADERS, ITEM_LABELS } from './types.ts';
 import type { BlockType } from './types.ts';
 
 // ---------- enabled set ----------
@@ -14,7 +14,27 @@ export const ENABLED_TYPES = [...TIER_A, ...TIER_B] as const;
 export type EnabledBlockType = typeof ENABLED_TYPES[number];
 /** Removed from the schema enum AND the prompt catalogue, so the model never emits them. */
 export const DISABLED_TYPES: readonly BlockType[] = ['illustration', 'annotated_media', 'video', 'resource', 'exam'];
-export const isEnabledType = (t: unknown): t is EnabledBlockType => (ENABLED_TYPES as readonly string[]).includes(t as string);
+
+// V1 Web build (M5): a host opts into extra block types at runtime instead of changing the default list, so the
+// desktop build and every existing fixture keep the 22-type baseline (`ENABLED_TYPES`). The web host enables `exam`
+// and `illustration`; `audio`/`speaking`/`dialogue` stay in the base set and are gated by the writer's voice
+// capability check.
+const EXTRA_ENABLED = new Set<BlockType>();
+export function enableBlockTypes(types: readonly BlockType[]): void {
+  for (const t of types) if ((BLOCK_TYPES as readonly string[]).includes(t)) EXTRA_ENABLED.add(t);
+}
+export function resetEnabledBlockTypes(): void { EXTRA_ENABLED.clear(); }
+export function enabledBlockTypes(): readonly BlockType[] {
+  if (!EXTRA_ENABLED.size) return ENABLED_TYPES;
+  const base = ENABLED_TYPES as readonly BlockType[];
+  return [...base, ...BLOCK_TYPES.filter(t => EXTRA_ENABLED.has(t) && !base.includes(t))];
+}
+export function disabledBlockTypes(): readonly BlockType[] {
+  if (!EXTRA_ENABLED.size) return DISABLED_TYPES;
+  return DISABLED_TYPES.filter(t => !EXTRA_ENABLED.has(t));
+}
+export const isEnabledType = (t: unknown): t is BlockType =>
+  (ENABLED_TYPES as readonly string[]).includes(t as string) || (typeof t === 'string' && EXTRA_ENABLED.has(t as BlockType));
 
 /** Player component name for a type: worked_example -> "WorkedExampleBlock" (src/blocks/<Name>.vue). */
 export const blockComponentName = (t: string): string =>
@@ -191,6 +211,42 @@ export const AudioPayload = z.object({
 });
 export const ReflectionPayload = z.object({ prompt: text });
 
+// ---------- V1 Web build (M5): the eight types Phase 2 enables per capability ----------
+/** A label drawn as real DOM text over an illustration or an annotated picture (percentages from the top-left). */
+export const Hotspot = z.object({ x_pct: z.number().min(0).max(100), y_pct: z.number().min(0).max(100), label: text, detail: optText });
+export const IllustrationIntent = z.enum(['depiction', 'contrast', 'scene', 'metaphor']);
+export const IllustrationPayload = z.object({
+  subject: text,
+  alt_text: text,
+  caption: optText,
+  intent: IllustrationIntent,
+  points: z.array(Hotspot).max(6).optional(),
+  /** Hydrated at read time by the host when a picture exists; never persisted in course.json. */
+  image: z.object({ state: z.literal('ready'), url: text, width: z.number().int().nullable().optional(), height: z.number().int().nullable().optional() }).optional(),
+});
+export const ExamPayload = z.object({ intro: optText, time_limit_minutes: z.number().int().min(1).max(600).optional() });
+export const ResearchedResourceKind = z.enum(['video', 'article', 'docs', 'book', 'tool', 'image']);
+export const ResearchedResourceSchema = z.object({
+  resource_id: z.number().int(),
+  title: text,
+  url: text,
+  kind: ResearchedResourceKind,
+  provider: text,
+  provider_id: z.string().nullable().optional(),
+  embeddable: z.boolean().optional(),
+  domain: z.string().nullable().optional(),
+  duration_s: z.number().nullable().optional(),
+  duration_label: z.string().nullable().optional(),
+  language: z.string().nullable().optional(),
+  license: z.string().nullable().optional(),
+  attribution: z.string().nullable().optional(),
+  thumbnail: z.string().nullable().optional(),
+  why: z.string().nullable().optional(),
+});
+export const AnnotatedMediaPayload = z.object({ media: ResearchedResourceSchema, alt_text: text, hotspots: z.array(Hotspot).min(1).max(12) });
+export const VideoPayload = z.object({ items: z.array(ResearchedResourceSchema).min(1).max(3), start_seconds: z.number().int().min(0).nullable().optional() });
+export const ResourcePayload = z.object({ items: z.array(ResearchedResourceSchema).min(1).max(4), note: optText });
+
 export const PAYLOAD_SCHEMAS = {
   explainer: ExplainerPayload, example: ExamplePayload, analogy: AnalogyPayload, walkthrough: WalkthroughPayload,
   checklist: ChecklistPayload, project: ProjectPayload, code: CodePayload, diagram: DiagramPayload,
@@ -198,15 +254,17 @@ export const PAYLOAD_SCHEMAS = {
   flashcards: FlashcardsPayload, scenario: ScenarioPayload, worked_example: WorkedExamplePayload,
   playground: PlaygroundPayload, speaking: SpeakingPayload, dialogue: DialoguePayload, quiz: QuizPayload,
   key_points: KeyPointsPayload, misconception: MisconceptionPayload, audio: AudioPayload, reflection: ReflectionPayload,
-} as const satisfies Record<EnabledBlockType, z.ZodType>;
+  illustration: IllustrationPayload, exam: ExamPayload, annotated_media: AnnotatedMediaPayload, video: VideoPayload,
+  resource: ResourcePayload,
+} as const satisfies Record<BlockType, z.ZodType>;
 
 /** Payload type for a given block type, e.g. PayloadOf<'code'>. */
-export type PayloadOf<T extends EnabledBlockType> = z.infer<(typeof PAYLOAD_SCHEMAS)[T]>;
+export type PayloadOf<T extends BlockType> = z.infer<(typeof PAYLOAD_SCHEMAS)[T]>;
 
 /** Validate one payload; returns readable issues ("steps: Too small ...") or []. */
 export function payloadIssues(type: string, payload: unknown): string[] {
   if (!isEnabledType(type)) return [`type \`${type}\` is not enabled`];
-  const r = (PAYLOAD_SCHEMAS[type] as z.ZodType).safeParse(payload);
+  const r = (PAYLOAD_SCHEMAS[type as BlockType] as z.ZodType).safeParse(payload);
   return r.success ? [] : r.error.issues.map(i => `${i.path.join('.') || '(payload)'}: ${i.message}`);
 }
 

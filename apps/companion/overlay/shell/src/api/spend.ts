@@ -12,6 +12,8 @@ import type { Store } from './store.ts'
 const WORDS: Record<string, string> = {
   expand: 'Writing a lesson', expand_block: 'Rewriting a part', relabel: 'Sorting a lesson by kind', higher_order: 'Adding a harder question', grade: 'Marking an answer',
   companion_ask: 'Answering in the chat', companion_draw: 'Drawing', outline: 'Drafting a course',
+  speech_coach: 'Coaching a spoken answer', speech_dialogue: 'Role-play reply', illustration: 'Drawing an illustration',
+  vision_describe: 'Reading an image', vision_ingest: 'Reading a timetable photo',
 }
 
 function readSettings(configDir: string): Record<string, any> {
