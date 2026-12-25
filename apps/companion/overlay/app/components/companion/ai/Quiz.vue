@@ -23,6 +23,7 @@ import { useApi } from '~/composables/useApi'
 import { runAction, type ActionDone } from '~/companion/ai/actions'
 import { madeFor, rememberMade } from '~/companion/ai/made'
 import { quizStateFrom, type QuizMark, type QuizScore, type QuizState } from '~/companion/ai/quiz-marks'
+import { storageFailureText } from '~/companion/storage-error'
 
 const props = defineProps<{
   questions: { q: string; a: string }[]
@@ -90,7 +91,7 @@ function sync(next: QuizMark[]): void {
       score.value = { got: confirmed.value.filter((m) => m === 'got').length, total: total.value }
       index.value = Math.min(confirmed.value.length, Math.max(0, total.value - 1))
       shown.value = false
-      toast.error({ title: 'Your answer wasn\'t saved', body: (error as Error).message || 'Check the connection and try again.' })
+      toast.error({ title: 'Your answer wasn\'t saved', body: storageFailureText(error) ?? ((error as Error).message || 'Check the connection and try again.') })
     }
   })
 }
@@ -132,7 +133,7 @@ async function keepMissed(): Promise<void> {
     // Only the first round's: a later round offers its own misses again.
     if (!madeFor(missedKey.value)) rememberMade(missedKey.value, saved.value)
   } catch (error) {
-    toast.error({ title: 'The cards weren\'t added', body: (error as Error).message || 'Try again in a moment.' })
+    toast.error({ title: 'The cards weren\'t added', body: storageFailureText(error) ?? ((error as Error).message || 'Try again in a moment.') })
   } finally {
     saving.value = false
   }

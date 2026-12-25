@@ -6,6 +6,7 @@
  * job reaches `ready`.
  */
 import { toApiError } from '~/composables/useApi'
+import { storageFailureText } from '~/companion/storage-error'
 import { forgetCompanion } from '~/companion/store'
 import {
   dataFailure,
@@ -93,7 +94,7 @@ async function saveName(): Promise<void> {
   } catch (raw) {
     const apiError = toApiError(raw)
     if (apiError.status === 401) return
-    nameError.value = apiError.message || t('common.notSaved')
+    nameError.value = storageFailureText(raw) ?? (apiError.message || t('common.notSaved'))
   } finally {
     savingName.value = false
   }

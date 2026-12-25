@@ -65,6 +65,7 @@ import { schedule, type RatingValue } from './fsrs'
 import { computeReadiness, pathSteps, topicCheck as checkOf, topicSignal, type PathStep, type TopicCheck, type TopicSignal } from './readiness'
 import { dayKey, nowIso, setZone, browserZone } from './time'
 import { editFields } from './row-patch'
+import { storageFailureOf } from './storage-error'
 
 export type RowKey = Exclude<keyof Snapshot, 'server_time'>
 
@@ -491,7 +492,12 @@ async function upsert<T extends Row>(collection: CollectionName, patch: Partial<
     }
     if (before) table[patch.id] = before
     else delete table[patch.id]
-    useToast().error(error instanceof Error ? error.message : 'That change could not be saved.')
+    const storage = storageFailureOf(error)
+    useToast().error(
+      storage
+        ? { title: storage.message, body: storage.hint }
+        : error instanceof Error ? error.message : 'That change could not be saved.',
+    )
     throw error
   }
 }

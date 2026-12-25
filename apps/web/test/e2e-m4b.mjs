@@ -895,11 +895,18 @@ try {
           pageA.waitForEvent('filechooser', { timeout: 10_000 }),
           pageA.getByRole('menuitem', { name: /Upload files/ }).click(),
         ])
+        const faultResponse = pageA.waitForResponse((r) => /\/api\/companion\/items\/upload$/.test(r.url()) && r.request().method() === 'POST', { timeout: 10_000 }).catch(() => null)
         await faultChooser.setFiles({ name: 'm4-fault.png', mimeType: 'image/png', buffer: PNG_BYTES })
-        faultShown = await pageA.getByText(/didn't upload|Couldn't add/).first().waitFor({ timeout: 8000 }).then(() => true).catch(() => false)
+        const failed = await faultResponse
+        const faultBody = failed ? await failed.json().catch(() => null) : null
+        // DEV-90: a refused write answers { code, message, hint, retryable }, and the toast shows that message and hint.
+        faultShown = await pageA.getByText("m4-fault.png didn't upload").first().waitFor({ timeout: 8000 }).then(() => true).catch(() => false)
+        const faultToast = faultBody?.hint ? await pageA.getByText(faultBody.hint).first().innerText({ timeout: 5000 }).catch(() => '') : ''
+        const storageAnswer = Boolean(failed && failed.status() >= 500 && /^storage_/.test(faultBody?.code ?? '') && typeof faultBody?.message === 'string' && typeof faultBody?.hint === 'string' && typeof faultBody?.retryable === 'boolean')
+        const faultDetail = storageAnswer && faultToast.includes(faultBody.message) && faultToast.includes(faultBody.hint)
         await shot(pageA, '20-upload-failure-toast')
         const itemsAfterFault = (await api('GET', '/companion/items')).json.data
-        check('AC-DATA-08 a failed upload shows a visible error, creates no item row and never reports success', faultShown && !itemsAfterFault.some((i) => i.title === 'm4-fault.png'))
+        check('AC-DATA-08 a failed upload shows the real storage message and hint, creates no item row and never reports success', faultShown && faultDetail && !itemsAfterFault.some((i) => i.title === 'm4-fault.png'), faultBody ? `${failed.status()} ${faultBody.code}: ${faultBody.hint}` : 'no storage response')
       } finally {
         rmSync(filesDir, { force: true })
         renameSync(`${filesDir}.bak`, filesDir)
@@ -916,6 +923,27 @@ try {
       const retried = await pageA.getByText('Filed under').first().waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
       const itemsAfterRetry = (await api('GET', '/companion/items')).json.data
       check('AC-DATA-08 retrying the upload after the storage recovers succeeds', retried && itemsAfterRetry.some((i) => i.title === 'm4-fault.png'))
+
+      // A plain 500 without the DEV-90 contract keeps the existing fallback copy and creates no row.
+      await pageA.route('**/api/companion/items/upload', (route) => route.request().method() === 'POST'
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Something went wrong on this computer.' }) })
+        : route.continue())
+      try {
+        await pageA.goto(`${base}/app/courses/${subject.id}`)
+        const plainMenu = pageA.getByRole('button', { name: /^Add materials to/ }).first()
+        await plainMenu.waitFor({ timeout: 20_000 })
+        await plainMenu.click()
+        const [plainChooser] = await Promise.all([
+          pageA.waitForEvent('filechooser', { timeout: 10_000 }),
+          pageA.getByRole('menuitem', { name: /Upload files/ }).click(),
+        ])
+        await plainChooser.setFiles({ name: 'm4-plain500.png', mimeType: 'image/png', buffer: PNG_BYTES })
+        const fallbackShown = await pageA.getByText("m4-plain500.png didn't upload. Check the connection and try again.").first().waitFor({ timeout: 8000 }).then(() => true).catch(() => false)
+        const itemsAfterPlain = (await api('GET', '/companion/items')).json.data
+        check('AC-DATA-08 a non-storage 500 keeps the existing fallback copy and creates no item row', fallbackShown && !itemsAfterPlain.some((i) => i.title === 'm4-plain500.png'))
+      } finally {
+        await pageA.unroute('**/api/companion/items/upload')
+      }
     })
 
     // -------- Cross-cutting: zero external requests, no page errors (AC-EXP-09 viewports) --------

@@ -6,6 +6,7 @@
  */
 import { toApiError } from '~/composables/useApi'
 import { useCompanion } from '~/companion/store'
+import { storageFailureText } from '~/companion/storage-error'
 import type { Item } from '~/companion/types'
 
 interface YouTubeImportResult {
@@ -70,7 +71,7 @@ async function submit(): Promise<void> {
     if (apiError.status === 401) return
     const body = apiError.data as { code?: string } | null
     errorCode.value = typeof body?.code === 'string' ? body.code : ''
-    error.value = apiError.message
+    error.value = storageFailureText(raw) ?? apiError.message
   } finally {
     busy.value = false
   }
