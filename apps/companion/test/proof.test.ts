@@ -109,6 +109,51 @@ describe('checks', () => {
     expect(user).toContain('Material: none')
   })
 
+  it('reuses one open cold sitting across deadline, subject and default entries', async () => {
+    const t = await setup(checkWriter)
+    const { subject, topics } = await studied(t, 5)
+    const quiz = (await t.call('POST', '/companion/deadlines', { subject_id: subject.id, kind: 'quiz', title: 'Quiz 1', due_at: new Date(Date.now() + 2 * DAY).toISOString(), topic_ids: topics.map((x: any) => x.id) })).data
+
+    // Today's hero prefetches with the check task's deadline; Practice and the default entry name the course or nothing.
+    const prefetched = await t.call('POST', '/companion/checks', { purpose: 'cold', deadline_id: quiz.id })
+    expect(prefetched.status).toBe(201)
+    expect(prefetched.data.checks).toHaveLength(4)
+    for (const body of [{ purpose: 'cold', subject_id: subject.id }, { purpose: 'cold' }]) {
+      const again = await t.call('POST', '/companion/checks', body)
+      expect(again.status).toBe(200)
+      expect(again.data.batch_id).toBe(prefetched.data.batch_id)
+    }
+    expect(t.provider.requests).toHaveLength(1)
+  })
+
+  it('reuses a subject-scoped cold sitting when a deadline-scoped prefetch asks later', async () => {
+    const t = await setup(checkWriter)
+    const { subject, topics } = await studied(t, 5)
+    const quiz = (await t.call('POST', '/companion/deadlines', { subject_id: subject.id, kind: 'quiz', title: 'Quiz 1', due_at: new Date(Date.now() + 2 * DAY).toISOString(), topic_ids: topics.map((x: any) => x.id) })).data
+
+    const opened = await t.call('POST', '/companion/checks', { purpose: 'cold', subject_id: subject.id })
+    expect(opened.status).toBe(201)
+    const prefetched = await t.call('POST', '/companion/checks', { purpose: 'cold', deadline_id: quiz.id })
+    expect(prefetched.status).toBe(200)
+    expect(prefetched.data.batch_id).toBe(opened.data.batch_id)
+    expect(t.provider.requests).toHaveLength(1)
+  })
+
+  it('keeps a prepare sitting tied to its own deadline', async () => {
+    const t = await setup(checkWriter)
+    const { subject, topics } = await studied(t, 5)
+    const due = new Date(Date.now() + 2 * DAY).toISOString()
+    const quiz = (await t.call('POST', '/companion/deadlines', { subject_id: subject.id, kind: 'quiz', title: 'Quiz 1', due_at: due, topic_ids: topics.map((x: any) => x.id) })).data
+    const final = (await t.call('POST', '/companion/deadlines', { subject_id: subject.id, kind: 'exam', title: 'Final', due_at: due, topic_ids: topics.map((x: any) => x.id) })).data
+
+    const first = await t.call('POST', '/companion/checks', { purpose: 'prepare', deadline_id: quiz.id })
+    expect(first.status).toBe(201)
+    const second = await t.call('POST', '/companion/checks', { purpose: 'prepare', deadline_id: final.id })
+    expect(second.status).toBe(201)
+    expect(second.data.batch_id).not.toBe(first.data.batch_id)
+    expect(second.data.checks.every((c: any) => c.deadline_id === final.id)).toBe(true)
+  })
+
   it('marks from the rubric, reveals only after, and a point the model skipped counts as missed', async () => {
     let verdicts = ['met', 'met']
     const t = await setup((s, u) => checkWriter(s, u) ?? (s.includes('You mark one answer') ? marks(verdicts) : null))
