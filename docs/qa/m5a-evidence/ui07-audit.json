@@ -1,8 +1,8 @@
 {
-  "crawled_at": "2026-12-25T01:23:44.730Z",
-  "routeCount": 29,
-  "controlsTotal": 1465,
-  "linksChecked": 11,
+  "crawled_at": "2026-12-25T09:48:08.811Z",
+  "routeCount": 33,
+  "controlsTotal": 1595,
+  "linksChecked": 12,
   "brokenLinks": [],
   "stubHits": [],
   "crawl": [
@@ -14,57 +14,67 @@
       "controls": 57,
       "unnamed": 0,
       "stubs": 0,
-      "len": 1389
+      "len": 1394
     },
     {
       "route": "/app/courses",
       "final": "/app/courses",
       "title": "Courses · BiliMind",
       "notFound": false,
-      "controls": 54,
+      "controls": 57,
       "unnamed": 0,
       "stubs": 0,
-      "len": 1041
+      "len": 1120
     },
     {
-      "route": "/app/courses/de2ef803-fbd2-418f-b1ec-e875f3530bbd",
-      "final": "/app/courses/de2ef803-fbd2-418f-b1ec-e875f3530bbd",
+      "route": "/app/courses/3972bafd-3f8b-4c7f-8e34-dbe0d9c01b68",
+      "final": "/app/courses/3972bafd-3f8b-4c7f-8e34-dbe0d9c01b68?tab=path",
       "title": "Biology · BiliMind",
       "notFound": false,
-      "controls": 62,
+      "controls": 68,
       "unnamed": 0,
       "stubs": 0,
-      "len": 1197
+      "len": 1461
+    },
+    {
+      "route": "/app/courses/3972bafd-3f8b-4c7f-8e34-dbe0d9c01b68?tab=path",
+      "final": "/app/courses/3972bafd-3f8b-4c7f-8e34-dbe0d9c01b68?tab=path",
+      "title": "Biology · BiliMind",
+      "notFound": false,
+      "controls": 68,
+      "unnamed": 0,
+      "stubs": 0,
+      "len": 1461
     },
     {
       "route": "/app/notes",
       "final": "/app/notes",
       "title": "Notes · BiliMind",
       "notFound": false,
-      "controls": 69,
+      "controls": 70,
       "unnamed": 0,
       "stubs": 0,
-      "len": 1789
+      "len": 1912
     },
     {
-      "route": "/app/notes/e63208ad-c56b-45c8-948f-709d5927f09b",
-      "final": "/app/notes/e63208ad-c56b-45c8-948f-709d5927f09b",
+      "route": "/app/notes/627bc98c-69e9-4448-9273-65bc7392c4ed",
+      "final": "/app/notes/627bc98c-69e9-4448-9273-65bc7392c4ed",
       "title": "Photosynthesis notes · BiliMind",
       "notFound": false,
-      "controls": 65,
+      "controls": 66,
       "unnamed": 0,
       "stubs": 0,
-      "len": 1022
+      "len": 1115
     },
     {
-      "route": "/app/b/919eadba-d4b8-4ddc-bfc4-5bb1ab0b6f55",
-      "final": "/app/notes/919eadba-d4b8-4ddc-bfc4-5bb1ab0b6f55",
+      "route": "/app/b/c4fd4e0e-4e56-46d0-b9d7-adb5a5f2a96c",
+      "final": "/app/notes/c4fd4e0e-4e56-46d0-b9d7-adb5a5f2a96c",
       "title": "Cell diagram board · BiliMind",
       "notFound": false,
-      "controls": 78,
+      "controls": 80,
       "unnamed": 0,
       "stubs": 0,
-      "len": 977
+      "len": 1091
     },
     {
       "route": "/app/chat",
@@ -74,7 +84,7 @@
       "controls": 39,
       "unnamed": 0,
       "stubs": 0,
-      "len": 571
+      "len": 573
     },
     {
       "route": "/app/ask",
@@ -84,7 +94,7 @@
       "controls": 39,
       "unnamed": 0,
       "stubs": 0,
-      "len": 571
+      "len": 573
     },
     {
       "route": "/app/new",
@@ -114,7 +124,7 @@
       "controls": 51,
       "unnamed": 0,
       "stubs": 0,
-      "len": 987
+      "len": 989
     },
     {
       "route": "/app/tasks",
@@ -124,27 +134,27 @@
       "controls": 58,
       "unnamed": 0,
       "stubs": 0,
-      "len": 995
+      "len": 999
     },
     {
-      "route": "/app/tasks/832272d9-09e3-4d2e-945d-97bea06e0088",
-      "final": "/app/tasks/832272d9-09e3-4d2e-945d-97bea06e0088",
+      "route": "/app/tasks/b4b38c36-d535-4179-9592-52aacd966644",
+      "final": "/app/tasks/b4b38c36-d535-4179-9592-52aacd966644",
       "title": "Review cells · BiliMind",
       "notFound": false,
       "controls": 50,
       "unnamed": 0,
       "stubs": 0,
-      "len": 807
+      "len": 809
     },
     {
-      "route": "/app/d/c52511eb-b26b-49d7-a4df-ece9c130be50",
-      "final": "/app/d/c52511eb-b26b-49d7-a4df-ece9c130be50",
+      "route": "/app/d/f19d9b8a-d281-4ff5-8ea0-5add19da559a",
+      "final": "/app/d/f19d9b8a-d281-4ff5-8ea0-5add19da559a",
       "title": "BiliMind",
       "notFound": false,
       "controls": 43,
       "unnamed": 0,
       "stubs": 0,
-      "len": 920
+      "len": 922
     },
     {
       "route": "/app/practice",
@@ -154,7 +164,7 @@
       "controls": 40,
       "unnamed": 0,
       "stubs": 0,
-      "len": 671
+      "len": 673
     },
     {
       "route": "/app/check",
@@ -174,7 +184,7 @@
       "controls": 40,
       "unnamed": 0,
       "stubs": 0,
-      "len": 958
+      "len": 970
     },
     {
       "route": "/app/connect",
@@ -184,7 +194,7 @@
       "controls": 76,
       "unnamed": 0,
       "stubs": 0,
-      "len": 3182
+      "len": 3184
     },
     {
       "route": "/app/settings",
@@ -194,7 +204,7 @@
       "controls": 48,
       "unnamed": 0,
       "stubs": 0,
-      "len": 968
+      "len": 970
     },
     {
       "route": "/app/settings?section=usage",
@@ -204,7 +214,7 @@
       "controls": 48,
       "unnamed": 0,
       "stubs": 0,
-      "len": 968
+      "len": 970
     },
     {
       "route": "/app/settings?section=spending",
@@ -214,7 +224,7 @@
       "controls": 50,
       "unnamed": 0,
       "stubs": 0,
-      "len": 1011
+      "len": 1013
     },
     {
       "route": "/app/settings?section=preferences",
@@ -224,7 +234,7 @@
       "controls": 60,
       "unnamed": 0,
       "stubs": 0,
-      "len": 9042
+      "len": 9044
     },
     {
       "route": "/app/settings?section=integrations",
@@ -234,7 +244,7 @@
       "controls": 76,
       "unnamed": 0,
       "stubs": 0,
-      "len": 3182
+      "len": 3184
     },
     {
       "route": "/app/settings?section=account",
@@ -244,27 +254,27 @@
       "controls": 55,
       "unnamed": 0,
       "stubs": 0,
-      "len": 1794
+      "len": 1796
     },
     {
       "route": "/app/settings?section=plan",
       "final": "/app/settings?section=plan",
       "title": "Settings · BiliMind",
       "notFound": false,
-      "controls": 49,
+      "controls": 50,
       "unnamed": 0,
       "stubs": 0,
-      "len": 1003
+      "len": 1310
     },
     {
       "route": "/app/settings?section=keys",
       "final": "/app/settings?section=keys",
       "title": "Settings · BiliMind",
       "notFound": false,
-      "controls": 52,
+      "controls": 56,
       "unnamed": 0,
       "stubs": 0,
-      "len": 1217
+      "len": 2154
     },
     {
       "route": "/app/settings?section=team",
@@ -274,7 +284,7 @@
       "controls": 47,
       "unnamed": 0,
       "stubs": 0,
-      "len": 935
+      "len": 937
     },
     {
       "route": "/app/settings?section=logs",
@@ -284,7 +294,37 @@
       "controls": 48,
       "unnamed": 0,
       "stubs": 0,
-      "len": 1100
+      "len": 1765
+    },
+    {
+      "route": "/app/class/3972bafd-3f8b-4c7f-8e34-dbe0d9c01b68",
+      "final": "/app/class/3972bafd-3f8b-4c7f-8e34-dbe0d9c01b68",
+      "title": "Your class · BiliMind",
+      "notFound": false,
+      "controls": 40,
+      "unnamed": 0,
+      "stubs": 0,
+      "len": 799
+    },
+    {
+      "route": "/shared/RrqrmSUu71Zbb6rOH6mOJj2Z2R-AVZ-5",
+      "final": "/shared/RrqrmSUu71Zbb6rOH6mOJj2Z2R-AVZ-5",
+      "title": "Biology · BiliMind",
+      "notFound": false,
+      "controls": 2,
+      "unnamed": 0,
+      "stubs": 0,
+      "len": 334
+    },
+    {
+      "route": "/join/RrqrmSUu71Zbb6rOH6mOJj2Z2R-AVZ-5",
+      "final": "/join/RrqrmSUu71Zbb6rOH6mOJj2Z2R-AVZ-5",
+      "title": "Biology · BiliMind",
+      "notFound": false,
+      "controls": 2,
+      "unnamed": 0,
+      "stubs": 0,
+      "len": 423
     },
     {
       "route": "/sandbox",
