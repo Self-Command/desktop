@@ -1,0 +1,13 @@
+round: 2 (DEV-123 merged)
+date: 2026-12-25T07:30:19Z
+branch: agent/filter/dev-121-m5b-round2
+head: a7f6c570f73a8871fb3a01983dfac618990c3e23
+origin/main: a7f6c570f73a8871fb3a01983dfac618990c3e23
+node: v24.22.2
+pnpm: 10.18.1
+dist/main.cjs: 5306797 bytes
+dist/folder-worker.cjs: 5598482 bytes
+spa: apps/companion/spa/200.html
+a7f6c57 feat(web): voice, speech, illustration, vision and M5 block capabilities (DEV-123) (#103)
+439a0a0 fix(companion): reuse an open cold check sitting across scopes (DEV-84) (#61)
+4796a7f fix(app): localize save status copy and show storage hints on uploads (DEV-119) (#101)

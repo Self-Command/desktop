@@ -23,8 +23,12 @@ import { toRequest, writeResponse } from './http.ts'
 import { snapshotDatabase } from './backup.ts'
 import { createDataApi, type DataFaults } from './data-api.ts'
 import { toHttpFailure } from './errors.ts'
+import { isPublicSharePath, PublicShareLimiter } from './public-limit.ts'
 import { releaseHostLock, writeHostLock } from './lock.ts'
 import { utcStamp } from './util.ts'
+import { redactSecretPath, SHARE_TOKEN_MISS_HEADER } from '../../companion/merged/shell/src/api/redact.ts'
+
+export { redactSecretPath }
 
 export interface WebHostOptions {
   dataDir: string
@@ -53,7 +57,9 @@ export interface WebHostOptions {
   warn?: (message: string) => void
   /** Tests only: a limiter with a virtual clock. */
   limiter?: LoginLimiter
-  /** Tests only: a virtual clock for session expiry. */
+  /** Tests only: a public-share rate limiter with a virtual clock. */
+  publicShareLimiter?: PublicShareLimiter
+  /** Tests only: a virtual clock for session expiry, share expiry and public-share rate limits. */
   now?: () => number
   /** Offline course export: explicit built player template and object-image folder (default: env or repo/image layout). */
   templatePath?: string
@@ -97,22 +103,18 @@ const SINGLE_USER_REFUSALS: Record<string, string> = {
 /** The SPA's session cookie (see `AUTH_COOKIE` in the companion SPA). */
 const AUTH_COOKIE = 'bilimind_token'
 /** File routes a browser loads directly (img, video, iframe, a[download]): a cookie session may read these only. */
-const MEDIA_PATH = /^\/(?:companion-files\/[^/]+|attachments\/[^/]+\/file|audio\/clips\/[a-f0-9]{64}\.mp3|illustration-files\/\d+\.(?:png|jpg|jpeg|webp))$/
+const MEDIA_PATH = /^\/(?:companion-files\/[^/]+|attachments\/[^/]+\/file|companion-logos\/[0-9a-f]{28}|audio\/clips\/[a-f0-9]{64}\.mp3|illustration-files\/\d+\.(?:png|jpg|jpeg|webp))$/
 /** The read-only calendar feed: a calendar client has no session, the random token in the path is its only key. */
 const FEED_PATH = /^\/companion\/feed\/[^/]{1,200}\.ics$/
-const FEED_PATH_REDACT = /(\/api\/companion\/feed\/)[^/]+(\.ics)$/
 const HOST_HEADER = /^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/
+/** Headers every bearer-less public share response carries, including its 405 and 429 answers. */
+const PUBLIC_SHARE_HEADERS: Record<string, string> = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
 
 // The web build enables the two Phase-2 block types that need no external research stage (RFC-0001: exam and
 // illustration); audio/speaking/dialogue stay governed by the writer's TTS/STT capability check. Desktop and the
 // engine's default fixtures keep the 22-type baseline.
 enableBlockTypes(['exam', 'illustration'])
 export const WEB_ENABLED_BLOCK_TYPES = ['exam', 'illustration'] as const
-
-/** Never write a feed token to a log line. */
-function redactFeedPath(pathname: string): string {
-  return pathname.replace(FEED_PATH_REDACT, '$1<redacted>$2')
-}
 
 function forwardedFirst(value: string | string[] | undefined): string | null {
   const raw = Array.isArray(value) ? value[0] : value
@@ -279,7 +281,10 @@ export function createWebHost(options: WebHostOptions): WebHost {
       userName,
       vault,
       fallbackFetch: guardedFetch,
-      observe: (event) => { log.record(event) },
+      observe: (event) => {
+        const path = (event as { path?: unknown }).path
+        log.record(typeof path === 'string' ? { ...event, path: redactSecretPath(path) } : event)
+      },
       folders,
       ...(migrations ? { migrations } : {}),
       ...(seed !== undefined ? { seedStarter: seed } : options.seedStarter !== undefined ? { seedStarter: options.seedStarter } : {}),
@@ -334,6 +339,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     openStore: (opts) => { mounted = mount(opts?.seed === false ? false : options.seedStarter) },
     sessionOf: (token) => (token ? mounted.auth.verify(token) : null),
   })
+  const publicLimiter = options.publicShareLimiter ?? new PublicShareLimiter({}, options.now ?? (() => Date.now()))
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const started = Date.now()
@@ -374,6 +380,35 @@ export function createWebHost(options: WebHostOptions): WebHost {
       // The read-only calendar feed is the one authenticated-by-token route: GET/HEAD only, no session needed.
       if ((method === 'GET' || method === 'HEAD') && FEED_PATH.test(apiPath)) {
         const response = await mounted.api.handle(webRequest())
+        status = response.status
+        await writeResponse(res, response, method)
+        return
+      }
+
+      // A shared course's public page reads by token alone (no session): GET/HEAD only, always rate-limited.
+      if (isPublicSharePath(apiPath)) {
+        if (method !== 'GET' && method !== 'HEAD') {
+          status = 405
+          await sendJson(res, method, 405, { message: 'Method not allowed.' }, PUBLIC_SHARE_HEADERS)
+          return
+        }
+        const key = clientKey(req, trustProxy)
+        const verdict = publicLimiter.check(key)
+        if (!verdict.allowed) {
+          const retry = verdict.retryAfter ?? 1
+          status = 429
+          await sendJson(res, method, 429, {
+            message: `Too many requests. Wait ${retry} second${retry === 1 ? '' : 's'} and try again.`,
+            retry_after: retry,
+          }, { 'retry-after': String(retry), ...PUBLIC_SHARE_HEADERS })
+          return
+        }
+        const response = await mounted.api.handle(webRequest())
+        // Only a dead/unknown token counts as a failed guess; a valid link's missing file or logo does not.
+        const tokenMiss = response.headers.get(SHARE_TOKEN_MISS_HEADER) === '1'
+        if (tokenMiss) response.headers.delete(SHARE_TOKEN_MISS_HEADER)
+        if (tokenMiss) publicLimiter.fail(key)
+        else if (response.status < 500) publicLimiter.succeed(key)
         status = response.status
         await writeResponse(res, response, method)
         return
@@ -486,7 +521,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
     } catch (error) {
       const failure = toHttpFailure(error)
       const message = error instanceof Error ? error.message : String(error)
-      const safePath = redactFeedPath(pathname)
+      const safePath = redactSecretPath(pathname)
       const storage = classifyStorageError(error)
       if (storage) log.record({ kind: 'storage', action: 'request', outcome: 'error', code: storage.code, path: safePath, message })
       else if (failure.status >= 500 && !req.destroyed) log.record({ kind: 'error', action: 'request', outcome: 'error', message, path: safePath })
@@ -498,7 +533,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
       }
       if (accessLog) console.error(JSON.stringify({ ts: new Date().toISOString(), level: 'error', msg: 'request failed', request_id: requestId, method, path: safePath, error: message.slice(0, 300) }))
     } finally {
-      if (accessLog) console.log(JSON.stringify({ ts: new Date().toISOString(), level: 'info', msg: 'request', request_id: requestId, method, path: redactFeedPath(pathname), status, duration_ms: Date.now() - started }))
+      if (accessLog) console.log(JSON.stringify({ ts: new Date().toISOString(), level: 'info', msg: 'request', request_id: requestId, method, path: redactSecretPath(pathname), status, duration_ms: Date.now() - started }))
     }
   }
 

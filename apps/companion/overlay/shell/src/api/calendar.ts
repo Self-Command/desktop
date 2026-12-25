@@ -1024,7 +1024,7 @@ export function calendarApi(store: Store, deps: CalendarDeps = {}) {
     feedResponse,
     exportResponse,
     ingest,
-    /** Matches `GET|HEAD /companion/feed/<token>.ics` (the only unauthenticated route under /api). */
+    /** Matches `GET|HEAD /companion/feed/<token>.ics` (bearer-less, like the public share routes). */
     feedTokenPath(path: string): string | null {
       const m = path.match(TOKEN_PATH)
       return m ? m[1]! : null
