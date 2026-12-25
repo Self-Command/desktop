@@ -1,0 +1,54 @@
+== B-2 verification on 2930188: DEV-146 drill record on main ==
+commit: f538ecb docs(runbooks): record final delivery drill on 1ce009d (DEV-146) (#132)
+path: docs/runbooks/drills/2026-12-25-final-delivery-drill.md
+--- drill record key lines ---
+# 最终交付演练记录 — 2026-12-25（DEV-146 / AC-DEL-11 · AC-DATA-07 · AC-SU-12）
+
+- **被验 SHA**：`1ce009d027ed2d4ce30a38e36995576548a3ace1`（演练执行时 `origin/main` HEAD，2026-12-25T11:26Z）。
+  演练后到合并前 `main` 依次前进：`1d14d1e`（#130，仅 `.github/workflows/ci.yml`）、`3f3bf0a`（#125，上传解析）、
+  `7d9e6f2`（#113，M5 文档；已把 runbook §5 的 `schema_version` 同步为 3）。这些提交都不改本演练覆盖的部署/迁移/备份逻辑，
+  被验 SHA 仍为 `1ce009d`。
+- **上一版代码**：`5d42499ee9c0a9c91b66f7a3f0d6640ff3aeb5b2`（`883bcc4` DEV-127 jobs 持久化的父提交，schema v2，无 `jobs` 表）。
+- **环境**：Windows 11 Pro for Workstations（Git Bash `MINGW64_NT-10.0-26200`）、Node `v24.22.2`、pnpm `10.18.1`（仓库内，`packageManager` 固定）。
+- **Docker 路径**：本次**不可用**——`docker info` 返回 `Error response from daemon: Docker Desktop is unable to start`；
+  `docker desktop start` 返回 `Docker Desktop is already running`，`docker desktop status` 为 `stopped`，再次 `docker info` 仍失败。
+  本次按约定走 **Node 24 源码路径** 实测，Docker Compose + Caddy 项标 `unknown`（见 §12）；历史 Docker 演练见
+  `docs/runbooks/drills/2026-12-23-m1-deploy-drill.md`。
+- **凭据与临时物**：演练只用本机临时生成的登录密码哈希与 32 字节主密钥（不打印、不入库、演练后删除），
+  数据根位于仓库外的临时目录 `$DRILL/{data-clean,data-fresh,data-fresh-auth,data-bootstrap,data-old}`；
+  结束后 5 个临时宿主全部停止，端口 3456–3460 均已释放。
+- **结果**：干净环境部署、登录访问、备份/恢复（同环境 + 全新环境 ×2）、升级 v2→v3、回滚（`schema_newer` 拒绝 + 旧版恢复备份）
+--- summary table ---
+| 2 | 运维脚本备份（默认不含密钥） | ✅ 通过 | `backup ok (secrets_included=0, integrity=ok)`；manifest `sqlite_user_version: 3`；无 `auth.json`/`keys.json`/`master.key` |
+| 3 | 同环境恢复 | ✅ 通过 | 备份后新增的 Beta 消失；Alpha、文件 sha256、AI key、spending caps 均保留；`restore:full:ok` |
+| 4 | 全新环境恢复（`--include-secrets`，hash 模式） | ✅ 通过 | 空数据根恢复 `keys.json`；verify 5/5；数据、文件、AI key、caps 一致 |
+| 5 | 全新环境恢复（`--include-secrets`，bootstrap 模式） | ✅ 通过 | 仅凭恢复的 `auth.json` 用原密码登录（`configured (file)`）；`keys.json` 解密可用 |
+| 6 | 旧版本（5d42499 / v2）数据 + 升级前备份 | ✅ 通过 | 旧宿主 `schema_version: 2`；`jobs` 表不存在；备份 manifest `sqlite_user_version: 2` |
+| 7 | 升级 v2→v3（`jobs` 表） | ✅ 通过 | `backup:pre-migration:ok` + `migration:schema:ok(from:2,to:3)`；快照 `pre-migration-v2-*.db`；数据/凭据/caps 完整 |
+| 8 | 回滚 A：旧版本打开已迁移数据 | ✅ 符合预期 | 退出码 1，`code: "schema_newer"`，数据未被改动（`user_version=3`，Delta 仍在） |
+| 9 | 回滚 B：旧版 `restore.sh` 恢复升级前备份 + 旧版启动 | ✅ 通过 | `user_version=2`、`jobs` 表消失；Delta 消失；Alpha/文件/AI key/caps 保留；`restore:full:ok` |
+| 10 | 定向回归测试（迁移 / jobs） | ✅ 通过 | `jobs.test.ts` + `data-management.test.ts`：2 files，35/35 passed |
+
+## 1. 干净环境部署（Node 24 路径）
+
+按 `docs/self-hosting.md` 方式 B，从干净检出构建并启动（仓库内 `pnpm --version` = `10.18.1`）：
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @bilimind/web spa     # 输出 Web UI 到 apps/companion/spa
+--- links from runbook/self-hosting/README ---
+docs/runbooks/self-hosted-web.md:10:  `docs/runbooks/drills/2026-12-25-final-delivery-drill.md`（最终交付：Node 路径 + 升级 v2→v3 + 回滚）
+docs/runbooks/self-hosted-web.md:364:`docs/runbooks/drills/2026-12-25-final-delivery-drill.md`：最终交付演练（Node 24 源码路径，因本机 Docker daemon 不可用）——
+docs/runbooks/README.md:7:- [drills/2026-12-25-final-delivery-drill.md](drills/2026-12-25-final-delivery-drill.md) — final delivery drill record: clean Node deploy → backup/restore (same and fresh environment) → v2→v3 upgrade → rollback.
+docs/self-hosting.md:13:- 最终交付演练记录（部署、备份恢复、v2→v3 升级与回滚）：[runbooks/drills/2026-12-25-final-delivery-drill.md](runbooks/drills/2026-12-25-final-delivery-drill.md)
+docs/self-hosting.md:591:- 运维细节与演练记录：[runbook](runbooks/self-hosted-web.md) · [2026-12-23 M1 部署演练](runbooks/drills/2026-12-23-m1-deploy-drill.md) · [2026-12-25 最终交付演练](runbooks/drills/2026-12-25-final-delivery-drill.md)
+--- §13 cross-ref to DEV-145 ---
+## 13. 与 DEV-145 互证 & 回滚路径
+
+- 本记录的被验 SHA（`1ce009d`）为 DEV-145 终验执行期间的主线 HEAD；整理时主线为 `1d14d1e`（仅 CI workflow 变更）。
+  DEV-145 的 `docs/qa/final-acceptance-report.md` 尚未合入 main 时，本记录可独立作为 `AC-DEL-11`（干净环境部署/升级/备份恢复）、
+  `AC-DATA-07`（升级迁移 + 回滚路径）、`AC-SU-12`（版本升级后账号/数据/凭据保留）的可复核证据；其合入后请回链本记录。
+- **回滚路径声明（发布前）**：本 PR 仅改文档（本记录 + runbook 修正 + 链接）。回滚 = revert 该提交或关闭 PR，无运行时影响。
+  对被测产品本身，回滚路径为：Docker 部署用 `deploy/scripts/rollback.sh --to-image <旧tag> --restore /data/backups/<升级前备份>.tar.gz`；
+  Node 源码部署用上一版代码（本演练为 `5d42499`）+ 旧版 `restore.sh` 恢复升级前 `.tar.gz`（§8–§9 已实测），
+  升级前必须执行 `backup.sh` 并保留上一版镜像/代码。

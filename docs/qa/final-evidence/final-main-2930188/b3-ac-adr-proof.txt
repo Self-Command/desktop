@@ -1,0 +1,42 @@
+== B-3 verification on 2930188: AC confirmations + ADR status ==
+--- docs/product 'Operator 待确认' count (expect 0) ---
+0
+--- docs/product confirmation records ---
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:5:- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76；2026-12-25：M4-A D-6 HTML 上传口径，
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:37:| R3a | O-3 归档 | AC-NOTE-01 | **收窄 AC 措辞**（Operator 已确认，2026-12-25，@trigger 代裁，来源 `01a2ad39`） | 不要求独立「归档
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:38:| R3b | O-3 导入 | AC-NOTE-09 / AC-NOTE-11 | **收窄 AC 措辞**（Operator 已确认，2026-12-24，DEV-70；HTML 句由 R5 修订） | 导入 = 附件�
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:47:| R4 | D-5 残余 / §8.4 | AC-DATA-03 | **确认口径**（定义策略；Operator 已接受，2026-12-24，DEV-76） | 文档正文/白板经 Yjs CRDT 合
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:49:**Operator 确认记录**：R3b —— 2026-12-24，DEV-70 线程，Operator 回复「授权 1 2 3你替我操作」（评论 `01a2a853`，2026-12-24T13:52:
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:101:| R6b | D-M4B-8 头像 | AC-SET-01 | **收窄 AC 措辞**（头像 = 首字母 + 诚实说明；不上传头像图片；Operator 已确认，2026-12-25，@
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:123:### R6.2 自托管头像口径（AC-SET-01，Operator 已确认，2026-12-25，@trigger 代裁，来源 `01a2ad39`）
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:138:- **Operator 已确认（2026-12-25，Operator 授权 @trigger 代裁，来源 `01a2ad39`）**：DEV-93 落地后按上述口径将 AC-SET-01 记为「通�
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:166:- **Operator 已确认（2026-12-25，Operator 授权 @trigger 代裁，来源 `01a2ad39`）**：R6b（将 DEV-33 §5.11「头像」收窄为「首字母 +
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:179:| R7 | D-1 / O-1 | AC-SRC-01 / AC-SRC-02 / AC-SRC-03 / AC-HOST-02 | **确认口径**（恢复官方全站搜索为 `/app` 官方入口；Operator 已确认
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:448:| M3 | AC-NOTE-01 | P0 | 笔记列表、分组（Recent/Pinned/My notes/课程）、搜索、新建、编辑、删除（含 Undo）、移动（归入课程
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:518:| M4 | AC-SRC-01 | P0 | 用快捷键或入口打开全局搜索，输入关键词：搜索课程、课时、内容块、笔记、文档、资料等官方�
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:519:| M4 | AC-SRC-02 | P0 | 点击搜索结果：跳转到原始内容并定位到相关位置（课程/页面/内容块/幻灯片/录音时间点等）；目�
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:520:| M4 | AC-SRC-03 | P0 | 切换搜索范围/过滤条件：结果随范围变化与官方一致；无结果时显示官方空状态（口径见 R7；Operato
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:554:| M4 | AC-SET-01 | P0 | 设置个人资料（头像、姓名、语言、时区、偏好）：保存后立即生效，刷新与换设备一致。头像口�
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:603:| M4 | AC-HOST-02 | P0 | 全站完整搜索与定位到源位置（详见 AC-SRC-01..03；口径见 R7；Operator 已确认（2026-12-25，@trigger 代裁�
+docs/product/bilimind-self-hosted-web-acceptance-criteria.md:622:| M3 | AC-DATA-03 | P0 | 两台设备先后/并发编辑同一对象（如任务、笔记、白板、进度）：不出现分裂副本、重复记录或丢
+--- ADR status lines ---
+docs/adrs/002-global-search-entry-shell-search-palette.md: - **Date:** 2026-12-25 · **Status:** Accepted（R7 已确认，2026-12-25，DEV-145）
+docs/adrs/005-m3a-acceptance-rulings-board-tools.md: - **Date:** 2026-12-24 · **Status:** Accepted（R3a / R3b 均已确认：R3b 2026-12-24，DEV-70；R3a 2026-12-25，DEV-145，Operator 授�
+docs/adrs/007-m4b-page-pdf-and-avatar-rulings.md: - **Date:** 2026-12-25 · **Status:** Accepted（R6a / R6b / R6c 全部生效；R6b 2026-12-25 经 DEV-145 获 Operator 确认，授权 @tri
+docs/adrs/011-b1-exported-zero-modification-overlay-migration.md: - **Date:** 2026-12-25 · **Status:** Accepted
+--- ADR README table ---
+| # | Title | Date | Status | Tags |
+|---|---|---|---|---|
+| [ADR-001](001-self-hosted-web-architecture.md) | 自托管 BiliMind Web 采用同源 Node 宿主（方案 A） | 2026-12-23 | Accepted | architecture, self-hosted, auth, external-services |
+| [ADR-002](002-global-search-entry-shell-search-palette.md) | /app 全局搜索采用官方 ShellSearchPalette，⌘/Ctrl+K 归全局搜索 | 2026-12-25 | Accepted | search, frontend, ux, ac-ruling |
+| [ADR-003](003-html-material-upload-plain-text-extraction.md) | HTML 资料上传走服务端纯文本提取（R5） | 2026-12-25 | Accepted | security, upload, materials, product |
+| [ADR-004](004-operator-pr-merge-delegation.md) | Operator 将 PR 审批与合并执行授予 NIGHTSHIFT（长期授权） | 2026-12-24 | Accepted | process, governance, ci |
+| [ADR-005](005-m3a-acceptance-rulings-board-tools.md) | M3-A 验收口径裁定（R1–R3c）：官方 exported UI 为基准，补齐白板增量工具 | 2026-12-24 | Accepted | product, ac-ruling, board, notes |
+| [ADR-006](006-concurrent-write-row-merge-policy.md) | 跨设备并发写策略：文档 CRDT 合并、行字段级合并、同字段后写胜（R4） | 2026-12-24 | Accepted | data, concurrency, sync, ac-ruling |
+| [ADR-007](007-m4b-page-pdf-and-avatar-rulings.md) | M4-B 页面 PDF 走浏览器打印；头像首字母 + 诚实说明，`avatar_url` 非空 422（R6） | 2026-12-25 | Accepted | product, export, avatar, ac-ruling |
+| [ADR-008](008-m5-model-capability-boundary.md) | M5 能力边界：仅读图 + 语言模型；TTS / STT / 图像生成按未配置态验收（Q3） | 2026-12-25 | Superseded（by ADR-009） | ai, capabilities, m5, ac-ruling |
+| [ADR-009](009-q3-capability-boundary-m5-acceptance.md) | Q3 能力边界：仅语言模型 + 读图；TTS / STT / 图像生成按未配置态验收（M5 P1） | 2026-12-25 | Accepted | ai, capabilities, acceptance, external-services |
+| [ADR-010](010-ac-src-10-auto-sync-v2-ruling.md) | AC-SRC-10 口径收窄：M4 = 状态词表 + 手动 Sync now，后台自动同步移入 v2（R8） | 2026-12-25 | Accepted | product, integrations, ac-ruling, sync |
+| [ADR-011](011-b1-exported-zero-modification-overlay-migration.md) | B-1 裁定：`exported/` 零改动 — 5 个官方文件迁入 `overlay/`，`exported/` 还原上游 `5899658`（方案 A） | 2026-12-25 | Accepted | architecture, compliance, exported, ac-ruling |
+--- ADR-006 historical mention (informational) ---
+docs/adrs/006-concurrent-write-row-merge-policy.md:43:- `docs/product/` 中 R4 的「Operator 待确认」标注已由 @wire 在 PR #136 同步为「Operator 已接受（2026-12-24，DEV-76）」（verified，PR #136 dif

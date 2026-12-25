@@ -1,0 +1,37 @@
+== B-1 verification on 2930188 ==
+HEAD: 2930188ccab35742d130746630d2c90b6962a96f
+upstream base: 5899658b5b9251c9a1b349f6f52781d9d9c266fd
+--- git diff --stat 5899658 HEAD -- apps/companion/exported (expect empty) ---
+exit=0
+--- git diff --name-only (expect empty) ---
+0
+--- exported tree stats vs upstream ---
+exported files: 729
+added: 0 deleted: 0 modified: 0
+--- 5 overlay files: blob == pre-migration exported (0f37abf), exported == upstream (5899658) ---
+app/companion/checks.ts | overlay==pre:yes 0fe8b8a193e8c3cc9f9ab223f0a90e07d4961c3e | exported==upstream:yes 2a28fce3de47ddcf71dbe139d8af9348befb67af
+app/companion/types.ts | overlay==pre:yes f60672276c0a28da2dcf5cd2acd96827aa0bf87a | exported==upstream:yes 9094042db958d374b6d0a8da7cb42f8ee83095ca
+app/composables/useNodePlayer.ts | overlay==pre:yes 15c614d9d44619e30ad01edabbe812fcb959a928 | exported==upstream:yes f879687daa176984052b237bc249d5f1f016aabf
+app/pages/app/check.vue | overlay==pre:yes f77b4fb4f98c9b4650cbcff62659858f2fc01aa3 | exported==upstream:yes cb5aff292923f73beaedde2862b8dd077e72a0b8
+app/sandbox/runner.worker.ts | overlay==pre:yes cbe6e3282f772f2659133a0db351537b2cd8c688 | exported==upstream:yes d1f9d57b227f1569828b4613d60194434e8c1d75
+--- commits touching exported since fork (expect only upstream history, none from fork) ---
+3
+--- ADR-011 ---
+# ADR-011: B-1 裁定 — `exported/` 零改动：5 个官方文件按原路径迁入 `overlay/`，`exported/` 还原上游 `5899658`（方案 A）
+
+- **Date:** 2026-12-25 · **Status:** Accepted
+- **Deciders:** Operator（hualuo9700）· **Ruling:** @trigger（DEV-145 代裁，Operator 授权）
+- **Informed by:** DEV-145 终验报告（PR #135 `docs/qa/final-acceptance-report.md` §3 `AC-DEL-01` / `AC-DEL-10`、§7.1 B-1）· `docs/qa/final-evidence/exported-provenance.txt`
+- **Supersedes:** — · **Superseded by:** —
+- **Issue:** DEV-145（父 DEV-33）· **Implementation:** @palette（PR 回链 DEV-145，待合）· **Approval source:** DEV-145 评论 `01a2ad39-c9d3-75c1-96d4-395938540e91`（2026-12-25T12:42:55Z，Operator「批准你给我裁决」授权 @trigger 代裁；裁定记录 `01a2ad3b-32b2-7d6d-8791-02d57deeadd6`，12:44:27Z）
+
+## Context
+
+终验（DEV-145，被验 main `0f37abf`）发现：`apps/companion/exported/` 有 5 个官方文件被 PR #29（DEV-56，`51b0ab1`）与 PR #41（DEV-55，`a74db5c`）直接修改；相对上游 `bilimind/desktop` 的 merge-base `5899658` 为 5 文件 **+61/−20**（无增删文件）：
+
+app/companion/checks.ts | overlay(worktree)==merged(worktree): yes | merged(LF-normalized)==pre-migration exported(0f37abf): yes | exported(worktree)==upstream(5899658): yes
+app/companion/types.ts | overlay(worktree)==merged(worktree): yes | merged(LF-normalized)==pre-migration exported(0f37abf): yes | exported(worktree)==upstream(5899658): yes
+app/composables/useNodePlayer.ts | overlay(worktree)==merged(worktree): yes | merged(LF-normalized)==pre-migration exported(0f37abf): yes | exported(worktree)==upstream(5899658): yes
+app/pages/app/check.vue | overlay(worktree)==merged(worktree): yes | merged(LF-normalized)==pre-migration exported(0f37abf): yes | exported(worktree)==upstream(5899658): yes
+app/sandbox/runner.worker.ts | overlay(worktree)==merged(worktree): yes | merged(LF-normalized)==pre-migration exported(0f37abf): yes | exported(worktree)==upstream(5899658): yes
+core.autocrlf: true (worktree LF normalization used for byte compare)

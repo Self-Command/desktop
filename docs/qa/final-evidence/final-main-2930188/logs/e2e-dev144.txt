@@ -1,0 +1,24 @@
+PASS setup: custom provider saved and STT starts off  token=64 cred=201 stt=disabled
+PASS setup: recordings with and without an existing transcript seeded
+PASS STT off + capabilities pending (with transcript): no Edit/Transcribe/Write in the DOM while the read is held  {"held":{"probe":{"editAt":0,"transcribeAt":0,"writeAt":0,"samples":17},"editBtn":0,"transcribeBtn":0,"writeBtn":0,"hasEdit":false,"hasTranscribe":false,"hasWrite":false,"notice":false,"reading":true,"heading":true},"heldCalls":1}
+PASS STT off after capabilities answer: off notice shows, transcript stays readable, observer never saw a gated control  {"editAt":0,"transcribeAt":0,"writeAt":0,"samples":46}
+PASS observer sanity: injected "Edit transcript" text is detected
+PASS STT off + capabilities pending (no transcript): no "Write the transcript" while the read is held  {"editAt":0,"transcribeAt":0,"writeAt":0,"samples":17}
+PASS STT off after capabilities answer (no transcript): off notice shows, "Write the transcript" never rendered  {"editAt":0,"transcribeAt":0,"writeAt":0,"samples":40}
+PASS setup: STT switched on -> ready  status=200 stt=ready
+PASS STT on + capabilities pending: Edit/Transcribe stay off the page while the read is held  {"editAt":0,"transcribeAt":0,"writeAt":0,"samples":20}
+PASS STT on: Edit transcript and Transcribe again appear only after GET /api/capabilities answered  editAt=450.2 transcribeAt=450.2 capsResponseEnd=436.6
+PASS capabilities read failure: unknown fallback still renders Edit transcript / Transcribe again
+PASS setup: STT switched on for the save-failure probe
+PASS DEV-134 entry intact: Edit transcript and Transcribe again are both present with a transcript
+PASS keyboard: Enter on Edit transcript focuses the first line  {"ariaLabel":"Transcript line at 0:00"}
+PASS keyboard: Tab from the only line reaches the Save button  {"text":"Save changes"}
+PASS PATCH 500: role=alert shows the server reason and keeps the draft editable  {"alertText":"Disk full: transcript write refused. Try again","field":"Corrected transcript line.","fieldDisabled":false}
+PASS PATCH 500: after the failed save focus lands on Try again inside role=alert (not <body>)  {"tag":"BUTTON","text":"Try again","inAlert":true,"isBody":false}
+PASS PATCH 500: a second failure via Enter on Try again again lands focus on Try again and keeps the draft  {"patchCalls":2,"text":"Try again","inAlert":true,"field":"Corrected transcript line."}
+PASS PATCH 500: retry succeeds, saved status shows, focus returns to Edit transcript, meta+preview updated  {"patchCalls":3,"focus":"Edit transcript","row":{"start":0,"end":30,"text":"Corrected transcript line."},"preview":"Corrected transcript line."}
+PASS PATCH 500: the successful PATCH carries full meta (transcript with start/end) and preview  {"transcript":[{"start":0,"end":30,"text":"Corrected transcript line."}],"preview":"Corrected transcript line."}
+PASS PATCH 500: the saved text persists after reload
+PASS 0 external requests during the whole run
+PASS 0 uncaught page errors during the whole run
+ALL PASS

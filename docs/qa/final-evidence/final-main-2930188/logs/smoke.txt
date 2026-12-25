@@ -1,0 +1,14 @@
+PASS health answers without a session
+PASS unauthenticated /api/auth/me is 401
+PASS unauthenticated /api/companion/bootstrap is 401
+PASS wrong password is 401
+PASS login returns a bearer token
+PASS bootstrap returns data with the token
+PASS SPA shell is served at /app
+PASS fake provider key is stored
+PASS ask streams SSE from the fake provider
+PASS SSE has start, deltas and done  got "Hello from the web"
+PASS fake provider received the request with the stored key
+PASS acceptance log recorded the AI call
+PASS logout revokes the token
+smoke: all checks passed
