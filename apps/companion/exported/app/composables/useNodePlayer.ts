@@ -227,34 +227,20 @@ export function useNodePlayer(
   )
 
   function onGraded(payload: GradedPayload): void {
-    const latest = [payload.attempt, ...(attempts.value[payload.assessmentId] ?? [])]
-    attempts.value = { ...attempts.value, [payload.assessmentId]: latest }
+    attempts.value = {
+      ...attempts.value,
+      [payload.assessmentId]: [payload.attempt, ...(attempts.value[payload.assessmentId] ?? [])],
+    }
 
-    if (node.value) {
-      const current = node.value
+    if (payload.nodeState && node.value) {
       node.value = {
-        ...current,
-        /*
-         * The node's embedded attempts are what `loadAttempts` reads whenever
-         * the node changes. Keep them in step with the attempt just graded:
-         * writing `progress` below changes the reactive `assessments` list too,
-         * and its watcher would otherwise reload the pre-submit list over it.
-         */
-        assessments: current.assessments?.map((assessment) =>
-          assessment.id === payload.assessmentId && Array.isArray(assessment.attempts)
-            ? { ...assessment, attempts: latest }
-            : assessment,
-        ),
-        ...(payload.nodeState
-          ? {
-              progress: {
-                state: payload.nodeState,
-                time_spent_seconds: current.progress?.time_spent_seconds ?? 0,
-                completed_at: current.progress?.completed_at ?? null,
-                last_seen_at: new Date().toISOString(),
-              },
-            }
-          : {}),
+        ...node.value,
+        progress: {
+          state: payload.nodeState,
+          time_spent_seconds: node.value.progress?.time_spent_seconds ?? 0,
+          completed_at: node.value.progress?.completed_at ?? null,
+          last_seen_at: new Date().toISOString(),
+        },
       }
     }
 

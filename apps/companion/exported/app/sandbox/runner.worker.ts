@@ -228,9 +228,8 @@ async function runJavaScript(
 
     return { ok: true, tests: tests.length ? results : undefined }
   } finally {
-    // `newContext()` creates the runtime it lives in and disposes it with the
-    // context; disposing `runtime` as well is a use-after-free.
     context.dispose()
+    runtime.dispose()
   }
 }
 

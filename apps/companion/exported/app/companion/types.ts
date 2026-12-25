@@ -309,13 +309,12 @@ export interface PlanTask extends Row {
   done_at: IsoDateTime | null
   generated_at: IsoDateTime
   /**
-   * Planner and inbox: the day it was most recently moved from (the Calendar's week,
-   * "Do it tomorrow"). Set by the server only; while it's set the planner leaves the
-   * task where it is and doesn't plan it again on the days it left. Never on `own` tasks.
+   * Planner and inbox: the day the plan first put it on, once the
+   * learner moved it to another (the Calendar's week, "Do it tomorrow").
+   * Set by the server only; while it's set the planner leaves the task where
+   * it is and doesn't plan it again on the day it left. Never on `own` tasks.
    */
   moved_from?: IsoDate | null
-  /** Host-only: every day this block has been moved off, so none of them is planned a copy later. */
-  moved_days?: IsoDate[] | null
   /** Tasks as a board: Doing since then; null while it is to do. Done is still `done_at`. */
   started_at?: IsoDateTime | null
   /** The Calendar's grid: the hour it is planned for, `HH:MM`; null keeps it in its day's To do strip. Never without a `date`. */

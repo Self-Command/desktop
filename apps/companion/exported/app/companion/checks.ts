@@ -21,7 +21,7 @@
  * the device, so the intro can be drawn before the server has answered.
  */
 import type { CompanionStore } from './store'
-import type { CheckPurpose, CheckSitting, Subject, Topic } from './types'
+import type { CheckPurpose, Subject, Topic } from './types'
 import { dueForCheck, opensAt, scopeOf, sittingSize as size, topicCheck, type ReadinessInput, type TopicCheck } from './readiness'
 
 export const CHECK_PATH = '/app/check'
@@ -45,27 +45,6 @@ export function checkHref(
   if (opts.from) query.set('from', opts.from)
   const q = query.toString()
   return q ? `${CHECK_PATH}?${q}` : CHECK_PATH
-}
-
-let lastStart: { path: string; at: number; request: Promise<CheckSitting> } | null = null
-
-/**
- * One sitting per address while it is opened. Leaving a workspace (a course,
- * Today's board) mounts the check page twice in one navigation, as the layout
- * swaps the box it draws the page in, and each mount would otherwise start a
- * sitting of its own — two model calls, two batches. Kept here, outside the
- * page, because the second mount is a new instance that remembers nothing of
- * the first.
- */
-export function startCheckOnce(
-  fullPath: string,
-  start: () => Promise<CheckSitting>,
-  now = Date.now(),
-): Promise<CheckSitting> {
-  if (lastStart && lastStart.path === fullPath && now - lastStart.at < 5000) return lastStart.request
-  const request = start()
-  lastStart = { path: fullPath, at: now, request }
-  return request
 }
 
 /** Questions and minutes for a sitting: "6 questions · about 9 min". */
