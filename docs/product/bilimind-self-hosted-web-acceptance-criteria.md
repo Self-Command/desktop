@@ -2,8 +2,8 @@
 
 - **Status:** Draft（与 PRD 同步评审）
 - **Owner:** @wire
-- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76；2026-12-25：M4-A D-6 HTML 上传口径，R5，DEV-96；M4-B 页面 PDF 与自托管头像口径，R6，DEV-107；M4-A AC-SRC-10 自动同步口径，R8，DEV-137，Operator 已批准（2026-12-25，DEV-86），见下）
-- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76 · M4-A D-6 口径裁定 DEV-96 · M4-B 口径裁定 DEV-107 · M4-A AC-SRC-10 口径裁定 DEV-137 · R8 批准记录 DEV-140
+- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76；2026-12-25：M4-A D-6 HTML 上传口径，R5，DEV-96；M4-B 页面 PDF 与自托管头像口径，R6，DEV-107；M4-A AC-SRC-10 自动同步口径，R8，DEV-137，Operator 已批准（2026-12-25，DEV-86）；同步 R3b / R4 的 Operator 确认记录（2026-12-24 确认，DEV-70 / DEV-76），见下）
+- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76 · M4-A D-6 口径裁定 DEV-96 · M4-B 口径裁定 DEV-107 · M4-A AC-SRC-10 口径裁定 DEV-137 · R8 批准记录 DEV-140 · R3b 确认记录 DEV-70 · R4 确认记录 DEV-76
 - **配套 PRD:** [`bilimind-self-hosted-web-prd.md`](./bilimind-self-hosted-web-prd.md)
 
 ## 使用方式
@@ -35,7 +35,7 @@ M3-A 验收（PR #30 `docs/qa/m3a-acceptance-report.md` §2、§3 D-3、§4 O-1 
 | R1 | D-3 | AC-BRD-01 | **补齐**（增量工具，P1） | 新增 `[data-tool=highlighter]`（半透明宽笔迹）与 `[data-tool=line]`（无箭头 connector）；官方既有 11 个 `[data-tool]` 不变；可撤销/擦除/持久化/导出。规格与 12 条验收判据见 `m3a-ac-rulings.md` §7 | 待 @palette 实现后复验 |
 | R2 | O-1 | AC-NOTE-06 | **收窄 AC 措辞** | 经官方入口真实调模型，结果可保存为独立对象、可编辑、可再次生成；不要求原地改写或编辑器内 Undo | 现有证据满足，可即时转通过 |
 | R3a | O-3 归档 | AC-NOTE-01 | **收窄 AC 措辞**（Operator 待确认） | 不要求独立「归档」状态；移动/归入课程/My notes/置顶/嵌套/删除+Undo 即满足 | 现有证据满足，可即时转通过（备注待确认） |
-| R3b | O-3 导入 | AC-NOTE-09 / AC-NOTE-11 | **收窄 AC 措辞**（Operator 待确认；HTML 句由 R5 修订） | 导入 = 附件项上传 + 「From Notion」入口；不要求文档→可编辑页面转换；SVG 与仅含脚本/无可读正文的内容 422 拒绝属合规；HTML 经 items 上传以纯文本提取保存（见 R5），内联附件节点 HTML 仍 422 | D-1 / D-2 修复后复验 |
+| R3b | O-3 导入 | AC-NOTE-09 / AC-NOTE-11 | **收窄 AC 措辞**（Operator 已确认，2026-12-24，DEV-70；HTML 句由 R5 修订） | 导入 = 附件项上传 + 「From Notion」入口；不要求文档→可编辑页面转换；SVG 与仅含脚本/无可读正文的内容 422 拒绝属合规；HTML 经 items 上传以纯文本提取保存（见 R5），内联附件节点 HTML 仍 422 | D-1 / D-2 已修复并复验；AC-NOTE-09 按 R3b 判「通过」（Operator 已确认，2026-12-24，DEV-70） |
 | R3c | O-3 课程页 | AC-CRS-03 | **确认口径** | 固定 home tab + 文档 tab；home 视图 Path / Grades / Notes / Materials / Practice；不要求独立水平标签条 | 现有证据满足，可即时转通过 |
 
 ## AC-DATA-03 并发口径裁定（M3-A · DEV-76 · 2026-12-24）
@@ -44,7 +44,9 @@ DEV-67（PR #38）修复 D-5 后，AC-DATA-03 仅余「同一行同一字段并�
 
 | 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
 |---|---|---|---|---|---|
-| R4 | D-5 残余 / §8.4 | AC-DATA-03 | **确认口径**（定义策略；Operator 待确认） | 文档正文/白板经 Yjs CRDT 合并（双方编辑都保留）；行字段按字段级合并（不同字段互不覆盖）；同一行同一字段并发按到达顺序后写胜——两设备在下次同步或刷新后显示同一最终值，被替代字段经重新操作恢复（期限保留变更记录；卡片只接受较新复习；删除拒绝旧副本重建）。不要求版本校验/409/冲突提示/行历史 UI。判据见 `m3a-ac-rulings.md` §9.7 | PR #38 修复并复验；按 R4 口径可转「通过」（备注 Operator 待确认） |
+| R4 | D-5 残余 / §8.4 | AC-DATA-03 | **确认口径**（定义策略；Operator 已接受，2026-12-24，DEV-76） | 文档正文/白板经 Yjs CRDT 合并（双方编辑都保留）；行字段按字段级合并（不同字段互不覆盖）；同一行同一字段并发按到达顺序后写胜——两设备在下次同步或刷新后显示同一最终值，被替代字段经重新操作恢复（期限保留变更记录；卡片只接受较新复习；删除拒绝旧副本重建）。不要求版本校验/409/冲突提示/行历史 UI。判据见 `m3a-ac-rulings.md` §9.7 | PR #38 修复并复验；AC-DATA-03 按 R4 口径判「通过」（Operator 已接受，2026-12-24，DEV-76） |
+
+**Operator 确认记录**：R3b —— 2026-12-24，DEV-70 线程，Operator 回复「授权 1 2 3你替我操作」（评论 `01a2a853`，2026-12-24T13:52:28Z；@trigger 于 2026-12-24T14:22Z 记录生效），确认 AC-NOTE-09 按 R3b 口径记「通过」；R4 —— 2026-12-24，DEV-76 线程，Operator 回复「接受」（评论 `01a2a881`，2026-12-24T14:43:05Z）。R3a / R6b 仍待 Operator 确认，标注不变。
 
 ## M4-A D-6 HTML 上传口径裁定（DEV-96 · R5 · 2026-12-25）
 
@@ -56,7 +58,7 @@ M4-A 首轮验收（DEV-86，PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-6�
 |---|---|---|---|---|---|
 | R5 | D-6 | AC-SRC-04（并同步 AC-NOTE-09 / AC-NOTE-11 的 HTML 句） | **补齐**（安全增量：HTML → 纯文本资料；Operator 已批准，2026-12-25，DEV-96） | 见 R5.1–R5.5 | 待 @valve 实现、@filter 复验 |
 
-**Operator 批准**：2026-12-25（DEV-96 线程）。R5 生效；R3b 其余口径的「Operator 待确认」标注保持不变。
+**Operator 批准**：2026-12-25（DEV-96 线程）。R5 生效；R3b 其余口径已于 2026-12-24 经 DEV-70 由 Operator 确认（见上表）。
 
 ### R5.1 用户结果
 
@@ -249,7 +251,7 @@ M4-A 终批复验（DEV-86，PR #115 `docs/qa/m4a-acceptance-report.md` §4 O-1�
 |---|---|---|---|---|---|
 | R8 | O-1 / `AC-SRC-10` 自动同步子项 | AC-SRC-10 | **收窄 AC 措辞**（M4 = 状态词表 + 手动 Sync now；自动同步 → v2；Operator 已批准（2026-12-25，DEV-86）） | 见 R8.1–R8.2 | 状态词表与手动 Sync now 已通过：按 R8.2 判「通过」（备注 Operator 已批准（2026-12-25，DEV-86）） |
 
-**Operator 批准**：2026-12-25（DEV-86 线程，Operator 回复「1.按照你推荐的来」）。R8 生效；R3a / R3b / R4 / R6b 的「Operator 待确认」标注保持不变。
+**Operator 批准**：2026-12-25（DEV-86 线程，Operator 回复「1.按照你推荐的来」）。R8 生效；R3a / R6b 的「Operator 待确认」标注保持不变；R3b 与 R4 已分别于 2026-12-24 经 DEV-70 / DEV-76 由 Operator 确认（见上表）。
 
 **依据（verified，main `19bf1f8` / PR #115）**
 - **官方节奏是服务端周期拉取**：`exported/app/companion/imports/classroom.ts:4` — 「read again every hour (backend Imports\ClassroomImport)」（Classroom 每小时）；官方 Moodle 文案 `exported/i18n/locales/en/integrations.json:206` — 「New ones arrive by themselves from now on.」。前端 `exported/app/companion/store.ts:437` 的 60s 轮询是本实例自身数据的增量同步，不是第三方拉取。
@@ -449,9 +451,9 @@ M4-A 终批复验（DEV-86，PR #115 `docs/qa/m4a-acceptance-report.md` §4 O-1�
 | M3 | AC-NOTE-06 | P0 | 通过官方入口对笔记执行 AI 生成、补全、改写、局部操作（助手快捷动作 Summarise / Continue writing 等、选区 Ask、BubbleBar「Make a card」、缺口分析「Add callout」、对话动作卡）：真实调用自配模型；结果可保存为独立对象（新页面/卡片/批注/白板）、可编辑、可再次生成（Ask again / Compare again / 重新运行）；不要求在原笔记正文内原地应用或编辑器内 Undo（口径见 R2） | E2E | `notes/actions.ts`、`proof/notes-ai.ts`、`doc/gap.ts`、`components/page/BubbleBar.vue` |
 | M3 | AC-NOTE-07 | P0 | 对笔记执行"对照课程资料分析遗漏/理解程度"：输出带引用依据且引用可定位到真实资料；资料不足时明确说明，不编造引用 | E2E + 走查 | `doc/gap.ts`、`ai/grounding.ts`；DEV-33 §5.5、§6 |
 | M3 | AC-NOTE-08 | P0 | 从笔记生成思维导图、闪卡、测验和复习内容：生成结果真实创建到对应模块并可打开使用 | E2E | `notes/actions.ts`、`ai/make.ts`、`companion/fsrs.ts` |
-| M3 | AC-NOTE-09 | P0 | 导入官方支持的文档：上传 md/docx/图片等作为附件项保存且可在笔记中打开/下载；官方文档导入入口「From Notion」可达并产生可打开的导入结果（不落 404/空白页）；SVG 与仅含脚本/无可读正文的内容按安全策略 422 拒绝并给出明确原因属合规，HTML 经 items 上传以纯文本提取后作为附件项保存、不提供 HTML 渲染（口径见 R3b / R5；R5 已获 Operator 批准，2026-12-25，DEV-96），不要求 Word/Markdown/HTML → 可编辑页面的转换。导出 Word（.docx）/Markdown/纯文本与打印/输出 PDF：导出文件可打开，内容与当前页面一致 | E2E + 走查 | `companion/export/{docx,formats,use-export}.ts`、`companion/imports/*`；DEV-33 §5.5 |
+| M3 | AC-NOTE-09 | P0 | 导入官方支持的文档：上传 md/docx/图片等作为附件项保存且可在笔记中打开/下载；官方文档导入入口「From Notion」可达并产生可打开的导入结果（不落 404/空白页）；SVG 与仅含脚本/无可读正文的内容按安全策略 422 拒绝并给出明确原因属合规，HTML 经 items 上传以纯文本提取后作为附件项保存、不提供 HTML 渲染（口径见 R3b / R5；R3b 已获 Operator 确认（2026-12-24，DEV-70），R5 已获 Operator 批准（2026-12-25，DEV-96）），不要求 Word/Markdown/HTML → 可编辑页面的转换。导出 Word（.docx）/Markdown/纯文本与打印/输出 PDF：导出文件可打开，内容与当前页面一致 | E2E + 走查 | `companion/export/{docx,formats,use-export}.ts`、`companion/imports/*`；DEV-33 §5.5 |
 | M3 | AC-NOTE-10 | P1 | 在手机浏览器执行文档导出/打印：按官方能力可用，或给出明确限制说明；不出现点击无反应 | 走查 | DEV-33 §3、§4 |
-| M3 | AC-NOTE-11 | P0 | 在笔记中粘贴/拖拽图片、文件、链接：按官方行为处理——图片/文件作为附件项上传并插入对应 image/file 节点（呈现与下载见 AC-NOTE-02/09），链接经 BubbleBar/斜杠菜单施加；内联附件节点（`/api/nodes/:id/attachments`）的 HTML/SVG 按安全策略 422 拒绝并给原因，HTML 经 items 上传则提取为纯文本保存，均不转为可编辑页面内容（口径见 R3b / R5；R5 已获 Operator 批准，2026-12-25，DEV-96）；长文档（≥数万字/多节点）编辑、滚动与重开不丢内容、不卡死 | E2E | `doc/editor/*`、`components/editor/*` |
+| M3 | AC-NOTE-11 | P0 | 在笔记中粘贴/拖拽图片、文件、链接：按官方行为处理——图片/文件作为附件项上传并插入对应 image/file 节点（呈现与下载见 AC-NOTE-02/09），链接经 BubbleBar/斜杠菜单施加；内联附件节点（`/api/nodes/:id/attachments`）的 HTML/SVG 按安全策略 422 拒绝并给原因，HTML 经 items 上传则提取为纯文本保存，均不转为可编辑页面内容（口径见 R3b / R5；R3b 已获 Operator 确认（2026-12-24，DEV-70），R5 已获 Operator 批准（2026-12-25，DEV-96））；长文档（≥数万字/多节点）编辑、滚动与重开不丢内容、不卡死 | E2E | `doc/editor/*`、`components/editor/*` |
 
 ---
 
@@ -615,7 +617,7 @@ M4-A 终批复验（DEV-86，PR #115 `docs/qa/m4a-acceptance-report.md` §4 O-1�
 |---|---|---|---|---|---|
 | M1→M5 | AC-DATA-01 | P0 | 清单化确认以下对象全部持久化在自托管存储：课程、课时、内容块、练习、答案、成绩、笔记、文档、白板、闪卡、聊天记录、文件/附件/录音、设置与偏好 | 往返 + 存储检查 | DEV-33 §8 |
 | M1→M5 | AC-DATA-02 | P0 | 对每类对象执行生命周期矩阵：写入 → 刷新页面 → 关闭浏览器重开 → 退出重新登录 → 重启服务 → 升级版本（含数据迁移）；每一步后数据与学习进度一致，无丢失、无回退 | 往返矩阵 | DEV-33 §3、§8 |
-| M3 | AC-DATA-03 | P0 | 两台设备先后/并发编辑同一对象（如任务、笔记、白板、进度）：不出现分裂副本、重复记录或丢失。并发写按定义策略处理（口径见 R4）：文档正文与白板经 Yjs CRDT 合并（双方编辑都保留）；行字段按字段级合并（不同字段互不覆盖）；同一行同一字段并发按到达顺序后写胜——两设备在下次同步（focus / online / ≤60s）或刷新后显示同一最终值，被替代的单字段值由用户重新操作恢复（期限类人工修改保留变更记录；卡片复习只接受较新复习；删除拒绝旧副本重建）。不要求版本校验/409、冲突提示或行级历史 UI | E2E 并发 + 走查 | DEV-33 §8；PRD §8；`m3a-ac-rulings.md` §9（R4） |
+| M3 | AC-DATA-03 | P0 | 两台设备先后/并发编辑同一对象（如任务、笔记、白板、进度）：不出现分裂副本、重复记录或丢失。并发写按定义策略处理（口径见 R4；Operator 已接受，2026-12-24，DEV-76）：文档正文与白板经 Yjs CRDT 合并（双方编辑都保留）；行字段按字段级合并（不同字段互不覆盖）；同一行同一字段并发按到达顺序后写胜——两设备在下次同步（focus / online / ≤60s）或刷新后显示同一最终值，被替代的单字段值由用户重新操作恢复（期限类人工修改保留变更记录；卡片复习只接受较新复习；删除拒绝旧副本重建）。不要求版本校验/409、冲突提示或行级历史 UI | E2E 并发 + 走查 | DEV-33 §8；PRD §8；`m3a-ac-rulings.md` §9（R4） |
 | M4 | AC-DATA-04 | P0 | 上传文件、附件与录音在刷新、重登、重启后仍存在，且可下载或预览；可迁移存储目录后仍可访问 | 往返 | DEV-33 §8 |
 | M2→M5 | AC-DATA-05 | P0 | 触发课程生成、AI 对话、长文本生成、录音转写、图片生成等耗时操作：显示真实进度/处理中状态；失败显示明确原因并允许重试；已完成结果不无故丢失 | E2E + 走查 | DEV-33 §8 |
 | M4 | AC-DATA-06 | P0 | 备份包含完整业务数据和必要文件；恢复到备份时环境后，产品状态与备份时一致（含设置与偏好） | 往返 | DEV-33 §8；AC-EXP-05/06 |
