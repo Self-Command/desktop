@@ -89,6 +89,11 @@ const notice = computed(() => {
   }
 })
 
+/** A transcript already on the item and STT ready: writing it again is one press away (AC-AI-15). */
+const canTranscribeAgain = computed(
+  () => web.value && !sttBlocked.value && !webBusy.value && !webFailure.value && lines.value.length > 0,
+)
+
 async function audioUrl(): Promise<string | null> {
   const row = props.item as Item & { file_url?: string | null }
   if (row.file_url) return row.file_url
@@ -159,12 +164,23 @@ onMounted(() => {
     class="grid gap-3"
     aria-labelledby="rec-transcript"
   >
-    <h2
-      id="rec-transcript"
-      class="t-head text-[20px]"
-    >
-      Transcript
-    </h2>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2
+        id="rec-transcript"
+        class="t-head text-[20px]"
+      >
+        Transcript
+      </h2>
+      <UiBtn
+        v-if="canTranscribeAgain"
+        size="sm"
+        variant="secondary"
+        class="max-sm:min-h-11"
+        @click="transcribeOnServer"
+      >
+        {{ t('selfhosted.m5.voice.transcribeAgain') }}
+      </UiBtn>
+    </div>
 
     <!-- Web: no STT service — say why, keep the recording playable. -->
     <CompanionCapabilityNotice

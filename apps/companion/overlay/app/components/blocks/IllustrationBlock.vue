@@ -229,6 +229,14 @@ onMounted(async () => {
 })
 onBeforeUnmount(stopWatching)
 
+/* The notice's "Try again" re-reads the capability. Once the gate clears, ask again without a
+   reload: a server "disabled" answer is dropped and the observer is re-armed so the picture draws. */
+watch(blocked, (now, before) => {
+  if (now || !before) return
+  if (answeredUnavailable.value) drawn.value = null
+  void nextTick(arm)
+})
+
 /* The renderer reuses this instance when one illustration follows another, so a
    new block id has to clear the last one's answer as well as its picture. */
 watch(

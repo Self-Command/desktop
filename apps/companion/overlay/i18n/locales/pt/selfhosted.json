@@ -529,7 +529,8 @@
       "aloudMissingBody": "This instance has no speech-to-text service. Type your answer instead.",
       "transcribeProgress": "Writing the transcript… {done} of {total} min",
       "transcribeWorking": "Writing the transcript…",
-      "transcribeAria": "Transcript progress"
+      "transcribeAria": "Transcript progress",
+      "transcribeAgain": "Transcribe again"
     },
     "illustration": {
       "settingsLink": "Image settings",
