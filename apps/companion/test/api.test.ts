@@ -18,6 +18,34 @@ describe('the local user and the stubs', () => {
     expect(json.user.preferences.companion).toEqual({ try_first: true, share_results: false })
   })
 
+  it('refuses a non-null avatar_url with 422 and changes nothing else in the request', async () => {
+    const before = (await t.get('/auth/me')).json.user
+    for (const avatar_url of ['https://example.invalid/ada.png', '', 42]) {
+      const res = await t.patch('/auth/profile', {
+        name: 'Grace Hopper', locale: 'es', preferences: { companion: { try_first: true } }, avatar_url,
+      })
+      expect(res.status).toBe(422)
+      expect(res.json).toEqual({ message: 'The avatar_url field is invalid.', errors: { avatar_url: ['The avatar_url field is invalid.'] } })
+    }
+    expect((await t.get('/auth/me')).json.user).toEqual(before)
+  })
+
+  it('treats avatar_url null as a no-op and keeps applying the other fields', async () => {
+    const res = await t.patch('/auth/profile', { name: 'Grace Hopper', avatar_url: null })
+    expect(res.status).toBe(200)
+    expect(res.json.user).toMatchObject({ name: 'Grace Hopper', locale: 'en', avatar_url: null })
+    const bare = await t.patch('/auth/profile', { avatar_url: null })
+    expect(bare.status).toBe(200)
+    expect(bare.json.user).toMatchObject({ name: 'Grace Hopper', locale: 'en', avatar_url: null })
+  })
+
+  it('leaves the profile update unchanged when avatar_url is absent', async () => {
+    const res = await t.patch('/auth/profile', { name: 'Ada Lovelace', locale: 'es', preferences: { companion: { try_first: true } } })
+    expect(res.status).toBe(200)
+    expect(res.json.user).toMatchObject({ name: 'Ada Lovelace', locale: 'es', avatar_url: null })
+    expect(res.json.user.preferences.companion).toEqual({ try_first: true })
+  })
+
   it('stands the hosted account screens down', async () => {
     expect((await t.get('/companion/usage')).data.own_key).toBe(true)
     expect((await t.get('/allowance')).data.lessons.unmetered).toBe(true)
