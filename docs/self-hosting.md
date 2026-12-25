@@ -367,7 +367,7 @@ curl -sS -X DELETE -H "Authorization: Bearer $TOKEN" \
 
 - **查询（只读，需要会话 token）**：`GET /api/jobs` 按时间从新到旧列出全部任务，支持 `kind`、`state`（`running` / `ready` / `done` / `failed`）和 `limit`（1–200，默认 50）过滤；`GET /api/jobs/:id` 读取单个任务。参数非法返回 `422`，未知 id 返回 `404 job_not_found`，无 token 返回 `401`。`GET /api/data/jobs` 与 `GET /api/data/jobs/:id` 仍只返回 `backup` / `restore` / `delete` 三类，现在重启后也保留。
 - **重启时**：宿主启动时把仍为 `running` 的任务改为 `failed`，`error.code` 为 `"interrupted"`、`retryable: true`，保留最后阶段，并按任务类型给出 `message` 与 `hint`（例如 `lesson.generate`：已保存的内容保留，重新生成即可；`backup`：没有生成备份，重新开始备份）。同时在本地日志写入 `jobs:interrupt` 事件。原有行为不变：未完成的课时回到可重试状态，已写出的块保留，局部改写提示重新尝试。
-- **备份与恢复**：备份包含 `jobs` 表，但去掉备份自身那条运行中记录；恢复会迁移 v2 归档并带回备份时间点的任务历史，再把本次恢复任务记为 `done`；删除全部数据会清空 `jobs` 表，只保留已完成的删除任务。
+- **备份、恢复与删除**：备份包含 `jobs` 表，但去掉备份自身那条运行中记录；恢复会迁移 v2 归档并带回备份时间点的任务历史，再把本次恢复任务记为 `done`；删除全部数据会清空 `jobs` 表，只保留已完成的删除任务。删除失败时：若数据表尚未清空（回滚或未提交），进行中的课时写入、块改写和文件夹构建不会失效，会照常完成或失败，不留下卡在 `running` 的任务；若失败发生在清空提交之后，在飞工作不再写入空库，只留下失败的删除任务。
 - **界面**：目前没有读取 `/api/jobs` 的重启提示界面；重试走原有入口（课时页重新生成、Settings → Account 重新备份/恢复/删除）。
 
 查看任务列表：
