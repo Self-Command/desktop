@@ -32,6 +32,20 @@ async function setup(reply: (system: string, user: string, body: any) => FakeRep
 
 const isoDaysAgo = (n: number) => new Date(Date.now() - n * DAY).toISOString()
 
+// The planner words "today's check" by the host zone's calendar day (the same zone as its default `date`), so a
+// timestamp seeded earlier today must land on today's local date: `now - 0.1 days` is yesterday just after local midnight.
+const hostZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+function hostDay(at: number): string {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: hostZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(at))
+  const num = (type: string) => Number(parts.find((p) => p.type === type)!.value)
+  return `${num('year')}-${String(num('month')).padStart(2, '0')}-${String(num('day')).padStart(2, '0')}`
+}
+function earlierToday(now = Date.now()): string {
+  let ago = 0.1 * DAY
+  while (ago >= 1 && hostDay(now - ago) !== hostDay(now)) ago = Math.floor(ago / 2)
+  return new Date(hostDay(now - ago) === hostDay(now) ? now - ago : now).toISOString()
+}
+
 /** A course with topics studied by a class that ended `days` ago. */
 async function studied(t: Awaited<ReturnType<typeof setup>>, days: number, titles = ['Joins', 'Indexes']) {
   const subject = (await t.call('POST', '/companion/subjects', { title: 'Databases' })).data
@@ -289,7 +303,7 @@ describe('the plan', () => {
     const { topics } = await studied(t, 5, ['Joins'])
     const { checks } = (await t.call('POST', '/companion/checks', { purpose: 'cold' })).data
     for (const check of checks) await t.call('POST', `/companion/checks/${check.id}/answer`, { answer: 'Wrong.' })
-    for (const c of t.store.live('checks')) t.store.put('checks', { ...c, answered_at: isoDaysAgo(0.1) })
+    for (const c of t.store.live('checks')) t.store.put('checks', { ...c, answered_at: earlierToday() })
     const plan = (await t.call('POST', '/companion/plan/rebuild')).data.tasks
     const read = plan.find((x: any) => x.kind === 'read')
     expect(read.title).toBe('Go back over Joins')
