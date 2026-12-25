@@ -20,6 +20,7 @@ import { lessonApi } from './lessons/routes.ts'
 import { createWriter } from './lessons/writer.ts'
 import { NOTION_PICKER_UNAVAILABLE, importNotionZip, notionStatus } from './imports/notion.ts'
 import { integrationsApi, type IntegrationOptions } from './integrations/api.ts'
+import { reconcileInterruptedJobs } from './jobs.ts'
 import { LOGO_MAX_BYTES, logoKind, logosApi } from './logos.ts'
 import { listNotifications, markRead } from './notifications.ts'
 import { offlineExport, type OfflineExportOptions } from './offline.ts'
@@ -240,6 +241,10 @@ export function createApi(options: ApiOptions) {
   const note = (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => {
     try { options.observe?.(event) } catch { /* logging must never fail the operation */ }
   }
+  // A job still marked running belonged to a process that is gone (a restart, or a backup restored into this
+  // instance): it becomes a failed job that says what happened and how to retry.
+  const interrupted = store.tx(() => reconcileInterruptedJobs(store.db))
+  if (interrupted.count) note({ kind: 'jobs', action: 'interrupt', outcome: 'ok', count: interrupted.count, kinds: interrupted.kinds })
   const capabilities = createCapabilities({ configDir: options.configDir, key: () => keys.keyState(), note })
   const vision = createVision({ capabilities, key: () => keys.keyState(), store, filesDir, note, ...(options.fallbackFetch ? { fallbackFetch: options.fallbackFetch } : {}) })
   const illustration = createIllustration({ capabilities, key: () => keys.keyState(), store, filesDir, dataDir: options.dataDir, configDir: options.configDir, note, ...(options.now ? { now: options.now } : {}) })

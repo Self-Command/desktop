@@ -1082,12 +1082,12 @@ try {
         && backupNames.includes('config/config.json') && backupNames.includes('logs/acceptance.jsonl')
         && backupNames.some((n) => n.startsWith('files/') && n.endsWith('.png'))
         && !backupNames.includes('auth.json') && !backupNames.includes('keys.json') && !backupNames.includes('master.key')
-        && manifest?.format === 'bilimind-backup/1' && manifest?.secrets_included === false && manifest?.sqlite_user_version === 2
+        && manifest?.format === 'bilimind-backup/1' && manifest?.secrets_included === false && manifest?.sqlite_user_version === 3
         && Boolean(uploadedItem),
         backup ? `${backup.name} entries=${backupNames.length} format=${manifest?.format}` : 'no download')
       const dataStatus = (await api('GET', '/data/status')).json?.data
       check('AC-HOST-03 /api/data/status reports the schema and stored backup after the UI backup',
-        Boolean(dataStatus) && dataStatus.schema_version === 2 && dataStatus.storage?.writable === true && dataStatus.active_job === null && dataStatus.backups?.count >= 1,
+        Boolean(dataStatus) && dataStatus.schema_version === 3 && dataStatus.storage?.writable === true && dataStatus.active_job === null && dataStatus.backups?.count >= 1,
         JSON.stringify({ schema: dataStatus?.schema_version, backups: dataStatus?.backups?.count, active: dataStatus?.active_job }))
       await shot(pageA, '25-settings-account-full-backup')
 

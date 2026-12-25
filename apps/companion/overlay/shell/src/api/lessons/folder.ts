@@ -13,6 +13,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { basename, extname, join } from 'node:path'
 import { dayKey } from '../../../../app/companion/time.ts'
 import { cleanName } from '../files.ts'
+import { newJob, saveJob } from '../jobs.ts'
 import { createRow } from '../rows.ts'
 import { Invalid } from '../rules.ts'
 import { wireTime, type Raw, type Rec, type Store } from '../store.ts'
@@ -375,6 +376,7 @@ export function folderBuilds(store: Store, deps: {
   const uploadsDir = deps.uploadsDir ?? join(deps.dataDir, 'imports')
   let running = false
   let building: { id: string; title: string } | null = null
+  let cancelled = false
 
   const unavailable: ServerListing = {
     available: false,
@@ -395,6 +397,7 @@ export function folderBuilds(store: Store, deps: {
 
     stop(): boolean {
       if (!running || !deps.host) return false
+      cancelled = true
       deps.host.stop()
       deps.observe?.({ kind: 'folder', action: 'cancel', outcome: 'ok' })
       return true
@@ -467,7 +470,10 @@ export function folderBuilds(store: Store, deps: {
       if (entry.origin === 'server' && symlinkIn(entry.dir)) return say("I couldn't start building that course. The folder contains a symbolic link, which is not allowed.")
       running = true
       building = { id: `folder:${id}`, title: entry.title }
+      cancelled = false
       const started = Date.now()
+      const job = newJob('folder.build', 'building', { detail: { title: entry.title, origin: entry.origin } })
+      saveJob(store.db, job)
       progress(`Reading ${entry.title}. This takes several minutes, and it keeps going if you leave this chat.`)
       try {
         const out = await deps.host.build({
@@ -483,6 +489,7 @@ export function folderBuilds(store: Store, deps: {
           try { sourceMap = sourceMapFor(entry.dir, entry.origin, entry.prefix) } catch { sourceMap = undefined }
         }
         const { subject, report, course } = store.tx(() => importBuilt(store, built, out.course, deps.zone(), deps.filesDir, sourceMap, deps.voiceAllowed))
+        saveJob(store.db, { ...job, state: 'done', phase: 'done', finished_at: new Date().toISOString(), result: { course_id: course.id, subject_id: subject.id } })
         const r = built.receipts ?? {}
         deps.observe?.({ kind: 'folder', action: 'build', outcome: 'ok', course_id: course.id, source: entry.origin, lessons: Number(r.lessons ?? built.lessons?.length ?? 0), cost_usd: Number(r.cost_usd) || 0, duration_ms: Date.now() - started })
         const lines = [
@@ -499,12 +506,22 @@ export function folderBuilds(store: Store, deps: {
         }
       } catch (error) {
         deps.observe?.({ kind: 'folder', action: 'build', outcome: 'error', source: entry.origin, duration_ms: Date.now() - started })
+        const reason = (error instanceof Error && error.message ? error.message : 'The build stopped before it finished.').slice(0, 500)
+        saveJob(store.db, {
+          ...job,
+          state: 'failed',
+          finished_at: new Date().toISOString(),
+          error: cancelled
+            ? { code: 'cancelled', message: 'The build was cancelled.', retryable: true }
+            : { code: 'build_failed', message: reason, retryable: true },
+        })
         if (error instanceof BilimindError && error.message) return say(`I couldn't finish building that course. ${error.message}`)
         console.error('folder build', error)
         return say("I couldn't finish building that course. Whatever it spent is in Settings, under Spending.")
       } finally {
         running = false
         building = null
+        cancelled = false
       }
     },
   }

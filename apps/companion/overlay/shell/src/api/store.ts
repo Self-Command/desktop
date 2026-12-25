@@ -120,6 +120,25 @@ const SHARES_SQL = `
     CREATE UNIQUE INDEX IF NOT EXISTS course_shares_one_live ON course_shares (subject_id) WHERE revoked_at IS NULL;
 `
 
+// Long-running work (lesson writing, folder builds, backup/restore/delete): one row per job, so a restart can tell
+// the user what was running and why it stopped. Expand-only: a new table, nothing existing is touched.
+const JOBS_SQL = `
+    CREATE TABLE IF NOT EXISTS jobs (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      state TEXT NOT NULL,
+      phase TEXT NOT NULL,
+      progress TEXT,
+      started_at TEXT NOT NULL,
+      finished_at TEXT,
+      result TEXT,
+      error TEXT,
+      detail TEXT
+    );
+    CREATE INDEX IF NOT EXISTS jobs_by_started ON jobs (started_at);
+    CREATE INDEX IF NOT EXISTS jobs_by_state ON jobs (state);
+`
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -133,6 +152,13 @@ export const MIGRATIONS: Migration[] = [
     name: 'course-shares',
     up(db) {
       db.exec(SHARES_SQL)
+    },
+  },
+  {
+    version: 3,
+    name: 'jobs',
+    up(db) {
+      db.exec(JOBS_SQL)
     },
   },
 ]

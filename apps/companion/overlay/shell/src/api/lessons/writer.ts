@@ -13,6 +13,7 @@ import type { Chunk, CourseBrief } from '@bilimind/core'
 import { join } from 'node:path'
 import { partialJson } from '../ask/fence.ts'
 import type { KeyState } from '../ask/asker.ts'
+import { newJob, saveJob, type Job, type JobError } from '../jobs.ts'
 import type { Rec, Store } from '../store.ts'
 import { attachAssessments, retireOrDelete, replaceContent, type WrittenBlock } from './blocks.ts'
 import { planned } from './path.ts'
@@ -260,12 +261,16 @@ export function createWriter(store: Store, deps: WriterDeps) {
     }
   }
 
-  async function writeLesson(nodeId: number, instruction: string | null, regenerate: boolean): Promise<void> {
+  async function writeLesson(nodeId: number, instruction: string | null, regenerate: boolean, job: Job): Promise<void> {
     const queued = store.rec('node', nodeId)
-    if (!queued) return
+    if (!queued) {
+      saveJob(store.db, { ...job, state: 'failed', finished_at: new Date().toISOString(), error: { code: 'generation_failed', message: 'This lesson no longer exists.', retryable: false } })
+      return
+    }
     const course = store.rec('course', queued.course_id)!
     const draft = new LessonDraft(nodeId, drafts)
     store.save('node', { ...queued, status: 'generating', writing_since: new Date().toISOString(), failure_reason: null })
+    saveJob(store.db, { ...job, phase: 'generating' })
     try {
       const { ctx } = contextFor(course, 'Writer')
       const archetype = await classify(ctx, course, queued)
@@ -323,20 +328,23 @@ export function createWriter(store: Store, deps: WriterDeps) {
         const ready = store.save('node', { ...current, status: 'ready', failure_reason: null, writing_since: null, cost_usd: round6((current.cost_usd ?? 0) + ctx.spend.usd) })
         record(store, ready, regenerate ? 'regenerated' : 'generated', regenerate && instruction ? `Regenerated: ${instruction.slice(0, 120)}` : null)
         settleCourse(course.id)
+        saveJob(store.db, { ...job, state: 'done', phase: 'done', finished_at: new Date().toISOString(), result: { node_id: nodeId, course_id: course.id, blocks: finalBlocks.length } })
       })
     } catch (error) {
       store.tx(() => {
         const current = store.rec('node', nodeId)
-        if (!current) return
-        const hasLesson = store.recs('block', nodeId).length > 0
-        store.save('node', {
-          ...current,
-          // A failed regenerate leaves the lesson it was replacing, with the reason beside it.
-          status: hasLesson ? 'ready' : 'failed',
-          writing_since: null,
-          failure_reason: reasonOf(error),
-        })
-        settleCourse(course.id)
+        if (current) {
+          const hasLesson = store.recs('block', nodeId).length > 0
+          store.save('node', {
+            ...current,
+            // A failed regenerate leaves the lesson it was replacing, with the reason beside it.
+            status: hasLesson ? 'ready' : 'failed',
+            writing_since: null,
+            failure_reason: reasonOf(error),
+          })
+          settleCourse(course.id)
+        }
+        saveJob(store.db, { ...job, state: 'failed', finished_at: new Date().toISOString(), error: failureOf(error, 'generation_failed') })
       })
       throw error
     } finally {
@@ -353,11 +361,15 @@ export function createWriter(store: Store, deps: WriterDeps) {
     if (course.status !== status) store.save('course', { ...course, status })
   }
 
-  async function rewriteBlock(blockId: number, instruction: string | null): Promise<void> {
+  async function rewriteBlock(blockId: number, instruction: string | null, job: Job): Promise<void> {
     const block = store.rec('block', blockId)
-    if (!block) return
+    if (!block) {
+      saveJob(store.db, { ...job, state: 'failed', finished_at: new Date().toISOString(), error: { code: 'rewrite_failed', message: 'This part no longer exists.', retryable: false } })
+      return
+    }
     const node = store.rec('node', block.node_id)!
     const course = store.rec('course', node.course_id)!
+    saveJob(store.db, { ...job, phase: 'rewriting' })
     try {
       const { ctx } = contextFor(course, 'Writer')
       const chunks = (await deps.chunksFor?.(course, node)) ?? []
@@ -395,10 +407,12 @@ export function createWriter(store: Store, deps: WriterDeps) {
         const label = blockLabel(block.type).toLowerCase()
         const edited = store.save('node', { ...current, edited_at: new Date().toISOString(), cost_usd: round6((current.cost_usd ?? 0) + ctx.spend.usd) })
         record(store, edited, 'rewritten', instruction ? `Rewrote the ${label}: ${instruction.slice(0, 120)}` : `Rewrote the ${label} with AI`)
+        saveJob(store.db, { ...job, state: 'done', phase: 'done', finished_at: new Date().toISOString(), result: { node_id: node.id, block_id: blockId } })
       })
     } catch (error) {
       const current = store.rec('block', blockId)
       if (current) store.save('block', { ...current, rewriting_since: null, rewrite_error: reasonOf(error) })
+      saveJob(store.db, { ...job, state: 'failed', finished_at: new Date().toISOString(), error: failureOf(error, 'rewrite_failed') })
       throw error
     }
   }
@@ -416,8 +430,10 @@ export function createWriter(store: Store, deps: WriterDeps) {
         const node = store.rec('node', id)
         if (!node || node.course_id !== course.id || (node.status !== 'stub' && node.status !== 'failed')) continue
         store.save('node', { ...node, status: 'queued', failure_reason: null, writing_since: new Date().toISOString() })
+        const job = newJob('lesson.generate', 'queued', { detail: { course_id: course.id, node_id: id, title: node.title, instruction } })
+        saveJob(store.db, job)
         claimed.push(id)
-        queue.push(() => writeLesson(id, instruction, false))
+        queue.push(() => writeLesson(id, instruction, false, job))
       }
       if (claimed.length) {
         settleCourse(course.id)
@@ -428,14 +444,19 @@ export function createWriter(store: Store, deps: WriterDeps) {
 
     regenerate(node: Rec, instruction: string | null): void {
       store.save('node', { ...node, status: 'queued', failure_reason: null, writing_since: new Date().toISOString() })
+      const job = newJob('lesson.regenerate', 'queued', { detail: { course_id: node.course_id, node_id: node.id, title: node.title, instruction } })
+      saveJob(store.db, job)
       settleCourse(node.course_id)
-      queue.push(() => writeLesson(node.id, instruction, true))
+      queue.push(() => writeLesson(node.id, instruction, true, job))
       queueMicrotask(run)
     },
 
     rewrite(block: Rec, instruction: string | null): void {
       store.save('block', { ...block, rewriting_since: new Date().toISOString(), rewrite_error: null })
-      queue.push(() => rewriteBlock(block.id, instruction))
+      const courseId = store.rec('node', block.node_id)?.course_id ?? null
+      const job = newJob('block.rewrite', 'queued', { detail: { course_id: courseId, node_id: block.node_id, block_id: block.id, instruction } })
+      saveJob(store.db, job)
+      queue.push(() => rewriteBlock(block.id, instruction, job))
       queueMicrotask(run)
     },
 
@@ -461,4 +482,11 @@ function reasonOf(error: unknown): string {
   if (!(error instanceof BilimindError)) return FAILED
   // The caps' hints are written for the command line; here the place to change them is a screen.
   return /\bcap\b|would cross/i.test(error.message) ? `${error.message} You can change the limit in Settings, under Spending.` : error.message
+}
+
+/** The job error for a failed lesson write: the same reason the lesson shows, with whether a plain retry can work. */
+function failureOf(error: unknown, code: string): JobError {
+  const message = reasonOf(error)
+  const explicit = error instanceof BilimindError ? error.details?.retryable : undefined
+  return { code, message, retryable: explicit ?? !/\bcap\b|would cross/i.test(message) }
 }

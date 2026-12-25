@@ -515,6 +515,15 @@ export function createWebHost(options: WebHostOptions): WebHost {
         }
       }
 
+      if (apiPath === '/jobs' || apiPath.startsWith('/jobs/')) {
+        const jobsResponse = dataApi.handleJobLedger(method, apiPath, url.searchParams)
+        if (jobsResponse) {
+          status = jobsResponse.status
+          await writeResponse(res, jobsResponse, method)
+          return
+        }
+      }
+
       const response = await mounted.api.handle(webRequest())
       status = response.status
       await writeResponse(res, response, method)
