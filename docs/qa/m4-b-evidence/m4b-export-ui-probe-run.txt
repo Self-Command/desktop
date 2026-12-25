@@ -1,10 +1,10 @@
-PASS setup: seeded deadline, tasks, second course and empty course through the real API
+﻿PASS setup: seeded deadline, tasks, second course and empty course through the real API
 PASS setup: browser signed in and holds the bearer cookie  cookie=present
 PASS course page menu offers offline page and calendar (.ics) beside the course zip  Quiz me on this unit | Practice | Revision whiteboard | A page from a template | Icon and colour… | Download this course | Download offline course page | Download calendar (.ics) | Archive
 PASS course menu order follows the official course export section (zip → offline → calendar → Archive)
 PASS AC-EXP-03 offline course page downloads from the course menu as a real file  Learning how to learn – offline.html 1386423B
-PASS offline download is fetch -> Blob -> save (blob: URL, <a download>, size matches)  url=blob:http://127.0.0.1:51841/7121 blobs=[1386423,"Learning how to learn – offline.html"]
-PASS offline request uses the Bearer header (not the cookie) to the DEV-104 route  auth=Bearer 1e7e700…
+PASS offline download is fetch -> Blob -> save (blob: URL, <a download>, size matches)  url=blob:http://127.0.0.1:59333/07df blobs=[1386423,"Learning how to learn – offline.html"]
+PASS offline request uses the Bearer header (not the cookie) to the DEV-104 route  auth=Bearer 1cc36c4…
 PASS offline response headers match the contract and its body is complete (Content-Length == bytes == download)  ct=text/html; charset=utf-8 len=1386423 bytes=1386423
 PASS offline page embeds the live course title, lessons and blocks (no template placeholder left)  lessons=2/2 bytes=1386257
 PASS offline page lesson blocks and quiz prompts match /api/nodes row for row
@@ -46,7 +46,7 @@ PASS AC-EXP-08 a real 422 course_empty shows the host message and hint, and leav
 PASS AC-EXP-08 a real 404 course_not_found shows the host message, and leaves no file  Couldn't make Empty Course – offline.html Course not found.
 PASS the DEV-104 endpoint refuses missing / mismatched subject ids with 422 invalid_request
 PASS AC-EXP-08 a 422 invalid_request shows the host message and the export can be retried to success  toast=Couldn't make Learning how to learn – offline.html subject_id is required. retried=Learning how to learn – offline.html
-PASS AC-EXP-08 a real 503 export_unavailable shows the host message and hint, and leaves no file  Getting Learning how to learn – offline.html ready… Couldn't make Learning how to learn – offline.html The offline course player is not installed on this server
+PASS AC-EXP-08 a real 503 export_unavailable shows the host message and hint, and leaves no file  Couldn't make Learning how to learn – offline.html The offline course player is not installed on this server. Set BILIMIND_TEMPLATE and BILIMIND_ASSETS to a bui
 PASS on the same 503 host the calendar export still downloads (template failure is offline-only)
 PASS desktop: course menu exposes offline page and calendar (.ics)  [true,true]
 PASS desktop: deadlines footer shows Spreadsheet, CSV and Calendar (.ics) without overflowing  buttons=Spreadsheet|CSV|Calendar (.ics) footerOverflow=false pageOverflow=false
@@ -63,7 +63,7 @@ PASS tablet: deadlines footer shows Spreadsheet, CSV and Calendar (.ics) without
 PASS tablet: tasks footer shows Spreadsheet, CSV and Calendar (.ics) without overflowing  buttons=Spreadsheet|CSV|Calendar (.ics) footerOverflow=false pageOverflow=false
 PASS tablet: course page has no horizontal overflow
 PASS setup: the test session was revoked server-side
-PASS AC-EXP-08 a 401 on the export clears the session, redirects to /login with next, and leaves no file  /login?next=/app/courses/e4d4053c-0de4-4e45-b43e-1672da172b45 export401=1 download=false
+PASS AC-EXP-08 a 401 on the export clears the session, redirects to /login with next, and leaves no file  /login?next=/app/courses/b235a542-e60d-4466-a7ce-b19f015f2056 export401=1 download=false
 PASS no external requests were made during the UI probe
 PASS no uncaught page errors during the UI probe
 PASS the self-hosted server is stopped before opening the offline file
