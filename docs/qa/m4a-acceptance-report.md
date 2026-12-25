@@ -1,190 +1,136 @@
 # M4 验收 A 报告 — 搜索、导入、集成与文件夹建课（DEV-86）
 
-- **日期**：2026-12-25（首轮验收）
-- **验收人**：@filter（独立验收，未参与 M4 实现）
-- **验收范围**：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 中 M4 切片属于本包的 17 条 AC：`AC-SRC-01`..`AC-SRC-13`、`AC-HOST-02`、`AC-HOST-05`、`AC-CRT-04`、`AC-SET-05`。不含 DEV-87（M4 验收 B：导出/备份/恢复/设置与数据可靠性）。
-- **验收对象**：**main `46399f7`**（`git log -1`：`ci(web): gate M3-A browser e2e in web smoke (DEV-83) (#60)`，2026-12-25T01:03Z 检出），加本 PR 仅测试/报告/证据文件（`apps/web/test/m4a-*.{ts,mjs}`、`docs/qa/m4a-*`；`exported/`、`overlay/`、`packages/`、`apps/web/src`、CI 0 改动）。
-- **交付 PR**：https://github.com/Self-Command/desktop/pull/66（仅测试、证据与报告）。
-- **环境**：Windows 11 Pro for Workstations 10.0.26200 · Node v24.22.2 · pnpm 10.18.1 · Chrome（playwright-core，headless）· 本地 fake 场景，无外部网络、无 Operator 账号/付费调用。
-- **构建对象**：`apps/web/dist/main.cjs` 4823 KB（`pnpm --filter @bilimind/web spa && pnpm --filter @bilimind/web build`）。
-- **前置说明（并行在办）**：M4 服务端缺口由 DEV-89（全局搜索、链接导入、自定义 provider、日历订阅 ICS）、DEV-90（备份/恢复/删除、升级迁移）、DEV-88（完整设置页 7 标签 + Integrations 设计）并行实现中；本报告按「当前 main」如实判定，缺失能力记为失败/部分通过/unknown，并标注归属，不重复实现。
+- **日期**：2026-12-25（首轮验收 2026-12-25，main `46399f7`；**终批复验 2026-12-25，main `19bf1f8`**）
+- **验收人**：@filter（独立验收，未参与实现）
+- **验收范围**：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 中 M4 切片属于本包的 17 条 AC：`AC-SRC-01`..`AC-SRC-13`、`AC-HOST-02`、`AC-HOST-05`、`AC-CRT-04`、`AC-SET-05`。不含 DEV-87（M4 验收 B：导出/备份/恢复/设置与数据可靠性）。口径依据：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 的 R5（HTML 上传，DEV-96）与 R7（搜索入口，DEV-97）裁定、`docs/adrs/002-global-search-entry-shell-search-palette.md`、`docs/adrs/003-html-material-upload-plain-text-extraction.md`、`docs/architecture/m4-third-party-integrations.md`。
+- **验收对象**：**main `19bf1f8830f4435fb5406be17b32db53ca78b51e`（`19bf1f8`，2026-12-25 16:13:26 +0800）** + 本 PR：报告更新、`apps/web/test/e2e-m4a.mjs` 新增「搜索失败态 + Try again」2 项守卫、`docs/qa/m4a-evidence/final-main/` 终验证据（**不改产品代码**；`exported/`、`overlay/`、`packages/`、`apps/web/src`、CI 0 改动）。
+- **验证阶段**：**终批复验（round 2 / final）**。首轮基线为 main `46399f7`（PR #66，已合入 main `4d7b3b16`）；本批复验 DEV-89/90/93/94/95/98/99/101/109/112/115/118 等修复落地后的 17 条 AC，并按首轮「复验计划」把 7 条 `it.fails` 与 8 条 XFAIL 全部转正。
+- **状态声明**：结论基于本机运行（真实 `apps/web/dist/main.cjs` + 真实 Chromium + 本地种子数据，无 AI 调用、零花费、零外网）；**无 CI 证据**（未查询也未等待 GitHub Actions）。
+
+| 项 | 值 |
+|---|---|
+| 验证基线（main） | `19bf1f8830f4435fb5406be17b32db53ca78b51e`（`docs(adrs): backfill ADR-004..008 from the week's closed decisions (DEV-129) (#108)`） |
+| 验证分支 | `agent/filter/dev-86-m4a-final`（本 PR，base `main` `19bf1f8`） |
+| 构建对象 | `apps/web/dist/main.cjs`（5213 KB）+ `dist/folder-worker.cjs`（5467 KB）+ `pnpm --filter @bilimind/web spa` 生成的 SPA（`apiBase=/api`） |
+| API 级回归 | `apps/web/test/m4a-acceptance.test.ts`：**13 passed · 0 expected fail**（0 条 `it.fails` 残留） |
+| 浏览器 E2E | `apps/web/test/e2e-m4a.mjs`：**61 PASS · 0 FAIL · 0 XFAIL**（strict，`exit 0`）；`e2e-m1.mjs`：**30 PASS · 0 FAIL**；补充：`e2e-m4-settings.mjs`：**80 PASS · 0 FAIL** |
+| 全量测试 | `TZ=UTC pnpm test`：core 58 · player 73 · engine 224 passed + 3 skipped（showcase/live-TTS 前置缺失，既有）· cli 12 · companion 315 · **web 305**，全部通过 |
+| 类型检查 | `pnpm typecheck`：6 个包全部 Done |
+| 环境 | Windows 11 Pro for Workstations 10.0.26200 · Node v24.22.2 · pnpm 10.18.1 · Chrome（playwright-core 1.64.1，headless，`channel: chrome`）· 本地种子与 fake 场景（零花费、零外网） |
+| 外网核对 | 浏览器 E2E 断言仅访问实例源（0 次外部请求、0 未捕获页面错误）；host 探针外发仅限 `example.com` 链接 unfurl（本机联网，`/article` 返回上游 404 → 422，见 §4 O-4） |
 
 ## 结论
 
-**M4-A 门槛：未达成（首轮基线，main `46399f7`）** — 17 条 AC：**通过 1 · 部分通过 6 · 失败 7 · unknown 3**。
+**M4-A 门槛：未完全达成 —— 17 条 AC：通过 13 · 部分通过 1（`AC-SRC-10`）· 失败 0 · unknown 3（P1）**。
 
-| 判定 | 数量 | AC |
-|---|---|---|
-| 通过 | 1 | `AC-SRC-06` |
-| 部分通过 | 6 | `AC-SRC-01`、`AC-SRC-02`、`AC-SRC-04`、`AC-SRC-11`、`AC-SRC-12`、`AC-HOST-02` |
-| 失败 | 7 | `AC-SRC-03`、`AC-SRC-05`、`AC-SRC-07`、`AC-SRC-09`、`AC-SRC-10`、`AC-CRT-04`、`AC-SET-05` |
-| unknown | 3 | `AC-SRC-08`（P1）、`AC-SRC-13`（P1）、`AC-HOST-05`（P1） |
+- **首轮缺陷 D-1..D-8 全部处置**：D-1..D-6、D-8 已修复并复验关闭；D-7（`DropBar`/`/api/materials` 死路径）按 triage 停放 backlog（DEV-100），不阻塞门槛（§3）。
+- **唯一残余（口径）**：`AC-SRC-10` 的「按官方节奏自动同步（如 Moodle 定时拉取）」子项**未实现**——本实例无后台调度器，同步为手动 `Sync now`（timetable 重新导入 / Classroom sync 路由）；Moodle 等 hosted-only 集成按设计不在自托管连接（`Sync now` 返回 `503 not_configured`，入口保留并诚实说明）。该子项超出 DEV-94 范围（状态词表 + 手动 Sync now）；**建议 @wire 裁定**（补后台定时同步，或把「按官方节奏自动同步」收窄为 v2），裁定后 M4-A 门槛即可转「达成」。除此之外 16 条无缺口。
+- **P1 三项保持 unknown**：`AC-SRC-08`、`AC-SRC-13`、`AC-HOST-05` 需 Operator 本人账号/授权（无账号，不得伪造通过）；后端/入口/失败态已就绪，获取方式见 §5。
+- **守卫状态**：首轮 7 条 `it.fails` 已全部转为普通 `it` 并 **13/13 通过**；首轮 8 条 XFAIL 已全部转为普通断言（`e2e-m4a` **0 XFAIL**）。本轮补充 2 项守卫：搜索失败态显示原因 + `Try again` 可重新查询（R7.2 的 `failed` 态）。
+- **CI 说明**：`e2e-m4a.mjs` **尚未接入** `.github/workflows/ci.yml` 的 `web smoke`（现仅 m1 / m2-nonchat-ai / m3a / dev110 / dev112）；非 AC 缺口，建议 @merge 按 DEV-83 模式 follow-up 加入（见 §4 O-2）。
 
-**通过项（1）**
-- `AC-SRC-06` 多份资料导入：composer 一次选 2 个文件（`lecture-1.md` + `diagram.png`）同时上传并落入 My notes，文件名保留；API 按 `subject_id` 归档到课程，`items?subject_id=` 列出，标题与 `meta.path` 可追溯。课程页上传经 `uploadWhere → uploadForm` 携带同一 payload（`apps/companion/overlay/app/pages/app/courses/[id].vue:1167`、`overlay/app/companion/upload.ts:20`、`overlay/app/companion/repo.http.ts:107`；API 用例按该 payload 验证）。
-
-**主要缺口（详见 §3 缺陷清单）**
-- **搜索**：`/api/search` 404；AC 元数据所指的 `components/shell/SearchPalette.vue` + `useSearch.ts` 在本构建未挂载（`useSearchHotkey` 在 `/app` 主动退让，`layouts/companion.vue:149-152` 的 Ctrl+K 打开 `CompanionPalette`）。可达的 `CompanionPalette` 是本地按标题/名称的搜索（分组、Ask Bili、最近搜索、空态均可用），**不搜内容块/正文、无 loading/slow/failed 状态与重试、无课程范围过滤**（D-1）。
-- **链接导入**：链接条目本地可保存，但 `POST /companion/links/unfurl` 404 → 不抓取标题/图片/正文，无 SSRF 拒绝路径（D-2）。
-- **集成与设置**：`/app/settings` 仅 4 个自托管标签；无 Integrations 页与清单；`?section=integrations` 静默回落 AI key；`/app/connect` 重定向后落空（D-3）。Classroom / MCP connections / YouTube 导入等 SPA 调用路由全部 404，连接无 Sync now/自动同步（D-4）。
-- **文件夹建课**：web 端无 zip 上传与 `BILIMIND_IMPORT_ROOT` 服务端目录，`folders/pick` 返回 `null`，入口弹「暂不可用」对话框（D-5）。
-- **P1 需 Operator 账号**：`AC-SRC-08`、`AC-SRC-13`、`AC-HOST-05` 记 unknown；且当前 main 连入口/后端都未接入（D-4）。
-
-**未执行/边界**：真实 Operator 账号的第三方服务连接（无账号）；真实外网链接抓取（无外部网络）；三端视口本轮仅桌面 1440×900（AC-SRC 各条未指定移动端，跨端见 DEV-87）；`ci.yml` 未改，`e2e-m4a.mjs` 暂未接入 `web smoke`（待 M4 收敛后按 DEV-83 模式加门）。
-
-## 1. 验证环境与命令
+## 1. 验证环境与命令（可复现）
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm --filter @bilimind/web spa && pnpm --filter @bilimind/web build   # dist/main.cjs 4823 KB
-pnpm --filter @bilimind/web exec vitest run test/m4a-acceptance.test.ts   # 1 file · 6 passed | 7 expected fail (13)
-TZ=UTC pnpm --filter @bilimind/web test                                # 8 files · 106 passed | 7 expected fail (113)
-BILIMIND_E2E_STRICT=1 node apps/web/test/e2e-m4a.mjs                   # 27 PASS · 0 FAIL · 8 known-defect guard XFAIL · exit 0
-node apps/web/test/m4a-probe.mjs                                       # M4-A 路由矩阵（只读探针）
-pnpm typecheck                                                         # 6 包全部 Done
+pnpm --filter @bilimind/web spa                     # Nuxt 静态构建 -> apps/companion/spa
+pnpm --filter @bilimind/web build                   # dist/main.cjs 5213 KB + dist/folder-worker.cjs 5467 KB
+TZ=UTC pnpm --filter @bilimind/web exec vitest run test/m4a-acceptance.test.ts --reporter=verbose   # 13 passed (13)
+BILIMIND_E2E_STRICT=1 node apps/web/test/e2e-m4a.mjs        # 61 PASS · 0 FAIL · 0 XFAIL · exit 0
+BILIMIND_E2E_STRICT=1 node apps/web/test/e2e-m1.mjs         # 30 PASS · 0 FAIL · exit 0
+TZ=UTC pnpm test                                            # core 58 · player 73 · engine 224 (+3 skipped) · cli 12 · companion 315 · web 305
+pnpm typecheck                                              # 6 包全部 Done
+node apps/web/test/m4a-probe.mjs                            # 14 行 M4-A 路由矩阵
+BILIMIND_E2E_STRICT=1 node apps/web/test/e2e-m4-settings.mjs  # 80 PASS（补充：设置/Integrations/数据管理 UI）
 ```
 
-- **API 级守卫** `apps/web/test/m4a-acceptance.test.ts`：通过真实 web host（`createWebHost → createApi → SQLite store`），无外部网络。6 条通过断言当前可用行为（上传/下载/拒绝、链接条目持久化、多文件归档、Notion 503 + zip 回退、Notion 重复导入幂等、connections CRUD 与断开后数据保留）；7 条 `it.fails` 断言 M4 应有行为，当前 main 缺失（搜索契约、课程范围、HTML 上传、链接 unfurl/SSRF、`BILIMIND_IMPORT_ROOT`、Classroom/MCP 路由、Classroom connect 清晰错误）。每条 `it.fails` 在 DEV-88/89/90 落地后转 XPASS，届时改为普通 `it`。
-- **浏览器 E2E** `apps/web/test/e2e-m4a.mjs`：启动构建产物 `dist/main.cjs`（真实 SPA + 真 Chromium 1440×900），0 外部请求断言、0 未捕获页面错误。截图写入 `docs/qa/m4a-evidence/`。8 条 XFAIL 为已知缺口守卫：正文/内容块搜索、`/api/search`、课程范围过滤、官方设置标签、Integrations 清单、`/app/connect` 目标页、文件夹 zip 选择、链接 unfurl 预览。
-- **路由探针** `apps/web/test/m4a-probe.mjs`：只读打印 SPA 客户端实际调用的 M4-A 路由在构建产物上的响应（`docs/qa/m4a-evidence/m4a-probe-run.txt`）。
-- **证据日志**：`docs/qa/m4a-evidence/m4a-acceptance-run.txt`、`e2e-m4a-run.txt`、`m4a-probe-run.txt`、`web-test-run.txt`；截图 10 张（§6）。
+- **API 级守卫** `apps/web/test/m4a-acceptance.test.ts`（13 用例，真实 web host + SQLite）：搜索契约与课程范围、上传/下载/拒绝与 HTML 纯文本提取、unfurl SSRF、链接跨重启、多文件归档、`BILIMIND_IMPORT_ROOT`、Notion 503 + zip 回退、Notion 重复导入幂等、connections 状态/删除后数据保留、Classroom/MCP 路由、Classroom connect 清晰错误。
+- **浏览器 E2E** `apps/web/test/e2e-m4a.mjs`（61 检查）：搜索官方入口/七态/四类命中跳转与 block 锚点/范围 chip/最近搜索/失败与重试、设置 9 标签（7 官方 + Spending + Local logs）与 Integrations 20 项 7 组、`/app/connect`、文件夹 zip 对话框→上传→建课→Materials 来源追溯、上传与 HTML 提取、链接添加与 SSRF 拒因、Notion zip 导入与重复导入。0 外部请求、0 页面错误。
+- **补充 E2E** `apps/web/test/e2e-m4-settings.mjs`（80 检查，DEV-93 维护；M4 API 路由以契约 mock 回放）：Integrations 状态/断开确认/Sync now、数据管理、自定义 provider 等设置面。
+- **相关套件**（`pnpm test` 内通过）：`apps/companion/test/integrations.test.ts`（Classroom fake source 同步/去重/失败恢复/并发 Sync now/断开、YouTube 导入与失败、MCP 断开、connection state 词表、Sync now 分派、日志无密钥）、`apps/web/test/folders.test.ts`（zip 解包/路径穿越/zip bomb/500 文件/50 MB/`BILIMIND_IMPORT_ROOT`/建课来源追溯/worker）、`apps/web/test/m4-gaps.test.ts`（搜索 FTS/退化/CJK/高亮注入、unfurl 成功路径（stub fetch）/SSRF/重定向、usage、custom provider、日历订阅 ICS、ICS 导入去重）、`apps/web/test/m2a-acceptance.test.ts`（PDF/MD/TXT/PPTX/DOCX/HTML 解析读取的证据）。
+- **XFAIL 约定**：原「缺口守卫」在缺口存在时打印 `XFAIL`、修复后打印 `XPASS` 并失败。本轮确认两处均清零：`m4a-acceptance.test.ts` 0 个 `it.fails`、`e2e-m4a.mjs` 0 条 XFAIL（`e2e-m4a` 中的 `xfail()` 辅助函数保留但无调用）。
+- **本轮新增守卫**（`apps/web/test/e2e-m4a.mjs`）：拦截 `/api/search` 返回 500 → 面板显示原因与 `Try again` → 解除拦截后点击 `Try again` 重新查询并显示结果（R7.2 `failed` 态；2 条 PASS）。
 
-### 路由探针结果（verified，main `46399f7`）
+## 2. 17 条 AC 终判矩阵
 
-| 方法 路径 | 状态 | 客户端调用点 |
-|---|---|---|
-| `GET /api/search?q=photosynthesis` | **404** | `exported/app/composables/useSearch.ts:243` |
-| `POST /api/companion/links/unfurl`（公网/私网） | **404** | `exported/app/companion/imports/links.ts:86` |
-| `POST /api/companion/imports/youtube` | **404** | `exported/app/companion/imports/links.ts:129` |
-| `GET /api/companion/imports/classroom` / `POST …/connect` | **404** | `exported/app/companion/imports/classroom.ts:29,33,39` |
-| `GET /api/companion/mcp/connections` | **404** | `exported/app/components/companion/settings/Assistants.vue:43` |
-| `GET /api/companion/calendar/feed` | **404** | `exported/app/components/companion/settings/Calendar.vue`（`c.repo().calendarFeed()`） |
-| `POST /api/companion/folders/pick` | 200 `{"data":null}` | `overlay/shell/src/api/handler.ts:254`；web 无 `FolderDeps` |
-| `POST /api/companion/folders/upload` | **404** | 无客户端实现 |
-| `POST /api/materials` | **404** | `exported/app/components/materials/DropBar.vue:134-180`（该组件未挂载） |
-| `GET /api/companion/imports/notion` | 200 `available:false` | `overlay/shell/src/api/imports/notion.ts:36` |
-| `POST /api/companion/imports/notion/connect` | 503 `Notion sign-in is not set up…Use the export .zip instead.` | `notion.ts:40` |
-| `GET /api/companion/connections` | 200 `[]` | `rules.ts` `connections` 集合（无同步实现） |
+证据约定：`api` = `apps/web/test/m4a-acceptance.test.ts`；`e2e` = `apps/web/test/e2e-m4a.mjs`；`gaps` = `apps/web/test/m4-gaps.test.ts`；`folders` = `apps/web/test/folders.test.ts`；`integrations` = `apps/companion/test/integrations.test.ts` + `apps/web/test/integrations.test.ts`；`m2a` = `apps/web/test/m2a-acceptance.test.ts`；`probe` = `apps/web/test/m4a-probe.mjs`。证据日志/截图在 `docs/qa/m4a-evidence/final-main/`。
 
-### 上传类型矩阵（verified，`POST /api/companion/items/upload` + `GET /api/companion-files/:id`）
-
-| 类型 | 结果 |
-|---|---|
-| PDF / DOCX / PPTX / XLSX / TXT / MD / CSV | 201，字节原样取回 |
-| PNG / JPG（image） | 201 `kind=photo`，inline 取回 |
-| MP3 / MP4（audio/video） | 201，可下载 |
-| ZIP | 201（作为普通附件） |
-| HTML（`.html` 或文本内容伪装 `.txt`）、SVG、EXE | 422 + `We cannot attach that kind of file…`（脚本型内容按 M3 安全口径拒绝；见 D-6） |
-
-## 2. 17 条 AC 判定矩阵
-
-| AC | P | 判定 | 依据（verified） |
+| AC | P | 终判 | 证据（verified，main `19bf1f8`） |
 |---|---|---|---|
-| `AC-SRC-01` 全局搜索 | P0 | **部分通过** | Ctrl+K 打开 `Search and ask` 面板并聚焦；输入 `photosynthesis` 命中种子笔记，分组（Ask / Notes / Create）；空查询命中提示 → 空态（`Nothing you keep is called …`）+ Ask/新建行；最近搜索保留并可复用；Escape 清空再关闭。缺口：正文/内容块不搜（搜 `chlorophyll` 0 命中）、无 loading/slow/failed 与重试、无服务端 `/api/search`（D-1）。 |
-| `AC-SRC-02` 结果跳转定位 | P0 | **部分通过** | 选中 `Photosynthesis notes` 跳到 `/app/notes/<id>` 并显示笔记。缺口：仅标题级命中，无内容块/幻灯片/录音时间点定位（`#block-` 锚点不产生）（D-1）。 |
-| `AC-SRC-03` 范围/过滤 | P0 | **失败** | 可达的 `CompanionPalette` 无范围切换/过滤；课程页 Ctrl+K 无 `Only <course>`/`In <course>` 范围控件（`scopeChips=0`，E2E XFAIL）。空态本身可用。 |
-| `AC-SRC-04` 资料类型上传 | P0 | **部分通过** | 12 类上传/下载通过（见上传矩阵）；不支持格式（exe/svg/html）留在托盘并显示拒绝原因、不产生条目。缺口：HTML 被拒（AC 列入支持类型，与 M3 安全口径冲突，D-6）；上传后的「解析」不在上传链路暴露（PDF/Office 解析仅在引擎 ingest / chat 读材料时发生，本轮未测解析输出）。 |
-| `AC-SRC-05` 网页链接导入 | P0 | **失败** | 页面可保存链接条目（`kind=link`、`meta.url`、标题取 `linkTitle`）且重启保留；但 `POST /companion/links/unfurl` 404 → 不抓取标题/图片/正文，无私有/本地地址拒绝规则（D-2）。浏览器实测：添加 `https://example.com/photosynthesis-article` 请求 unfurl 得 404，`meta.link` 为空；`http://127.0.0.1:9/secret` 仅本地保存无预览。 |
-| `AC-SRC-06` 多份资料导入 | P0 | **通过** | 浏览器一次选 3 个文件（2 有效 + 1 拒）→ 2 个有效文件上传并落入 My notes、原文件名保留；API 多文件带 `subject_id` 归档课程并可按课程列出，`title` + `meta.path` 可追溯。 |
-| `AC-SRC-07` Integrations 页清单 | P0 | **失败** | `/app/settings` 仅 4 个标签（AI key / Spending / Preferences / Local logs，`overlay/app/pages/app/settings.vue:10-15`），无 Integrations 标签与清单；`integrations.json` 的 20 个条目 / 7 分组（`exported/i18n/locales/en/integrations.json:1-38`）未渲染在任何页面；`/app/settings?section=integrations` 回落 AI key；`/app/connect` 重定向到该回落页（D-3）。 |
-| `AC-SRC-08` 真实账号连接集成 | P1 | **unknown** | 需 Operator 本人账号/授权；当前 main 无集成入口与后端（D-4）。获取方式见 §5 U-1。 |
-| `AC-SRC-09` 失败/未授权提示与重试 | P0 | **失败** | 部分机制通过：Notion picker 未配置时 `GET /companion/imports/notion → available:false`、`POST …/connect → 503` 明文提示改用 export `.zip`，Notion 页保留 zip 入口且可完成导入（API + E2E PASS）。其余集成无入口/无路由：`POST /companion/imports/classroom/connect` 返回 404 `Not found.`（非清晰提示），无重试（D-4）。 |
-| `AC-SRC-10` 集成状态与 Sync now/自动同步 | P0 | **失败** | `connections` 集合 CRUD 可用（`kind` ics/moodle/email/teams、`status` ok/error/pending、`last_synced_at`），可 PATCH 状态并保持；但无任何同步实现、无 Sync now 路由、无自动同步、无集成 UI 展示状态（D-4）。 |
-| `AC-SRC-11` 来源标记与重复导入去重 | P0 | **部分通过** | Notion export zip 导入：条目带 `source:'import'` + `source_ref:'notion:<id>'`；同一 zip 第二次导入 `pages:0, unchanged:1, items:[], signals:[]`，条目仍唯一（API + 浏览器 E2E 均 PASS）。缺口：仅 Notion 一路；Moodle/Classroom/Drive/Calendar/Quizlet 等无导入实现（D-4）。 |
-| `AC-SRC-12` 断开集成后停止访问、数据保留 | P0 | **部分通过** | 数据层：`DELETE /api/companion/connections/:id` 204，列表清空，已导入条目仍在（API PASS）。缺口：无可断开的真实集成/授权，无 UI，MCP 连接断开路由 `/companion/mcp/connections/:id` 404，`Assistants.vue` 的断开调用无后端（D-4）。 |
-| `AC-SRC-13` 邮件转发/Telegram 等消息类 | P1 | **unknown** | 需 Operator 的 Telegram 账号/bot 与转发邮箱；当前 main 无入口/后端（D-4）。获取方式见 §5 U-2。 |
-| `AC-HOST-02` 全站完整搜索与定位 | P0 | **部分通过** | 同 `AC-SRC-01/02/03`：标题级全局搜索与跳转可用；内容块/正文搜索、范围过滤、服务端搜索缺失（D-1）。 |
+| `AC-SRC-01` 全局搜索 | P0 | **通过** | R7/ADR-002 口径：官方 `ShellSearchPalette` + `useSearch.ts` + `GET /api/search` 挂载于 `/app`。`e2e`：Ctrl+K 打开并聚焦输入框；idle 提示（`Search across every course…`）；单字 short 提示；关键词分组（Lessons/Content/Materials，9 条命中）；正文/内容块命中 `<mark>`（`granumstack`、`chlorophyll`）；空态引导 + `Search everywhere`；**失败态 + `Try again` 重跑**；最近搜索保留与复用；Ctrl+K 与已开 `CompanionPalette` 互换不叠加；裸 `/` 仍开 `CompanionPalette`。`api`/`gaps`：`/api/search` 200（`retrieval:'fts'`、分组、`hit.url`、私用码位高亮、`mark` 注入安全、CJK、缺失 FTS 降级 `retrieval:'like'` + `degraded`、无查询遥测泄露、需会话）。 |
+| `AC-SRC-02` 结果跳转定位 | P0 | **通过** | `e2e`：course → `/app/courses/<id>`；lesson → `?open=lesson:<nodeId>` 可读；block → `?open=lesson:<nodeId>#block-<blockId>` 滚动到块并闪锚环；冷打开深链同样定位；同路由重复选择再次闪烁；课程内 material → `?open=note:<itemId>`（从不落 `/materials`）；散 material → `/app/notes/<itemId>`；未桥接 topic → 课程页主题简介。按 R7.4：录音时间点/幻灯片页码不在官方 `SearchHit` 字段内，列 v2。 |
+| `AC-SRC-03` 范围/过滤 | P0 | **通过** | R7.3 口径。`e2e`：课程页打开搜索默认收窄并显示 `In Biology` chip；范围查询带 `course_id` 且排除他课；`×` 放宽并出现 `Only Biology`，点击恢复收窄；空查询 Backspace 放宽；范围内无结果显示官方空态 + `Search everywhere` 且能找回他课；离开课程清空 scope（下次全局）。类型/组过滤（`in=`）后端已有、官方 UI 无控件，按 R7.3 列 v2。 |
+| `AC-SRC-04` 资料类型上传 | P0 | **通过** | 按 R5.5 逐项：`api` 上传 PDF/PPTX/XLSX/TXT/图片/音频/视频均 201 并原字节取回；`e2e` 追加 MD 与 HTML；不支持类型（`.exe`、SVG、`<script>` 开头、仅脚本/无可读正文/不可解码 HTML）422 + 明确原因且不产生条目；**HTML 经服务端提取为 `text/plain`**（落盘 `.txt`、无原始标签/脚本/样式、`meta.source_mime='text/html'`、`extracted:true`、下载 `text/plain` attachment、重启保留；伪装 `.txt` 与 `.htm` 片段同权）；`m2a` 取证消费点解析（propose 读 PDF/MD/TXT/PPTX/DOCX/HTML 文本）；图片/音频/视频/PDF inline 取回，文档/文本 attachment。截图 `40-composer-tray.png`。 |
+| `AC-SRC-05` 网页链接导入 | P0 | **通过** | `api`/`gaps`：`POST /api/companion/links/unfurl` 存在；私网/回环/元数据/`file:`/BiliMind 域名 422 且不触网；重定向进私网拒绝；无限/非法/PDF 等非 HTML → 422/502；公网页成功提取 title/image/description/excerpt（**stub fetcher 确定性验证**）与 YouTube/Vimeo 允许列表 embed。`e2e`：页面添加链接保存成功并请求 unfurl；`http://127.0.0.1:9/secret` 422 且保存条目不写预览数据。截图 `50-link-added-to-page.png`。 |
+| `AC-SRC-06` 多份资料导入 | P0 | **通过** | `e2e`：composer 一次选 3 个文件（2 有效 + HTML 提取）→ 全部落入 My notes，原文件名保留，Notes 列表可见；`api`：多文件带 `subject_id` 归档课程，`items?subject_id=` 列出，`title` + `meta.path` 可追溯；`folders`：zip 建课每份资料关联到 zip 内原路径。截图 `41-notes-uploads.png`、`33-folder-materials.png`。 |
+| `AC-SRC-07` Integrations 页清单 | P0 | **通过** | `e2e`：`/app/settings` 9 标签（官方 7：Usage/Preferences/Integrations/Account/Plan & billing/API keys/Team，顺序一致，+ Spending/Local logs）；`/app/settings?section=integrations` 列出 **20 项 / 7 组**（`All 20 · School 4 · Calendar 1 · Files & notes 5 · Videos & courses 3 · Cards 1 · AI assistants 3 · Chat & email 3`，与 `integrations.json` 一致）；每行有真实状态与诚实动作（如 Timetable link `Not connected` + `Add a link`；Classroom `Not available on this self-hosted instance` + `Connect`）；`/app/connect` 重定向到该页并列 20 项。截图 `20-settings-tabs.png`、`21-settings-integrations.png`。 |
+| `AC-SRC-08` 真实账号连接集成 | P1 | **unknown** | 需 Operator 本人账号/授权（无账号）。后端已就绪：Classroom 源接口/失败词表/去重、YouTube API key、MCP 记录、timetable ICS；真实 OAuth 客户端未随本构建发布（`available:false`）。获取方式见 §5 U-1。 |
+| `AC-SRC-09` 失败/未授权提示与重试 | P0 | **通过** | `e2e`：Classroom connect 未配置 → 错误提示（`Google Classroom sign-in is not set up on this instance…`）+ 保留入口 + `Try again`；`api`/`integrations`：`503 not_configured`（`retryable:true`）、sync 未连接 `409 not_connected`、并发 `409 sync_in_progress`、YouTube 未配置 503 / 非法 422 / 私网 `refused` 422、上游 401/403→502 `auth_failed/token_expired/forbidden`、429→503 `rate_limited`、5xx→502 `service_unavailable`、超时 504、网络 502（mock 源逐类验证，失败行置 `stopped` + 可读 `error`，重试成功后恢复 `workingChecked`）；Notion 503 + zip 门；unfurl 上游失败 422/502；日志不含 URL/token/key。截图 `21-settings-integrations.png`。 |
+| `AC-SRC-10` 集成状态与 Sync now/自动同步 | P0 | **部分通过** | **通过部分**：connection `state` 词表与 `integrations.json` 对齐（`notConnected/connected/linkMade/workingChecked/waiting/stopped/notSetUp` + 在途 `working/checking`；`integrations` 单元 + `e2e-m4-settings` 状态走查）；手动 `Sync now`（timetable 走 `/api/companion/ingest/ics`、Classroom 走 `/api/companion/imports/classroom/sync` 或 `/companion/connections/:id/sync`；分派与 `unsupported/not_configured` 回应、成功/失败态均验证）。**未通过部分**：无后台定时/自动同步调度器；Moodle 等 hosted-only 集成按设计不连接（`Sync now → 503 not_configured`，入口诚实说明）。见 §4 O-1，待 @wire 裁定。 |
+| `AC-SRC-11` 来源标记与重复导入去重 | P0 | **通过** | `e2e`：Notion zip 页面 `source:'import'` + `source_ref:'notion:<id>'`，同 zip 第二次导入 `already here`，条目仍唯一；`api`：同一断言；`integrations`：Classroom 课程/截止按 `source_ref` 二次同步原地更新/移动计数（不重复）；YouTube 播放列表页面 + 子链接 `source_ref` 重复导入 `created:0, unchanged:n`；Moodle/团队等 hosted 不产生导入。 |
+| `AC-SRC-12` 断开集成/撤销授权 | P0 | **通过** | `integrations`：Classroom 断开先 best-effort `revoke()`（revoke 失败不阻塞本地断开）→ 删除连接行 → 已导入 classes/deadlines 保留，之后 `connected:false`、sync `409 not_connected`；MCP `DELETE /companion/mcp/connections/:id` 204 并保留其他数据（未知/重复 404）；`api`：`DELETE /companion/connections/:id` 204、列表清空、已导入条目仍在；`e2e-m4-settings`：断开确认弹层说明「已导入数据保留」、失败保留弹窗、成功后行回 `Not connected`、toast `Imported items stay in BiliMind.`；日志 `connections.disconnect`/`mcp.disconnect`。 |
+| `AC-SRC-13` 邮件转发/Telegram 等消息类 | P1 | **unknown** | 需 Operator 的 Telegram bot token / 转发邮箱（无账号）；DEV-94 文档明确此类为 hosted/M5 后端范围。获取方式见 §5 U-2。 |
+| `AC-HOST-02` 全站完整搜索与定位 | P0 | **通过** | 同 `AC-SRC-01/02/03`：官方 `/api/search` 覆盖课程/课时/内容块/资料/笔记并返回可跳转 `hit.url`；内容块定位到 `#block-` 并可见高亮；`e2e` 全链路通过。 |
 | `AC-HOST-05` 真实第三方连接 | P1 | **unknown** | 同 `AC-SRC-08`；获取方式见 §5 U-3。 |
-| `AC-CRT-04` 文件夹建课 | P0 | **失败** | `overlay/app/companion/folder.ts:6-8` `pickFolder()` 恒返回 `null`；composer「Build from a folder」打开「Build from a folder isn't available yet」对话框（文案+Upload files 按钮，E2E PASS，无死按钮）；`POST /companion/folders/pick → {data:null}`；无 zip 上传路由、无 `BILIMIND_IMPORT_ROOT`、无 ≤50 MB/≤500 文件/深度 ≤4/路径穿越/zip bomb 处理（D-5）。 |
-| `AC-SET-05` 设置中管理第三方连接 | P0 | **失败** | 设置仅 4 标签，无 Integrations/连接管理（状态、连接/断开/重新授权）；`/app/connect` 重定向到 `section=integrations` 后显示 AI key 标签（D-3）。 |
+| `AC-CRT-04` 文件夹建课 | P0 | **通过** | `e2e`：对话框显示 zip 上传与上限（`Up to 50 MB…`），无 `BILIMIND_IMPORT_ROOT` 时只给 zip 路径并诚实提示；上传 zip 后列出可读文件（2 个）；聊天发起建课并给出来源入口；课程页 source-files 链接打开 Materials 标签并列出 2 个 zip 来源行。`folders`：解包保留原路径、深度 4 边界、拒绝符号链接/加密/重复路径/zip bomb/>500 文件/>2000 条目/损坏/空/超 50 MB；`BILIMIND_IMPORT_ROOT` 浏览/选择/越界与符号链接拒绝/从环境变量读取；zip 与服务端目录建课均回链来源文件。`api`：`folders/pick` 在配置根目录时返回目录。截图 `30-folder-dialog.png`、`31-folder-ready.png`、`32-folder-built.png`、`33-folder-materials.png`。 |
+| `AC-SET-05` 设置中管理第三方连接 | P0 | **通过** | `e2e`：Settings 官方 7 标签 + Spending + Local logs；Integrations 目录 20 项 7 组、连接状态与动作（Timetable `Not connected`/`Add a link`、Classroom `Not available on this self-hosted instance`/`Connect`）、失败重试（见 `AC-SRC-09`）；`/app/connect` 落到该清单。`e2e-m4-settings`：连接/重新授权/断开确认、Sync now、状态文案、320px 无横向滚动。 |
 
-## 3. 缺陷清单（不修根因；复现与证据）
+**计数**：通过 13 · 部分通过 1（`AC-SRC-10`）· 失败 0 · unknown 3（`AC-SRC-08`、`AC-SRC-13`、`AC-HOST-05` 均 P1）。（共 17 条）
 
-> 均为「缺失能力/缺口」类发现，按 triage 口径记录并由 @trigger 路由；其中 D-1/D-2/D-4/D-5 与并行中的 DEV-89/DEV-90/DEV-88 范围重叠，标注供 owner 去重。
+**与首轮对比**：首轮（main `46399f7`）：通过 1 · 部分 6 · 失败 7 · unknown 3 → 本轮：通过 13 · 部分 1 · 失败 0 · unknown 3。
 
-### D-1（P0，建议 owner @valve；与 DEV-89「全局搜索」重叠）— 搜索服务端契约缺失，内容块搜索与网络状态无实现
+## 3. 首轮缺陷 D-1..D-8 终态
 
-- **复现**：`POST /api/auth/login` 后 `GET /api/search?q=photosynthesis` → `404 {"message":"Not found."}`（`m4a-probe-run.txt` 第 1 行；`m4a-acceptance.test.ts` 2 条 `it.fails`）。浏览器：`/app/notes` Ctrl+K → 输入 `photosynthesis` 命中笔记分组；输入正文词 `chlorophyll` → 0 命中；课程页 Ctrl+K 无范围控件（`e2e-m4a-run.txt` 3 条 XFAIL）。
-- **期望**：`GET /api/search` 按 `useSearch.ts` 的 `SearchResponse`（`groups[].results[]`、`retrieval`、`degraded`）返回课程/课时/内容块/笔记/文档/资料命中及定位信息；支持 `course_id` 范围；palette 具备 idle/short/loading/slow/ready/empty/failed 与重试。
-- **实际**：`/api/search` 未实现（404）；AC 元数据指向的 `components/shell/SearchPalette.vue` + `useSearch.ts` 在本构建未挂载（`app.vue` 未渲染 `ShellSearchPalette`；`useSearch.ts:522-543` 在 `/app` 让位；`layouts/companion.vue:149-152` Ctrl+K 打开 `CompanionPalette`）；`CompanionPalette` 仅本地按标题/标签匹配（`companion/palette.ts:892-980`），不搜正文/内容块，无网络态、无范围过滤。
-- **建议**：由 DEV-89 落 `/api/search` 与前端接线（或由 @wire 裁定 `/app` 下以 `CompanionPalette` 为官方全局搜索、把内容块/正文纳入其数据源并补充状态口径）。
+| 缺陷 | 首轮影响 AC | 修复/裁定去向 | 终验状态（main `19bf1f8`） |
+|---|---|---|---|
+| D-1 `/api/search` 与搜索面板缺失 | SRC-01/02/03、HOST-02 | DEV-89（PR #67）+ DEV-99（PR #99，R7/ADR-002） | **已关闭**：`e2e` 搜索相关 32 项 + `api` 2 项 + `gaps` 搜索 8 项通过 |
+| D-2 unfurl/SSRF 缺失 | SRC-05 | DEV-89（PR #67） | **已关闭**：`api` 1 项 + `e2e` 5 项 + `gaps` unfurl 6 项通过（公网成功路径用 stub 取证） |
+| D-3/D-8 设置与 Integrations 缺失、未知 section 回落 | SRC-07、SET-05 | DEV-93（PR #78）+ DEV-94 路由 | **已关闭**：`e2e` 9 标签/20 项 7 组、`/app/connect`；`e2e-m4-settings` 80 PASS |
+| D-4 第三方集成后端缺失 | SRC-07/09/10/11/12 | DEV-94（PR #77/#90）+ DEV-93 UI | **已关闭（附注）**：状态/失败/重试/去重/断开全部通过；`AC-SRC-10` 自动同步子项见 §4 O-1 |
+| D-5 文件夹建课缺失 | CRT-04 | DEV-95（PR #76）+ DEV-98（PR #84/#93）+ DEV-118 | **已关闭**：`e2e` 文件夹 6 项 + `folders` 全套 + `api` 1 项通过 |
+| D-6 HTML 上传与 AC 冲突 | SRC-04 | DEV-96 R5（PR #70）+ DEV-101（PR #81）+ ADR-003 | **已关闭**：HTML → 纯文本提取守卫 `api` 1 组 + `e2e` 3 项通过 |
+| D-7 `DropBar` / `/api/materials` 死路径 | janitor | DEV-100（backlog 停放，非门槛阻塞） | **未治、按 triage 停放**（探针 `POST /materials → 404` 仍在） |
 
-### D-2（P0，建议 owner @valve；与 DEV-89「链接导入」重叠）— 链接 unfurl/SSRF 路由缺失，链接只有本地标题
+## 4. 观察项与口径
 
-- **复现**：浏览器 `/app/notes/<id>` → `…` → Add a link → 输入 `https://example.com/photosynthesis-article` → Add link：页面请求 `POST /api/companion/links/unfurl` 得 **404**，条目保存成功但 `meta.link` 为空（E2E `50-link-added-to-page.png`）；`http://127.0.0.1:9/secret` 同样 404（API `it.fails`：期望公网 200/非 404、私网/回环/`file:` 400/422 + 说明）。`POST /companion/imports/youtube` 亦 404。
-- **期望**：服务端抓取保存标题、图片、正文/摘要（`POST /companion/links/unfurl`，`exported/app/companion/imports/links.ts:8,86`）；拒绝无效链接与私有/本地/元数据地址并给出提示；YouTube 播放列表可导入。
-- **实际**：路由不存在；链接仅保存 `kind=link` + `meta.url` + 由 URL 生成的标题（`capture.ts: linkTitle`）；无任何服务端抓取与 SSRF 规则。
-- **建议**：DEV-89 实现 unfurl（含 SSRF 拒绝与 oEmbed/OG 解析），本 PR 的 `it.fails` 转普通用例。
+- **O-1（`AC-SRC-10` 自动同步子项，需 @wire 裁定）**：AC 原文「按官方节奏自动同步（如 Moodle 定时拉取）」。本实例无后台调度器：`integrations/api.ts` 仅按需处理 `POST …/sync` 与同步中互斥；客户端 `store.ts:437-441` 的 60s 轮询是数据增量同步，不是第三方拉取；Moodle 在 `integrations/catalog.ts` 为 `tier:'hosted'`，`Sync now → 503 not_configured` 并把行标记 `stopped`（入口保留可读）。DEV-94 范围明确为「状态 + 手动 Sync now」，triage 的 P0 口径为「入口/状态/未授权与失败提示/重试/去重/断开」。**建议**：@wire 裁定 (a) 收窄 AC 为 v2（自托管仅手动 Sync now + 日历订阅由外部客户端按官方节奏拉取），或 (b) 新增后台定时同步子任务（如 Classroom 周期 sync + 失败退避）；裁定前本报告按 AC 原文记 `部分通过`。
+- **O-2（`e2e-m4a` 未入 CI `web smoke`）**：`.github/workflows/ci.yml` 的 `web-smoke` 步骤现为 `smoke.mjs`、`e2e-m1.mjs`、`e2e-m2-nonchat-ai.mjs`、`e2e-m3a.mjs`、`e2e-dev110-sheet-slow-tap.mjs`、`e2e-dev112-ask-rename.mjs`，无 `e2e-m4a.mjs`；`ci.yml` 头注释也未列它。非 AC 缺口，但 M4-A 守卫目前只在本地跑；建议 @merge 按 DEV-83 模式加一步（`BILIMIND_E2E_STRICT=1`、`M4A_EVIDENCE_DIR=${{ runner.temp }}/m4a-evidence`，注意 `web smoke` 现超时 10 分钟，需评估预算）。
+- **O-3（Notion 无凭据入口）**：实例无 Notion app 时 `/app/notion` 隐藏「Pick pages in Notion」区、保留 export zip 入口（`v-if="available"`，有意降级且信息诚实）；Integrations 目录中 Notion 行仍存在并给出 `Bring pages in` 动作（20 项齐全）。
+- **O-4（unfurl 公网成功路径取证方式）**：本机有外网，`e2e` 用 `https://example.com/photosynthesis-article` 实测返回 422（上游 HTTP 404 → `That link could not be read (HTTP 404).`；探针 `example.com/article` 同因），说明出站抓取与失败映射真实工作；**成功提取 title/image/excerpt、embed 允许列表、重定向与 SSRF 矩阵**由 `m4-gaps.test.ts` 以 stub `unfurlFetch` 确定性覆盖（无外网依赖）。
+- **O-5（测试侧一致性）**：R5 落地后，`m3a-acceptance.test.ts` 的 HTML 守卫由 DEV-101 同步为「上传经提取后 201、内联附件节点仍 422」；`m4a-acceptance.test.ts` 的 13 条用例全为普通 `it`，无矛盾守卫残留（`pnpm test` 全绿）。
+- **O-6（首轮证据保留）**：首轮日志与截图（`docs/qa/m4a-evidence/` 根目录）保留为历史基线；终验证据在 `docs/qa/m4a-evidence/final-main/`。
 
-### D-3（P0，建议 owner @palette + @valve；与 DEV-88 设计基线 + DEV-89/90 重叠）— 设置页无 Integrations，官方 7 标签缺 5，深链接静默回落
+## 5. unknown 清单与获取方式（保持 unknown，不阻塞门槛）
 
-- **复现**：`/app/settings` 标签为 `AI key | Spending | Preferences | Local logs`（`overlay/app/pages/app/settings.vue:10-15`）；`/app/settings?section=integrations` 显示 AI key 内容（`active` 未命中时回落 `'keys'`，`settings.vue:18`）；`/app/connect` 中间件重定向到该 URL，落点非 Connected apps（截图 `20-settings-tabs.png`、`21-settings-integrations-fallback.png`）。
-- **期望**：设置含官方标签（Usage / Preferences / Integrations / Account / Plan & billing / API keys / Team）与 Integrations 清单（`integrations.json` 20 项 / 7 组：Moodle、Google Classroom、Timetable link、Teams、Google Calendar/Drive/Docs、Notion、Obsidian、Dropbox、YouTube、Khan Academy、Coursera、Quizlet、ChatGPT、Claude、OpenRouter/自有 key、Telegram、WhatsApp、Gmail）；未知 `section` 不应显示别的内容。
-- **实际**：无 Integrations 组件/路由；`section=integrations` 静默显示 AI key。
-- **建议**：@palette 按 DEV-88 设计落完整 Settings/Integrations；@valve 补 `/companion/mcp/connections`、Classroom 状态等后端路由；未知 section 给出明确空态/回退到默认标签（见 D-8）。
+- **U-1 `AC-SRC-08`（P1，真实账号连接集成）**：需 Operator 本人账号/授权逐一连接并执行核心动作。获取方式（详见 `docs/architecture/m4-third-party-integrations.md`「Configuration and how to obtain it」）：
+  - Google Classroom：Google Cloud 项目启用 Classroom API → OAuth consent → Web OAuth client（redirect `<origin>/api/companion/imports/classroom/callback`，scope `classroom.courses.readonly` + `classroom.coursework.me.readonly`）→ 配置预留的 `BILIMIND_GOOGLE_CLASSROOM_CLIENT_ID/SECRET/REDIRECT_URI`（OAuth 客户端尚未随本构建实现，需排期）。
+  - YouTube：启用 YouTube Data API v3 → 创建受限 API key → 设 `BILIMIND_YOUTUBE_API_KEY`（已实现，可即刻验证真实播放列表导入）。
+  - Moodle / Google Drive / Google Docs / Teams：当前为 hosted-only 入口（诚实说明）；真实连接需 Operator 账号 + 后端实现。
+- **U-2 `AC-SRC-13`（P1，消息类集成）**：需 Operator 的 Telegram bot token 与转发邮箱地址；DEV-94 文档明确属 M5 后端范围，当前入口在 Integrations 目录中为 hosted 说明。
+- **U-3 `AC-HOST-05`（P1）**：同 U-1（Google Drive / Classroom / Moodle 真实连接与导入）。
 
-### D-4（P0，建议 owner @valve（后端）+ @palette（入口）；与 DEV-89 重叠）— 第三方集成后端与入口缺失，失败态与同步无实现
+## 6. 证据索引（`docs/qa/m4a-evidence/final-main/`）
 
-- **复现**：`m4a-probe-run.txt`：`GET /companion/imports/classroom`、`POST …/connect`、`GET /companion/mcp/connections`、`POST /companion/imports/youtube`、`GET /companion/calendar/feed` 均 404；`POST /companion/imports/classroom/connect` 返回 404 `Not found.`（AC-SRC-09 要求清晰错误、保留入口、可重试）。Notion 是唯一有服务端回退的集成（503 + zip 门）。
-- **期望**：各官方集成入口/状态/未授权/认证失败/服务不可用/网络失败提示、保留入口与重试；连接状态（未连接/已连接/工作中/已检查/等待首次检查/停止工作）与 Sync now、自动同步；断开后停止访问并说明已导入数据。
-- **实际**：路由与 UI 均无；`connections` 集合仅能存 `kind/label/url/site_url/token/status/last_synced_at/error/meta`（`rules.ts` connections），无同步、无 token 获取/撤销、无状态检查；`Assistants.vue` 的 MCP 连接列表/断开调用无后端。
-- **建议**：按 DEV-89 契约先行逐项接入；Notion 部分（503 文案 + zip 回退）可作为其他集成失败态的实现范式（已由 `m4a-acceptance.test.ts` 与 `e2e-m4a.mjs` 守卫）。
-
-### D-5（P0，建议 owner @valve + @palette；创建课程缺口）— `AC-CRT-04` 文件夹建课整体缺失
-
-- **复现**：浏览器 `/app` → `+` → `Build from a folder` → 对话框标题 `Build from a folder isn't available yet`，正文 `This self-hosted build cannot build a course from a folder yet. Upload files or paste text instead.`（截图 `30-folder-unavailable.png`）；`POST /companion/folders/pick → 200 {"data":null}`（web host 无 `FolderDeps`，`handler.ts:254`）；`POST /companion/folders/upload` 404；`apps/web/src/main.ts` 不读取 `BILIMIND_IMPORT_ROOT`。
-- **期望**：浏览器上传文件夹 zip（≤50 MB、≤500 文件、深度 ≤4）或选择配置的服务端只读目录（`BILIMIND_IMPORT_ROOT`）建课；生成课程并保留每份资料与来源关联；拒绝路径穿越与 zip bomb。
-- **实际**：入口以诚实的「暂不可用」弹窗呈现（非死按钮，可转 Upload files）；无 zip 解析、无安全校验、无服务端目录、无来源映射。桌面 `overlay/shell/src/api/lessons/folder.ts` 的 `FolderDeps`（dialog/utilityProcess）未在 web 端替换（AC 元数据已标注）。
-- **建议**：由 @valve 在 Web host 提供 zip 上传 + 解包校验（复用引擎 ingest），@palette 接入口与进度/失败态；`it.fails` 的 `BILIMIND_IMPORT_ROOT` 守卫在实现后转正。
-
-### D-6（P1，建议 @wire 裁定 + @valve/@palette 执行）— HTML 资料被拒，与 `AC-SRC-04` 的类型清单冲突
-
-- **复现**：`POST /companion/items/upload` 上传 `lecture.html`（或内容为 HTML 的 `.txt`）→ 422 `We cannot attach that kind of file. PDFs, images, audio, video, Office documents, text and zip files are fine.`（`m4a-acceptance.test.ts` `it.fails`；截图 `40-composer-tray.png` 中 `page.html` 留在托盘显示该原因）。M3 既有守卫 `m3a-acceptance.test.ts:577` 明确断言 HTML/SVG 必须 422。
-- **期望**：`AC-SRC-04` 列出 HTML 为官方支持类型，要求「可上传、解析、预览/下载」。安全约束（同源不承载脚本型文件）与 AC 文本冲突。
-- **实际**：HTML 作为脚本型内容被拒，原因清晰；上传链路无 HTML 解析。
-- **建议**：@wire 裁定：以「文本提取后作为纯文本资料保存（`text/html` → 解析正文，不提供同源预览）」满足 AC，或在 AC 中把 HTML 标为不支持并说明；裁定前保留 422 守卫。
-
-### D-7（P2，janitor，建议 owner @valve）— `DropBar.vue` 与 `/api/materials` 为未接线/未实现路径
-
-- **复现**：`exported/app/components/materials/DropBar.vue:134-180` 向 `POST /api/materials` 提交，但该组件在 `exported/`+`overlay/` 无任何挂载点（全仓 grep 无引用）；路由探针 `POST /api/materials → 404`。
-- **期望**：无死代码或死路由；当前课程/笔记上传统一走 `/companion/items/upload`（`overlay/app/companion/upload.ts` + `repo.http.ts:107`）。
-- **实际**：组件与 `useMaterialQuota`（`GET /materials/quota`）仍留在导出树中，构成误导性半成品。
-- **建议**：@valve/@palette 确认无后续用途后按 janitor 清理（单 PR），或接入为真实材料库接口。
-
-### D-8（P3，建议 owner @palette）— 设置页未知 `section` 静默回落 AI key
-
-- **复现**：`/app/settings?section=integrations`（或任意未知值）渲染 AI key 内容（`overlay/app/pages/app/settings.vue:18` `active` 回落 `'keys'`）；`/app/connect` 重定向到此 URL（截图 `21-settings-integrations-fallback.png`）。
-- **期望**：未知 section 给出明确空态或回退到默认标签并规范 URL，不把别的内容当目标页展示。
-- **实际**：静默显示 AI key。
-- **建议**：@palette 在 D-3 落地时一并处理。
-
-## 4. 观察项与口径（不阻塞为独立缺陷）
-
-- **O-1（搜索入口口径）**：本构建 `/app` 下的实际全局搜索是 `CompanionPalette`（Ctrl+K / rail 搜索 / `/` / 手机搜索条，`layouts/companion.vue:40-47,149-152`），数据源为本地 store 的课程、主题、笔记/白板/文件/链接条目、截止、课程表、聊天与命令；`components/shell/SearchPalette.vue` + `useSearch.ts`（调用 `/api/search`）在本构建未挂载且热键在 `/app` 主动退让。`AC-SRC-01/02/03` 的元数据指向后者，建议 @wire 明确以哪个入口作为 AC 验收对象（见 D-1 建议）。
-- **O-2（Notion 无凭据时的入口）**：实例无 Notion app 凭据时 `/app/notion` 隐藏「Pick pages in Notion」区，只保留 export `.zip` 入口（`overlay/app/pages/app/notion.vue` `v-if="available"`）——这是有意的降级且信息诚实，不计为缺陷；若按 AC-SRC-07 要求「入口不删」，可在 Integrations 清单里保留 Notion 条目并显示「需配置」状态。
-- **O-3（connections 数据层）**：`connections` 集合支持 `kind` ics/moodle/email/teams、`status` ok/error/pending、`last_synced_at`、`error`、`meta`，`wire()` 去除 `token` 只回 `has_token`（`rows.ts:57-60`），可作为 DEV-89/90 的现成承载。
-- **O-4（上传安全口径）**：`files.ts:26-47` 按字节嗅探，拒绝 SVG/HTML（脚本型）；`MAX_UPLOAD_BYTES = 50 MiB`（`files.ts:9`）；PNG/JPEG/GIF/WebP/WAV/PDF/MP3/OGG/WebM/M4A/MP4/Office/ZIP/TXT/MD/CSV 可入。50 MB 超限文案存在（`handler.ts:366`），本轮未发超大文件。
-- **O-5（测试侧）**：`apps/web/test/m4a-acceptance.test.ts` 里针对 HTML 的 `it.fails` 与 M3 守卫（`m3a-acceptance.test.ts:577` 断言 HTML 422）在 D-6 裁定前形成双向约束：任一方改动都会触发另一侧失败，确保口径变更必须显式处理。
-
-## 5. unknown 清单与获取方式
-
-- **U-1 `AC-SRC-08`（P1）**：需 Operator 本人账号授权的集成（Moodle web service key/SSO；Google OAuth client + Classroom/Drive/Calendar 授权；Notion integration；Quizlet 导出文本等）。获取方式：Operator 在自托管实例配置对应凭据/授权（并在部署环境放行出网），随后按 AC 逐项执行 OAuth/粘贴链接/导入 zip/提供 key 与核心动作。**当前 main 入口与后端均未实现（D-3/D-4），账号就绪前记 unknown。**
-- **U-2 `AC-SRC-13`（P1）**：需 Operator 的 Telegram 账号与 bot token（及转发邮箱地址）。获取方式：Operator 提供 bot token 并在实例配置转发地址；当前 main 无入口/后端（D-4），记 unknown。
-- **U-3 `AC-HOST-05`（P1）**：同 U-1（Google Drive / Google Classroom / Moodle 真实连接并导入）。
-
-## 6. 证据索引（`docs/qa/m4a-evidence/`）
-
-- `m4a-acceptance-run.txt` — `vitest run test/m4a-acceptance.test.ts`：1 file · 6 passed | 7 expected fail (13)
-- `web-test-run.txt` — `TZ=UTC pnpm --filter @bilimind/web test`：8 files · 106 passed | 7 expected fail (113)
-- `e2e-m4a-run.txt` — `BILIMIND_E2E_STRICT=1 node apps/web/test/e2e-m4a.mjs`：27 PASS · 0 FAIL · 8 XFAIL · exit 0（含 0 外部请求、0 页面错误）
-- `m4a-probe-run.txt` — 14 条 M4-A 路由矩阵
-- 截图：`10-search-results.png`（搜索分组命中）、`20-settings-tabs.png`（4 标签）、`21-settings-integrations-fallback.png`（section 回落）、`30-folder-unavailable.png`（文件夹不可用对话框）、`40-composer-tray.png`（多文件托盘 + HTML 拒因）、`41-notes-uploads.png`（上传后 Notes）、`50-link-added-to-page.png`（链接已保存、无预览）、`60-notion-page.png`（zip 门）、`61-notion-imported.png`（导入结果）、`62-notion-repeat-import.png`（重复导入「already here」）
+- `m4a-acceptance-run.txt` — `vitest run test/m4a-acceptance.test.ts --reporter=verbose`：1 file · **13 passed (13)**
+- `e2e-m4a-run.txt` — `BILIMIND_E2E_STRICT=1 node apps/web/test/e2e-m4a.mjs`：**61 PASS · 0 FAIL · 0 XFAIL · exit 0**（含 0 外部请求、0 页面错误）
+- `e2e-m1-run.txt` — `e2e-m1.mjs`：**30 PASS · 0 FAIL · exit 0**
+- `pnpm-test-run.txt` — `TZ=UTC pnpm test`：core 58 / player 73 / engine 224 (+3 skipped) / cli 12 / companion 315 / web 305，全通过
+- `typecheck-run.txt` — `pnpm typecheck`：6 包 Done
+- `m4a-probe-run.txt` — 终验路由矩阵（`GET /search 200`、`links/unfurl` 422（SSRF/上游 404）、`imports/classroom 200`、`mcp/connections 200`、`folders/upload 422 file_required`、`folders/pick 200 null`、`/materials 404`（D-7 停放））
+- `e2e-m4-settings-run.txt` — 补充：`e2e-m4-settings.mjs` **80 PASS · 0 FAIL**
+- 截图（15 张）：`10-search-results.png`、`11-search-block-anchor.png`、`12-search-scope.png`、`20-settings-tabs.png`、`21-settings-integrations.png`、`30-folder-dialog.png`、`31-folder-ready.png`、`32-folder-built.png`、`33-folder-materials.png`、`40-composer-tray.png`、`41-notes-uploads.png`、`50-link-added-to-page.png`、`60-notion-page.png`、`61-notion-imported.png`、`62-notion-repeat-import.png`
+- 首轮历史证据：`docs/qa/m4a-evidence/{m4a-acceptance-run,e2e-m4a-run,m4a-probe-run,web-test-run}.txt` 与 10 张截图（根目录保留）。
 
 ## 7. 守卫落点与后续
 
-- **回归/E2E 守卫**（本 PR，不改产品代码）：
-  - `apps/web/test/m4a-acceptance.test.ts` — API 级：6 通过（当前可用行为）+ 7 `it.fails`（M4 缺口，DEV-88/89/90 落地后转 `it`）。
-  - `apps/web/test/e2e-m4a.mjs` — 浏览器级：27 项检查 + 8 条 XFAIL 缺口守卫；strict 模式 SKIP 即失败；暂未加入 `.github/workflows/ci.yml` 的 `web smoke`（待 DEV-88/89/90 合入、缺口转 XPASS/普通 check 后按 DEV-83 模式接门）。
-  - `apps/web/test/m4a-probe.mjs` — 只读路由矩阵，便于复验时对比前后状态。
-- **复验计划**：DEV-88/89/90 及后续修复合入 main 后，@filter 在本包执行：`it.fails` / XFAIL 逐条转正 → 重跑 `m4a-acceptance` / `e2e-m4a` / 全量 web 测试 → 按 U-1..U-3 获取账号后补验 P1 三项 → 更新本报告矩阵与门槛结论（M4-A 门槛达成需 17 条全部通过或 Operator 接受 unknown）。
-- **本包门槛结论**：**未达成**（main `46399f7`）；主缺口集中在搜索服务端/内容块、链接 unfurl、Integrations 设置与后端、文件夹建课，均与并行中的 DEV-88/89/90 范围对应；待其落地后复验。
+- **守卫**（均在 main；本 PR 新增 2 项 e2e 检查）：
+  - `apps/web/test/m4a-acceptance.test.ts` — 13/13 通过，0 `it.fails`。
+  - `apps/web/test/e2e-m4a.mjs` — 61 PASS，0 XFAIL；失败态 + `Try again` 守卫为本 PR 新增。
+  - `apps/web/test/m4a-probe.mjs` — 只读路由矩阵（本轮输出见 §6）。
+  - `apps/web/test/e2e-m4-settings.mjs`、`m4-gaps.test.ts`、`folders.test.ts`、`integrations.test.ts` — 既有 M4 守卫，全部通过。
+- **后续**：
+  1. **@wire**：裁定 `AC-SRC-10` 自动同步子项（收窄 v2 或新增后台定时同步）——O-1；裁定后 M4-A 门槛转「达成」。
+  2. **@merge**：合并本 PR（仅报告/测试/证据）；评估 `e2e-m4a` 入 `web smoke` 的 follow-up（O-2）。
+  3. **Operator**：按 §5 提供账号/凭据后可补验 `AC-SRC-08/13/HOST-05`（保持 unknown）。
+  4. **停放项**：DEV-100（D-7 `/materials` 死路径）、DEV-113、DEV-116 已在 backlog，不阻塞门槛。
+- **本包门槛结论**：**未完全达成（仅余 AC-SRC-10 自动同步子项待裁定；其余 16 条无缺口——13 通过 + 3 P1 unknown）**；缺陷 D-1..D-6、D-8 已关闭，D-7 停放。
