@@ -10,6 +10,7 @@
 
 - 运维 runbook（备份、恢复、回滚的完整操作细节）：[runbooks/self-hosted-web.md](runbooks/self-hosted-web.md)
 - M1 部署演练记录：[runbooks/drills/2026-12-23-m1-deploy-drill.md](runbooks/drills/2026-12-23-m1-deploy-drill.md)
+- 最终交付演练记录（部署、备份恢复、v2→v3 升级与回滚）：[runbooks/drills/2026-12-25-final-delivery-drill.md](runbooks/drills/2026-12-25-final-delivery-drill.md)
 - M5 分享与单用户接口契约：[api/m5-shares-and-single-user.md](api/m5-shares-and-single-user.md)
 - M5 长任务契约：[api/jobs.md](api/jobs.md)
 - M5 设计基线：[design/m5-hosted-surfaces-baseline.md](design/m5-hosted-surfaces-baseline.md)
@@ -500,9 +501,9 @@ BILIMIND_VERIFY_PASSWORD='<你的密码>' deploy/scripts/verify.sh https://<你�
 
 ```text
 checksum ok: bilimind-backup-20261223T115754Z.tar.gz
-backup verified: {"ok":true,"integrity":"ok","user_version":0,"stats":{"rows":22,"records":28,"sessions":2}}
+backup verified: {"ok":true,"integrity":"ok","user_version":3,"stats":{"rows":22,"records":28,"sessions":2}}
 restore ok; previous data kept in /data/backups/pre-restore-20261223T115801Z
-{"ok":true,"integrity":"ok","user_version":0,"stats":{"rows":22,"records":28,"sessions":2}}
+{"ok":true,"integrity":"ok","user_version":3,"stats":{"rows":22,"records":28,"sessions":2}}
 ```
 
 - **验收日志**：`logs/acceptance.jsonl` 是实例的实时追加记录，恢复不会回滚它。备份之后写入的事件（含 `backup full ok`）保留，`restore full ok` 追加在其后。只有数据根还没有日志（新环境）时才装入归档内的 `logs/`；恢复前的日志副本在 `pre-restore-<UTC>/logs/`。
@@ -587,7 +588,7 @@ deploy/scripts/rollback.sh --to-image <旧版本tag> --restore /data/backups/<�
 
 ## 下一步
 
-- 运维细节与演练记录：[runbook](runbooks/self-hosted-web.md) · [2026-12-23 M1 部署演练](runbooks/drills/2026-12-23-m1-deploy-drill.md)
+- 运维细节与演练记录：[runbook](runbooks/self-hosted-web.md) · [2026-12-23 M1 部署演练](runbooks/drills/2026-12-23-m1-deploy-drill.md) · [2026-12-25 最终交付演练](runbooks/drills/2026-12-25-final-delivery-drill.md)
 - 产品范围与验收：[PRD](product/bilimind-self-hosted-web-prd.md) · [验收标准](product/bilimind-self-hosted-web-acceptance-criteria.md)
 - M5 接口与设计：[分享与单用户契约](api/m5-shares-and-single-user.md) · [长任务契约](api/jobs.md) · [M5 设计基线](design/m5-hosted-surfaces-baseline.md) · [M5-A 验收报告](qa/m5a-acceptance-report.md) · [M5-B 验收报告](qa/m5b-acceptance-report.md)
 - 架构与决策：[架构方案](architecture/self-hosted-web.md) · [ADR-001](adrs/001-self-hosted-web-architecture.md) · [ADR-009](adrs/009-q3-capability-boundary-m5-acceptance.md)（Q3 能力边界）· [ADR 索引](adrs/README.md) · [RFC-0001](rfcs/0001-self-hosted-web-architecture.md)
