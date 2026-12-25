@@ -1,0 +1,31 @@
+PASS signed-out deep link redirects to /login with next  http://127.0.0.1:65507/login?next=/app/settings?section=logs
+PASS login page shows self-hosted identity, source link and AGPL-3.0
+PASS login page states single-user account and has no sign-up link
+PASS wrong password is rejected with a clear message and stays on /login
+PASS login returns to the deep link and Local logs lists real events
+PASS Local logs states logs stay on the server and never record keys or messages
+PASS log export returns a JSONL attachment with the recorded events
+PASS log export never contains the password or a bearer token
+PASS Export logs button downloads a named jsonl file and confirms it  bilimind-logs-2026-12-25.jsonl
+PASS fresh Today shows the Get set up checklist
+PASS fresh Today shows the sample course, page and whiteboard
+PASS theme switch applies and persists across a reload  system -> dark
+PASS attach menu offers Build from a folder (no unavailable badge)
+PASS folder dialog offers a .zip upload and states the limits  Build from a folder Turn a folder of PDFs, slides, notes or pages into a course. Server folders aren't available on this instance. BILIMIND_
+PASS an unconfigured server import root is stated honestly, with no dead server control
+PASS Esc closes the folder dialog and returns focus to +  Add files, notes, links and more
+PASS About this instance declares unofficial self-hosted status, license and version
+PASS language switch to es applies and persists across a reload
+PASS device B signed out is sent to /login?next=/app
+PASS phone viewport has no horizontal scroll and a bottom navigation bar  {"overflow":false,"bottomNav":true}
+PASS device B sees the same sample course as device A
+PASS a change made on device B is visible on device A after reload
+PASS sign out revokes the old token
+PASS every protected /api/* route answers 401 without a session  {"/api/auth/me":401,"/api/companion/bootstrap":401,"/api/companion/spending":401,"/api/credentials":401,"/api/logs":401,"/api/logs/export":401,"/api/companion/ask":401}
+PASS single-user instance refuses sign-up and password reset
+PASS /api/health stays public
+PASS browser Back after sign out lands on /login, not the app
+PASS direct visit to /app after sign out is sent to /login
+PASS login page at 320px has no horizontal scroll
+PASS page made zero requests to any host other than the instance
+e2e-m1: all checks passed
