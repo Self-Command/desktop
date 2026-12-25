@@ -2,10 +2,10 @@
 // built player template with its object images inlined, so the one HTML file opens from disk with the server gone.
 // Read-only: every request reads the current rows and writes nothing.
 import {
-  ARCHETYPES, BLOCK_TYPES, CODE_LANGUAGES, ENABLED_TYPES, MARKS, PAYLOAD_SCHEMAS, AssessmentItemSchema, CourseBlockSchema,
+  ARCHETYPES, BLOCK_TYPES, CARRIES_ASSESSMENTS, CODE_LANGUAGES, ENABLED_TYPES, MARKS, PAYLOAD_SCHEMAS, AssessmentItemSchema, CourseBlockSchema,
   courseJsonForHtml, injectCourse, isEnabledType, validateCourse,
 } from '@bilimind/core'
-import type { EnabledBlockType } from '@bilimind/core'
+import type { BlockType } from '@bilimind/core'
 import { normaliseItem } from '@bilimind/engine/normalise/assessment'
 import { normalisePayload } from '@bilimind/engine/normalise/blocks'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -101,7 +101,7 @@ function mapAssessments(store: Store, node: Rec, block: Rec, ids: Map<number, st
   return out
 }
 
-function mapBlockPayload(type: EnabledBlockType, raw: unknown, language: string): unknown | null {
+function mapBlockPayload(type: BlockType, raw: unknown, language: string): unknown | null {
   const direct = PAYLOAD_SCHEMAS[type].safeParse(raw)
   if (direct.success) return raw
   const repaired = normalisePayload(type, raw, { language }).payload
@@ -140,7 +140,7 @@ export function buildOfflineCourse(store: Store, subject: Raw, course: Rec | nul
       if (!isEnabledType(type)) continue
       const payload = mapBlockPayload(type, raw.payload ?? {}, language)
       if (payload === null) continue
-      const carries = ['quiz', 'project', 'code'].includes(type)
+      const carries = CARRIES_ASSESSMENTS.includes(type as BlockType)
       const assessments = carries ? mapAssessments(store, node, raw, assessIds) : []
       const title = typeof (payload as Raw).title === 'string' && (payload as Raw).title.trim() ? String((payload as Raw).title).trim() : null
       const block = { id: `b${blocks.length + 1}`, type, title, cites: [], payload, assessments }

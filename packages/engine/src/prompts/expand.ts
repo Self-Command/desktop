@@ -4,8 +4,8 @@
 // resource, exam) are cut from the catalogue and the schema enum, so the model never emits them; the optional
 // menu is filtered to the enabled set; `--only <type>` may ADD a missing block, not only rewrite one.
 import {
-  ASSESSMENT_BIAS, ASSESSMENT_KINDS, BLOOM, DISABLED_TYPES, ENABLED_TYPES, GRADERS, HIGHER_ORDER, TEST, TRACK, WRITING_NOTE,
-  optionalFormats,
+  ASSESSMENT_BIAS, ASSESSMENT_KINDS, BLOOM, GRADERS, HIGHER_ORDER, TEST, TRACK, WRITING_NOTE,
+  disabledBlockTypes, enabledBlockTypes, optionalFormats,
 } from '@bilimind/core';
 import type { Archetype, Assessment, BlockType, Chunk, CourseBrief, Mark, Track } from '@bilimind/core';
 import { GROUNDING_RULES, HOUSE_STYLE, assemble, clarificationTranscript, courseBrief, edit, limit, materialExcerpts, php } from './support.ts';
@@ -33,7 +33,7 @@ export function removeCatalogueEntry(catalogue: string, type: string): string {
 /** PAYLOAD_CATALOGUE, verbatim minus the disabled types (HACKATHON, engine-port §3.5 trims). */
 export function payloadCatalogue(): string {
   let t = php('ExpandNodePrompt.payloadCatalogue.0');
-  for (const type of DISABLED_TYPES) t = removeCatalogueEntry(t, type);
+  for (const type of disabledBlockTypes()) t = removeCatalogueEntry(t, type);
   return t;
 }
 
@@ -58,7 +58,7 @@ export function nodeBrief(n: NodeForPrompt, mandatory: readonly BlockType[], all
   const a = n.archetype;
   L.push('', `- ARCHETYPE: \`${a}\` — this node is one where ${TEST[a]}.`, `- WRITING THIS ARCHETYPE WELL: ${WRITING_NOTE[a]}`);
   let kinds = [...ASSESSMENT_BIAS[a]];
-  let optional = optionalFormats(a).filter(t => (ENABLED_TYPES as readonly string[]).includes(t));   // HACKATHON: enabled set only
+  let optional = optionalFormats(a).filter(t => enabledBlockTypes().includes(t));   // enabled set only
   const offersCode = optional.includes('code');
   if (!allowsCode) { kinds = kinds.filter(k => k !== 'code'); optional = optional.filter(t => t !== 'code'); }
   L.push(`- ASSESSMENT KINDS THAT SUIT IT: ${kinds.join(', ')}`);
@@ -191,7 +191,7 @@ export const assessmentSchema = (higherOrderOnly = false) => ({
   },
 });
 
-export const expandSchema = (enabled: readonly BlockType[] = ENABLED_TYPES) => ({
+export const expandSchema = (enabled: readonly BlockType[] = enabledBlockTypes()) => ({
   type: 'object', required: ['blocks'],
   properties: {
     blocks: {
