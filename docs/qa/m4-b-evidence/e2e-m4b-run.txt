@@ -1,4 +1,4 @@
-PASS AC-SET-08 web settings shows the seven official tabs plus Spending and Local logs  Usage | Spending | Preferences | Integrations | Account | Plan & billing | API keys | Team | Local logs
+﻿PASS AC-SET-08 web settings shows the seven official tabs plus Spending and Local logs  Usage | Spending | Preferences | Integrations | Account | Plan & billing | API keys | Team | Local logs
 PASS AC-SET-08 /app/settings defaults to Usage on the web host
 PASS AC-SET-12 Usage shows the empty-ledger state honestly ($0.00, no fake plan or credits)  Settings Usage Spending Preferences Integrations Account Plan & billing API keys Team Loca
 PASS AC-SET-12 settings → Usage shows the real ledger: today, daily cap and percent of limit  bar=25
@@ -24,14 +24,14 @@ PASS AC-SET-11 custom provider validation names the missing fields without a req
 PASS AC-SET-11 a bilimind.com base URL is refused client-side before any request
 PASS AC-SET-11 saving a custom provider succeeds through the real host  status=201
 PASS AC-SET-11 saved custom provider shows host, fast/smart models and last four, never the full key  Settings Usage Spending Preferences Integrations Account Plan & billing API keys Team Local logs This computer has no sy
-PASS AC-SET-11 the stored custom credential is active with base_url and models, key only as last four  {"id":3,"provider":"custom","label":"E2E custom","last_four":"5b4a","active":true,"created_at":"2026-12-25T00:14:53.727Z","last_used_at":null,"base_url":"http://127.0.0.1:9/v1","models":{"fast":"e2e-fast","smart":"e2e-smart"}}
+PASS AC-SET-11 the stored custom credential is active with base_url and models, key only as last four  {"id":3,"provider":"custom","label":"E2E custom","last_four":"5b4a","active":true,"created_at":"2026-12-25T01:31:15.716Z","last_used_at":null,"base_url":"http://127.0.0.1:9/v1","models":{"fast":"e2e-fast","smart":"e2e-smart"}}
 PASS AC-SET-11 the acceptance log never contains the custom key
 PASS AC-SET-05 Integrations lists the 20 official entries in 7 groups  rows=20 groups=7
 PASS AC-SET-05 hosted integrations show the honest self-hosted state  Moodle Courses, files by week, assignments, quizzes and grades, kept current Not available on this s
 PASS AC-SET-05 Integrations search filters the directory
 PASS AC-SET-05 ?open=chatgpt opens the hosted-limit sheet without fake Connect controls
 PASS AC-HOST-04 calendar sheet keeps the official explanation
-PASS AC-HOST-04 the settings page generates a personal .ics link  http://127.0.0.1:62251/api/companion/feed/<token>
+PASS AC-HOST-04 the settings page generates a personal .ics link  http://127.0.0.1:54214/api/companion/feed/<token>
 PASS AC-HOST-04 the generated link serves a calendar with the seeded deadline without a session
 PASS AC-HOST-04 "Make a new link" rotates the link and the old one stops working at once  old=404 new=200
 PASS AC-HOST-04 the calendar row shows Link made / Manage after the link exists
@@ -89,14 +89,15 @@ PASS AC-SET-02 reading settings expose text size, typeface, width and background
 PASS AC-SET-02 reading settings save to the account and persist across reload  scale=1.05 dialog=Text size 105% A A Typeface Sans Serif Width Norma
 PASS AC-SET-02 sidebar collapse is remembered across reload  null -> closed -> closed
 PASS AC-SET-01 Preferences carries language, theme, time zone, date format and reading preferences
-PASS AC-DATA-04 an upload from the course lands on disk and is listed in the course materials  id=24578d96-6edd-4839-a1aa-3ffcf117ce85 subject=763b605c-80c7-4b3d-b713-89f2c25f4a44
+PASS AC-DATA-04 an upload from the course lands on disk and is listed in the course materials  id=0cb9939e-a809-4e16-b4ed-7afff812d8be subject=cd4f2ee6-90ff-42af-9947-d0705a732f8d
 PASS AC-DATA-04 the uploaded file is previewable/downloadable at its file URL from the browser  {"status":200,"bytes":70}
 PASS AC-DATA-04 upload is still listed after a reload
 PASS AC-SET-09 the account menu offers Settings and Sign out (Delete account lives in Settings → Account)
 PASS AC-SET-09 sign out clears the session and revokes the old token
 PASS AC-DATA-04 upload is still listed after sign-out and sign-in
-PASS AC-DATA-08 a failed upload shows a visible error, creates no item row and never reports success
+PASS AC-DATA-08 a failed upload shows the real storage message and hint, creates no item row and never reports success  500 storage_io: Check the disk and the data directory, then try again.
 PASS AC-DATA-08 retrying the upload after the storage recovers succeeds
+PASS AC-DATA-08 a non-storage 500 keeps the existing fallback copy and creates no item row
 PASS browser made zero requests to any host other than the instance
 PASS no uncaught page errors during the run
 PASS host acceptance log shows no egress to bilimind.com
@@ -104,7 +105,7 @@ PASS AC-EXP-09 phone browser can export/download a page (Markdown) with no dead 
 PASS AC-EXP-09 phone browser downloads the course calendar (.ics) from the course menu  Learning how to learn – calendar.ics
 PASS AC-EXP-09 phone settings (Usage and Preferences) has no horizontal overflow  usage=false prefs=false
 PASS tablet settings page has no horizontal overflow
-PASS AC-EXP-04/05 Full backup in Settings downloads a real backup zip with manifest, DB, uploads, config and logs, no secrets  bilimind-backup-20261225T001541Z.zip entries=6 format=bilimind-backup/1
+PASS AC-EXP-04/05 Full backup in Settings downloads a real backup zip with manifest, DB, uploads, config and logs, no secrets  bilimind-backup-20261225T013215Z.zip entries=6 format=bilimind-backup/1
 PASS AC-HOST-03 /api/data/status reports the schema and stored backup after the UI backup  {"schema":1,"backups":1,"active":null}
 PASS setup: data changed after the backup
 PASS AC-EXP-08 a bad backup shows a clear restore error, keeps the dialog and leaves live data untouched
