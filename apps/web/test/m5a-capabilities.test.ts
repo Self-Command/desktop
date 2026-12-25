@@ -437,6 +437,10 @@ describe('illustrations: trigger state machine, files, ledger, cap and retry', (
     await api('PUT', '/api/companion/spending/caps', { run_usd: 1, day_usd: 0.01 })
     const capped = await api('POST', `/api/blocks/${block2.id}/illustration`)
     expect(capped.json).toMatchObject({ state: 'unavailable', reason: 'plan_cap' })
+    // The message names the limit and the amount already spent the right way round (D-3).
+    expect(capped.json.message).toContain('limit is $0.01')
+    expect(capped.json.message).toContain('$0.0387 is already spent today')
+    expect(capped.json.message).toContain('this picture costs $0.0387')
     expect(capped.json.message).toMatch(/spending limit/i)
   })
 
@@ -579,6 +583,40 @@ describe('block types: exam and illustration enabled in the web build; voice blo
     expect(illustration.payload).toMatchObject({ subject: 'A labelled cross-section of a plant cell', intent: 'depiction' })
     expect(illustration.payload.points[0]).toMatchObject({ label: 'Cell wall' })
     // TTS/STT are off: no voice block is generated (no dead audio or speaking blocks).
+    expect(node.blocks.map((b) => b.type)).not.toContain('audio')
+    expect(node.blocks.map((b) => b.type)).not.toContain('speaking')
+    expect(node.blocks.map((b) => b.type)).not.toContain('dialogue')
+  })
+
+  it('a text-only preset never reports TTS/STT/image generation ready, even switched on, and writes no voice blocks', async () => {
+    const { api, h, token } = await start({}, { preset: true })
+    const before = (await api('GET', '/api/capabilities')).json.data.capabilities
+    for (const id of ['tts', 'stt', 'image_generation'] as const) expect(before[id]).toMatchObject({ enabled: false, status: 'disabled', reason: 'disabled' })
+    const on = await api('PUT', '/api/capabilities', { tts: { enabled: true }, stt: { enabled: true }, image_generation: { enabled: true } })
+    expect(on.status).toBe(200)
+    for (const id of ['tts', 'stt', 'image_generation'] as const) {
+      const cap = on.json.data.capabilities[id]
+      expect(cap).toMatchObject({ enabled: false, configured: true, status: 'not_configured', reason: 'text_only_provider', model: null })
+      expect(cap.message).toMatch(/text-only/i)
+    }
+    const voices = await api('GET', '/api/audio/voices')
+    expect(voices.status).toBe(503)
+    expect(voices.json).toMatchObject({ code: 'capability_not_configured', capability: 'tts', reason: 'text_only_provider', retryable: false })
+    const tts = await api('POST', '/api/audio/tts', { text: 'Read this aloud.' })
+    expect(tts.status).toBe(503)
+    expect(tts.json).toMatchObject({ capability: 'tts', reason: 'text_only_provider' })
+    const form = new FormData()
+    form.set('audio', new File([new Uint8Array(Buffer.from('webm-bytes'))], 'clip.webm', { type: 'audio/webm' }))
+    const trans = await call(h.base, 'POST', '/api/speech/transcribe', { token, body: form })
+    expect(trans.status).toBe(503)
+    expect(trans.json).toMatchObject({ code: 'capability_not_configured', capability: 'stt', reason: 'text_only_provider' })
+    const { blockId } = seedIllustration(h)
+    const draw = await api('POST', `/api/blocks/${blockId}/illustration`)
+    expect(draw.status).toBe(200)
+    expect(draw.json).toMatchObject({ state: 'unavailable', reason: 'disabled' })
+    expect(draw.json.message).toMatch(/text-only/i)
+    // The writer follows the same gate: no audio/speaking/dialogue block is emitted for a text-only service.
+    const node = await expand(api, h, await seedNode(h, 'light'))
     expect(node.blocks.map((b) => b.type)).not.toContain('audio')
     expect(node.blocks.map((b) => b.type)).not.toContain('speaking')
     expect(node.blocks.map((b) => b.type)).not.toContain('dialogue')

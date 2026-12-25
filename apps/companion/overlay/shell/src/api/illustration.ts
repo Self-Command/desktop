@@ -19,6 +19,7 @@ const MAX_IMAGE_BYTES = 15 * 1024 * 1024
 const EXT_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }
 const RETRY_AFTER_S = 3
 const round6 = (n: number): number => Math.round(n * 1e6) / 1e6
+const usd = (n: number): string => `$${Math.round(n * 10_000) / 10_000}`
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
 
 interface IllustrationMeta {
@@ -296,7 +297,7 @@ export function createIllustration(deps: IllustrationDeps) {
     if (today + priceUsd > caps.dayUsd) {
       return json({
         state: 'unavailable', reason: 'plan_cap',
-        message: `Drawing this picture would cross today's spending limit ($${caps.dayUsd.toFixed(2)} spent today: $${today.toFixed(2)}). Raise the daily limit in Settings → Spending, or wait until it resets at midnight UTC.`,
+        message: `Drawing this picture would cross today's spending limit: ${usd(today)} is already spent today, the limit is ${usd(caps.dayUsd)}, and this picture costs ${usd(priceUsd)}. Raise the daily limit in Settings → Spending, or wait until it resets at midnight UTC.`,
         allowance,
       })
     }

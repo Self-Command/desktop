@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  DISABLED_TYPES, ENABLED_TYPES, PAYLOAD_SCHEMAS, disabledBlockTypes, enableBlockTypes, enabledBlockTypes,
+  BLOCK_META, DISABLED_TYPES, ENABLED_TYPES, PAYLOAD_SCHEMAS, disabledBlockTypes, enableBlockTypes, enabledBlockTypes,
   isEnabledType, payloadIssues, resetEnabledBlockTypes,
 } from '../src/blocks.ts'
+import { BLOCK_TYPES } from '../src/types.ts'
 
 afterEach(() => resetEnabledBlockTypes())
 
@@ -39,6 +40,8 @@ describe('runtime-enabled block types (M5)', () => {
 
   it('has a schema for every block type and parses the five Phase-2 payloads', () => {
     expect(Object.keys(PAYLOAD_SCHEMAS).sort()).toEqual([...ENABLED_TYPES, ...DISABLED_TYPES].sort())
+    // Presenter metadata covers all 27 types, so a CourseBlock['type'] can always index it (player D-1).
+    expect(Object.keys(BLOCK_META).sort()).toEqual([...BLOCK_TYPES].sort())
     const resource = { resource_id: 1, title: 'Mitosis', url: 'https://example.org/mitosis', kind: 'article', provider: 'web', why: 'Shows the phases.' }
     expect(PAYLOAD_SCHEMAS.video.safeParse({ items: [{ ...resource, kind: 'video' }], start_seconds: 42 }).success).toBe(true)
     expect(PAYLOAD_SCHEMAS.resource.safeParse({ items: [resource], note: 'Read first.' }).success).toBe(true)

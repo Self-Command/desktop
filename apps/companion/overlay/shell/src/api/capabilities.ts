@@ -42,6 +42,11 @@ const TTS_MODEL = 'tts-1'
 const STT_MODEL = 'whisper-1'
 const IMAGE_MODEL = 'gpt-image-1'
 const IMAGE_SIZE = '1024x1024'
+const NEEDS_ENDPOINT: Record<Exclude<CapabilityId, 'vision'>, string> = {
+  tts: 'speech synthesis (/audio/speech)',
+  stt: 'speech transcription (/audio/transcriptions)',
+  image_generation: 'image generation (/images/generations)',
+}
 const SETTINGS_SWITCH = { route: '/app/settings?section=keys', label: 'AI service settings' }
 const SPENDING_SWITCH = { route: '/app/settings?section=spending', label: 'Spending settings' }
 
@@ -107,10 +112,15 @@ export function createCapabilities(deps: CapabilityDeps) {
     writeFileAtomic(file, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 })
   }
 
-  const effectiveEnabled = (id: CapabilityId, cfg: StoredConfig, key: KeyState): boolean => {
-    if (id === 'vision') return cfg.vision.enabled === null ? key.state === 'ok' && key.config.provider === 'custom' : cfg.vision.enabled
+  /** Whether the switch is on (vision's `null` means auto: on for a custom service). */
+  const storedEnabled = (id: CapabilityId, cfg: StoredConfig, key: KeyState): boolean => {
+    if (key.state !== 'ok') return false
+    if (id === 'vision') return cfg.vision.enabled === null ? key.config.provider === 'custom' : cfg.vision.enabled
     return cfg[id].enabled
   }
+  /** The capability the host will actually use: a text-only preset never counts as enabling TTS/STT/image generation. */
+  const effectiveEnabled = (id: CapabilityId, cfg: StoredConfig, key: KeyState): boolean =>
+    storedEnabled(id, cfg, key) && (id === 'vision' || (key.state === 'ok' && key.config.provider === 'custom'))
 
   const modelFor = (id: CapabilityId, cfg: StoredConfig, key: KeyState): string | null => {
     if (key.state !== 'ok') return null
@@ -134,6 +144,7 @@ export function createCapabilities(deps: CapabilityDeps) {
   function statusOf(id: CapabilityId, cfg: StoredConfig, key: KeyState) {
     const label = LABEL[id]
     const configured = key.state === 'ok'
+    const stored = storedEnabled(id, cfg, key)
     const enabled = effectiveEnabled(id, cfg, key)
     const provider = key.state === 'ok' ? providerLabel(key.config.provider) : null
     let status: CapabilityStatusValue = 'ready'
@@ -154,10 +165,18 @@ export function createCapabilities(deps: CapabilityDeps) {
       message = `Your active AI service (${provider}) is treated as text-only by default. Enable image reading in Settings once you have picked a vision-capable model, or switch to a custom service that supports images.`
       hint = 'Settings → AI key: choose a model or service that reads images, then turn on Reading images.'
       sw = SETTINGS_SWITCH
-    } else if (!enabled) {
+    } else if (!stored) {
       status = 'disabled'
       reason = 'disabled'
       message = `${label} is turned off here. Turn it on in Settings to use it.`
+      sw = SETTINGS_SWITCH
+    } else if (id !== 'vision' && key.state === 'ok' && key.config.provider !== 'custom') {
+      // The presets are text-only providers: TTS, STT and image generation never report ready for them, even
+      // when their switch was set — the endpoint would 404 and the writer would emit dead voice blocks.
+      status = 'not_configured'
+      reason = 'text_only_provider'
+      message = `${label} needs a service that offers ${NEEDS_ENDPOINT[id]}; your active AI service (${provider}) is treated as text-only. Switch to a custom service that supports it, then enable ${label} in Settings.`
+      hint = 'Settings → AI key: add a custom OpenAI-compatible service that offers this capability.'
       sw = SETTINGS_SWITCH
     }
     return {
@@ -169,7 +188,7 @@ export function createCapabilities(deps: CapabilityDeps) {
       reason,
       message,
       hint,
-      model: enabled && configured ? modelFor(id, cfg, key) : null,
+      model: status === 'ready' ? modelFor(id, cfg, key) : null,
       editable: true,
       switch: sw,
       ...(id === 'tts' ? { config: { model: cfg.tts.model || TTS_MODEL, voice: cfg.tts.voice || DEFAULT_VOICES[0]!.value, voices: cfg.tts.voices.length ? cfg.tts.voices : DEFAULT_VOICES } } : {}),

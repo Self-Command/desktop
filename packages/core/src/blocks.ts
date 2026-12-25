@@ -43,8 +43,10 @@ export const blockComponentName = (t: string): string =>
 /**
  * Learner-facing chrome per type (player-design.md §5.0): eyebrow text, sprite icon, whether it is a task
  * (lime icon tile), and how narration treats it. Never show the type id itself on screen.
+ * Covers every BlockType — including the Phase-2 types a host may enable at runtime — so indexing by a
+ * `CourseBlock['type']` is always defined.
  */
-export const BLOCK_META: Record<EnabledBlockType, { eyebrow: string; icon: string; task: boolean; voice: 'read' | 'partial' | 'silent' }> = {
+export const BLOCK_META: Record<BlockType, { eyebrow: string; icon: string; task: boolean; voice: 'read' | 'partial' | 'silent' }> = {
   explainer:       { eyebrow: '',                     icon: 'i-book',    task: false, voice: 'read' },
   example:         { eyebrow: 'Example',              icon: 'i-file',    task: false, voice: 'read' },
   analogy:         { eyebrow: 'Think of it like this', icon: 'i-bulb',   task: false, voice: 'read' },
@@ -67,6 +69,11 @@ export const BLOCK_META: Record<EnabledBlockType, { eyebrow: string; icon: strin
   misconception:   { eyebrow: 'Common mix-up',        icon: 'i-warning', task: false, voice: 'partial' },
   audio:           { eyebrow: 'Listen',               icon: 'i-speaker', task: false, voice: 'read' },
   reflection:      { eyebrow: 'Think about it',       icon: 'i-spark',   task: true,  voice: 'read' },
+  illustration:    { eyebrow: 'Illustration',         icon: 'i-image',   task: false, voice: 'partial' },
+  exam:            { eyebrow: 'Exam',                 icon: 'i-quiz',    task: true,  voice: 'silent' },
+  annotated_media: { eyebrow: 'Annotated image',      icon: 'i-image',   task: false, voice: 'partial' },
+  video:           { eyebrow: 'Watch',                icon: 'i-video',   task: false, voice: 'silent' },
+  resource:        { eyebrow: 'Go deeper',            icon: 'i-link',    task: false, voice: 'silent' },
 };
 
 // ---------- payload schemas (thresholds = the normaliser's drop rules, engine-port §4 table) ----------
