@@ -85,6 +85,9 @@ const sttBlocked = computed(() => {
   return gate.state === 'blocked' ? gate.capability : null
 })
 
+/** Until the capability read settles, gated controls stay off the page: no flash of buttons that vanish when STT is off. */
+const sttPending = computed(() => !caps.state.loaded && !caps.state.error)
+
 const notice = computed(() => {
   const view = sttBlocked.value
   if (!view) return null
@@ -98,7 +101,7 @@ const notice = computed(() => {
 
 /** A transcript already on the item and STT ready: writing it again is one press away (AC-AI-15). */
 const canTranscribeAgain = computed(
-  () => web.value && !sttBlocked.value && !webBusy.value && !webFailure.value && !editing.value && lines.value.length > 0,
+  () => web.value && !sttPending.value && !sttBlocked.value && !webBusy.value && !webFailure.value && !editing.value && lines.value.length > 0,
 )
 
 async function audioUrl(): Promise<string | null> {
@@ -161,7 +164,7 @@ async function transcribeOnServer(): Promise<void> {
 
 /** Same gate as re-transcribing: a web recording with lines on an instance whose STT is ready. */
 const canEditTranscript = computed(
-  () => web.value && !sttBlocked.value && !webBusy.value && !editing.value && lines.value.length > 0,
+  () => web.value && !sttPending.value && !sttBlocked.value && !webBusy.value && !editing.value && lines.value.length > 0,
 )
 
 const draftBlank = computed(() => draft.value.every((line) => !line.text.trim()))
@@ -172,6 +175,7 @@ const draftChanged = computed(
 )
 
 const editBtn = useTemplateRef<{ $el?: HTMLElement } | null>('editBtn')
+const retrySaveBtn = useTemplateRef<{ $el?: HTMLElement } | null>('retrySaveBtn')
 const firstField = ref<{ focus?: () => void } | null>(null)
 
 function captureFirstField(i: number, el: unknown): void {
@@ -206,6 +210,7 @@ async function saveTranscript(): Promise<void> {
   if (saving.value || !editing.value || draftBlank.value || !draftChanged.value) return
   saving.value = true
   saveFailure.value = null
+  let failed = false
   try {
     const written = draft.value
       .map((line) => ({ ...line, text: line.text.trim() }))
@@ -226,8 +231,14 @@ async function saveTranscript(): Promise<void> {
   } catch (raw) {
     const reason = toApiError(raw).message.trim()
     saveFailure.value = reason && !/^not found\.?$/i.test(reason) ? reason : t('selfhosted.m5.voice.transcriptSaveFailed')
+    failed = true
   } finally {
     saving.value = false
+  }
+  if (failed) {
+    // Saving disabled the focused submit button and focus fell to <body>; land it on Try again.
+    await nextTick()
+    retrySaveBtn.value?.$el?.focus()
   }
 }
 
@@ -353,7 +364,7 @@ onMounted(() => {
 
     <!-- Web: ready to write it down. -->
     <div
-      v-else-if="web && !sttBlocked && !lines.length"
+      v-else-if="web && !sttPending && !sttBlocked && !lines.length"
       class="grid justify-items-start gap-2"
     >
       <UiBtn
@@ -484,6 +495,7 @@ onMounted(() => {
           {{ saveFailure }}
         </p>
         <UiBtn
+          ref="retrySaveBtn"
           size="sm"
           class="max-sm:min-h-11"
           @click="saveTranscript"
