@@ -24,14 +24,14 @@ PASS AC-SET-11 custom provider validation names the missing fields without a req
 PASS AC-SET-11 a bilimind.com base URL is refused client-side before any request
 PASS AC-SET-11 saving a custom provider succeeds through the real host  status=201
 PASS AC-SET-11 saved custom provider shows host, fast/smart models and last four, never the full key  Settings Usage Spending Preferences Integrations Account Plan & billing API keys Team Local logs This computer has no sy
-PASS AC-SET-11 the stored custom credential is active with base_url and models, key only as last four  {"id":3,"provider":"custom","label":"E2E custom","last_four":"5b4a","active":true,"created_at":"2026-12-24T21:24:16.055Z","last_used_at":null,"base_url":"http://127.0.0.1:9/v1","models":{"fast":"e2e-fast","smart":"e2e-smart"}}
+PASS AC-SET-11 the stored custom credential is active with base_url and models, key only as last four  {"id":3,"provider":"custom","label":"E2E custom","last_four":"5b4a","active":true,"created_at":"2026-12-25T00:14:53.727Z","last_used_at":null,"base_url":"http://127.0.0.1:9/v1","models":{"fast":"e2e-fast","smart":"e2e-smart"}}
 PASS AC-SET-11 the acceptance log never contains the custom key
 PASS AC-SET-05 Integrations lists the 20 official entries in 7 groups  rows=20 groups=7
 PASS AC-SET-05 hosted integrations show the honest self-hosted state  Moodle Courses, files by week, assignments, quizzes and grades, kept current Not available on this s
 PASS AC-SET-05 Integrations search filters the directory
 PASS AC-SET-05 ?open=chatgpt opens the hosted-limit sheet without fake Connect controls
 PASS AC-HOST-04 calendar sheet keeps the official explanation
-PASS AC-HOST-04 the settings page generates a personal .ics link  http://127.0.0.1:53885/api/companion/feed/<token>
+PASS AC-HOST-04 the settings page generates a personal .ics link  http://127.0.0.1:62251/api/companion/feed/<token>
 PASS AC-HOST-04 the generated link serves a calendar with the seeded deadline without a session
 PASS AC-HOST-04 "Make a new link" rotates the link and the old one stops working at once  old=404 new=200
 PASS AC-HOST-04 the calendar row shows Link made / Manage after the link exists
@@ -52,19 +52,25 @@ PASS AC-EXP-01 page PDF path opens the browser print dialog (web build makes no 
 PASS board menu offers PNG and PDF  Rename | Pin to the top | Move to… | Copy link | Download as PNG | Download as PDF | Delete
 PASS AC-EXP-01/02 board PNG downloads as a real image  How learning sticks.png 140104B
 PASS AC-EXP-01/02 board PDF downloads as a real PDF  How learning sticks.pdf 106850B
-PASS course menu offers "Download this course"  Quiz me on this unit | Practice | Revision whiteboard | A page from a template | Icon and colour… | Download this course | Archive
+PASS course menu offers "Download this course"  Quiz me on this unit | Practice | Revision whiteboard | A page from a template | Icon and colour… | Download this course | Download offline course page | Download calendar (.ics) | Archive
+PASS AC-EXP-01 course menu offers the calendar (.ics) export  Quiz me on this unit | Practice | Revision whiteboard | A page from a template | Icon and colour… | Download this course | Download offline course page | Download calendar (.ics) | Archive
+PASS AC-EXP-03 course menu offers the offline single-file course page  Quiz me on this unit | Practice | Revision whiteboard | A page from a template | Icon and colour… | Download this course | Download offline course page | Download calendar (.ics) | Archive
 PASS AC-EXP-01/04 course zip carries pages (docx+md), spreadsheet, flashcards CSV and Anki text  Learning how to learn/Pages/M4 Lecture notes.docx | Learning how to learn/Pages/M4 Lecture notes.md | Learning how to learn/Deadlines, tasks and grades.xlsx | Learning how to learn/Cards for flashcard apps.txt | Learning
 PASS AC-EXP-02 course zip page Markdown matches the page data
 PASS AC-EXP-02 course zip Cards.csv holds the card front and back
 PASS AC-EXP-01 course zip flashcard text is Anki import format
 PASS AC-EXP-02 course zip spreadsheet holds the deadline title  Learning how to learn.zip Learning how to learn/Deadlines, tasks and grades.xlsx
+PASS AC-EXP-01/02 course menu downloads a calendar (.ics) with the course deadlines and plan  Learning how to learn – calendar.ics 1413B
+PASS AC-EXP-03 course menu downloads the offline course page as one self-contained HTML file  Learning how to learn – offline.html 1386423B
+PASS AC-EXP-08 a refused host export shows the host reason and leaves no half file
+PASS AC-EXP-08 the refused host export can be retried and then succeeds  Learning how to learn – offline.html
 PASS AC-EXP-01/02 deadline CSV downloads with the deadline row  Learning how to learn – deadlines.csv
 PASS AC-EXP-01/02 deadline spreadsheet downloads with the deadline row  Learning how to learn – deadlines and grades.xlsx
+PASS AC-EXP-01/02 deadlines view downloads the course calendar (.ics)  Learning how to learn – calendar.ics
 PASS Tasks board lists the seeded task and offers the official exports  1 thing to do today Tasks Your own to-dos and your courses’ deadlines. Drag a card when you start it
 PASS AC-EXP-01/02 task CSV downloads with the task row  Tasks.csv
 PASS AC-EXP-01/02 tasks spreadsheet downloads  Deadlines, tasks and grades.xlsx
-XFAIL AC-EXP-01 export formats include a calendar file (.ics)
-XFAIL AC-EXP-03 offline single-file course page export entry exists
+PASS AC-EXP-01/02 tasks view downloads the all-courses calendar (.ics)  BiliMind – calendar.ics
 PASS AC-EXP-08 a long export shows a progress toast while it works
 PASS AC-EXP-08 a failed export shows a clear error instead of a half file
 PASS AC-EXP-08 the export can be retried and then succeeds
@@ -83,7 +89,7 @@ PASS AC-SET-02 reading settings expose text size, typeface, width and background
 PASS AC-SET-02 reading settings save to the account and persist across reload  scale=1.05 dialog=Text size 105% A A Typeface Sans Serif Width Norma
 PASS AC-SET-02 sidebar collapse is remembered across reload  null -> closed -> closed
 PASS AC-SET-01 Preferences carries language, theme, time zone, date format and reading preferences
-PASS AC-DATA-04 an upload from the course lands on disk and is listed in the course materials  id=b9115521-144c-43b1-84d7-00c34fede19e subject=2baadf5c-8090-4906-8f48-e87fda6744b7
+PASS AC-DATA-04 an upload from the course lands on disk and is listed in the course materials  id=24578d96-6edd-4839-a1aa-3ffcf117ce85 subject=763b605c-80c7-4b3d-b713-89f2c25f4a44
 PASS AC-DATA-04 the uploaded file is previewable/downloadable at its file URL from the browser  {"status":200,"bytes":70}
 PASS AC-DATA-04 upload is still listed after a reload
 PASS AC-SET-09 the account menu offers Settings and Sign out (Delete account lives in Settings → Account)
@@ -95,12 +101,13 @@ PASS browser made zero requests to any host other than the instance
 PASS no uncaught page errors during the run
 PASS host acceptance log shows no egress to bilimind.com
 PASS AC-EXP-09 phone browser can export/download a page (Markdown) with no dead button  Welcome to BiliMind.md
+PASS AC-EXP-09 phone browser downloads the course calendar (.ics) from the course menu  Learning how to learn – calendar.ics
 PASS AC-EXP-09 phone settings (Usage and Preferences) has no horizontal overflow  usage=false prefs=false
 PASS tablet settings page has no horizontal overflow
-PASS AC-EXP-04/05 Full backup in Settings downloads a real backup zip with manifest, DB, uploads, config and logs, no secrets  bilimind-backup-20261224T212511Z.zip entries=6 format=bilimind-backup/1
+PASS AC-EXP-04/05 Full backup in Settings downloads a real backup zip with manifest, DB, uploads, config and logs, no secrets  bilimind-backup-20261225T001541Z.zip entries=6 format=bilimind-backup/1
 PASS AC-HOST-03 /api/data/status reports the schema and stored backup after the UI backup  {"schema":1,"backups":1,"active":null}
 PASS setup: data changed after the backup
 PASS AC-EXP-08 a bad backup shows a clear restore error, keeps the dialog and leaves live data untouched
 PASS AC-EXP-06/AC-DATA-06 restoring from the downloaded backup brings the backup state back and keeps the session signed in  titles=Learning how to learn name=Operator file=200 snapshots=1
 PASS AC-EXP-07/AC-SET-09/AC-DATA-10 Delete my account really deletes all data and files with no residue, keeps sign-in and lands on an empty app  nonEmpty= files=true config=true keys=true auth=true
-e2e-m4b: all checks passed (2 XFAIL guards)
+e2e-m4b: all checks passed

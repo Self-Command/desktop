@@ -1,0 +1,6 @@
+﻿
+> @bilimind/companion@1.1.0 typecheck C:\Users\BY9700\multica_workspaces\by9700-80b16ecd9b61\dev-106-7262365e19f8\workdir\desktop\apps\companion
+> node scripts/merge.mjs && nuxt prepare && vue-tsc -b --noEmit && tsc -p tsconfig.shell.json
+
+|
+*  Types generated in .nuxt.
