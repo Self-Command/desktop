@@ -1,8 +1,8 @@
 # ADR-008: M5 能力边界 — Operator 模型服务仅具读图与语言模型能力；TTS / STT / 图像生成按未配置态验收（Q3）
 
-- **Date:** 2026-12-25 · **Status:** Accepted
+- **Date:** 2026-12-25 · **Status:** Superseded（被 ADR-009 取代：同题重复记录）
 - **Deciders:** Operator（hualuo9700）· **Informed by:** DEV-33 评论 `01a2aba3-ec26-7988-afff-2bb8c564bcc6`（2026-12-25 05:19Z，Operator）；`01a2aba5-992f-75ad-939b-d6ebe118d191`（05:21Z，@trigger 口径）
-- **Supersedes:** — · **Superseded by:** —
+- **Supersedes:** — · **Superseded by:** [ADR-009](009-q3-capability-boundary-m5-acceptance.md)（2026-12-25，同题重复记录去重）
 - **Issue:** DEV-33 · **Acceptance:** DEV-120 / DEV-121（M5 验收 A / B）· **Implementation:** DEV-123（PR #103，merge `a7f6c57`）/ DEV-125（在办）
 
 ## Context
