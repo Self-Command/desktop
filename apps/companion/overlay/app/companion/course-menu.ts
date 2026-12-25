@@ -133,15 +133,30 @@ export function useCourseMenu(subject: () => Subject, hooks: CourseMenuHooks = {
     const s = subject()
     try {
       const view = await shareCourse(s.id)
-      await navigator.clipboard?.writeText(view.url).catch(() => undefined)
-      toast.success({
-        title: `Link copied: ${view.url.replace(/^https?:\/\//, '')}`,
-        body: 'Whoever opens it joins with the same path, files and dates. Their notes stay their own.',
-      })
+      let copied = true
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error('no clipboard')
+        await navigator.clipboard.writeText(view.url)
+      } catch {
+        copied = false
+      }
+      if (copied) {
+        toast.success({
+          title: t('selfhosted.m5.class.copied', { url: view.url.replace(/^https?:\/\//, '') }),
+          body: t('selfhosted.m5.class.copiedBody'),
+        })
+      } else {
+        toast.info({ title: t('selfhosted.m5.class.copyDenied'), body: view.url })
+      }
     } catch (error) {
       // A refusal says why in its own words ("This course comes from your class at …").
       if (error instanceof ApiError && error.status === 422) toast.error({ title: error.message })
-      else toast.error({ title: "Couldn't make the link", body: 'Check the connection and try again.' })
+      else {
+        toast.error({
+          title: t('selfhosted.m5.class.linkFailed'),
+          body: t('selfhosted.m5.class.checkConnection'),
+        })
+      }
     }
   }
 

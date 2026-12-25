@@ -49,6 +49,7 @@ const emit = defineEmits<{ choose: [choice: AttachChoice] }>()
 const open = defineModel<boolean>('open', { default: false })
 
 const c = useCompanion()
+const { t } = useI18n()
 const isPhone = useIsPhone()
 const root = ref<HTMLElement | null>(null)
 const page = ref<'main' | 'school'>('main')
@@ -147,10 +148,10 @@ function connected(kind: ConnectKind): { word: string; tone: string } | null {
     : { word: 'Connected', tone: 'text-success-text' }
 }
 
-const SCHOOL: { kind: ConnectKind; icon: string; title: string; hint: string }[] = [
+const SCHOOL = computed<{ kind: ConnectKind; icon: string; title: string; hint: string }[]>(() => [
   // shortcut: hidden until the inbound worker is live (docs/inbound-worker.md); restore this row then.
-  { kind: 'photo', icon: 'camera', title: 'Exam timetable PDF', hint: 'The rows about your courses; you check them first' },
-]
+  { kind: 'photo', icon: 'camera', title: t('selfhosted.m5.vision.photoRowTitle'), hint: t('selfhosted.m5.vision.photoRowHint') },
+])
 
 function choose(key: AttachChoice): void {
   open.value = false
