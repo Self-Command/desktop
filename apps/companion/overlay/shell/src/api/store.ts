@@ -337,7 +337,7 @@ export function openStore(path: string, opts: StoreOptions = {}) {
     /** The current epoch of this data. Capture it when work starts; compare it before every write that follows an await. */
     epoch: (): number => epoch,
 
-    /** Make work that started before now stale. delete-all-data calls this right before it wipes the tables. */
+    /** Make work that started before now stale. delete-all-data calls this once its wipe transaction has committed. */
     invalidate: (): void => { epoch += 1 },
 
     /** Where uploaded files live, beside the database. */
