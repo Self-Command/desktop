@@ -1,0 +1,89 @@
+PASS signed-out /app redirects to /login
+PASS sign-in lands on Today
+PASS AC-DATA-02 after sign-in: Today shows the seeded task and course, and the note page shows its title  task=true course=true note="M5B Lifecycle Note"
+PASS AC-DATA-02 page refresh keeps the note
+PASS AC-DATA-02 after closing and reopening the browser: Today shows the seeded task and course, and the note page shows its title  task=true course=true note="M5B Lifecycle Note"
+PASS AC-DATA-02 after sign out and signing in again: Today shows the seeded task and course, and the note page shows its title  task=true course=true note="M5B Lifecycle Note"
+PASS AC-DATA-02 after restarting the server: Today shows the seeded task and course, and the note page shows its title  task=true course=true note="M5B Lifecycle Note"
+PASS AC-HOST-01 desktop (1440px) sees the course and the seeded task
+PASS AC-HOST-01 tablet (768px) sees the course and the seeded task
+PASS AC-HOST-01 phone (390px) sees the course and the seeded task
+PASS AC-HOST-01 the phone session writes a task to the instance  status=201
+PASS AC-HOST-01 a task written from the phone appears on the desktop after reload
+PASS AC-HOST-01 the desktop session writes a task to the instance  status=201
+PASS AC-HOST-01 a task written from the desktop appears on the phone after reload
+PASS AC-HOST-01 the phone Today page has no horizontal overflow
+PASS AC-CRT-13 the explainer block renders on the lesson page (not blank / not "Unknown")  "Remembering something takes three steps, and studying can go wrong at any of the"
+PASS AC-CRT-13 the diagram block renders on the lesson page (not blank / not "Unknown")  "Every recall runs the path back the other way, and that is what makes it stronge"
+PASS AC-CRT-13 the analogy block renders on the lesson page (not blank / not "Unknown")  "Analogy A memory is less like a file in a drawer and more like a path across a f"
+PASS AC-CRT-13 the misconception block renders on the lesson page (not blank / not "Unknown")  "Common misconception “If I reread my notes until they feel familiar, I have lear"
+PASS AC-CRT-13 the key_points block renders on the lesson page (not blank / not "Unknown")  "01 Remembering takes three steps: encoding, storage and retrieval. 02 Working me"
+PASS AC-CRT-13 the quiz block renders on the lesson page (not blank / not "Unknown")  "Check yourself 0/3 passed Three quick checks. Answer from memory first, then loo"
+PASS AC-CRT-13 the reflection block renders on the lesson page (not blank / not "Unknown")  "For you · never graded Think of something you learnt once and still know years l"
+PASS AC-CRT-13 the audio block renders on the lesson page (not blank / not "Unknown")  "Listen Read-aloud isn't set up here This instance has no text-to-speech service."
+PASS AC-CRT-13 the speaking block renders on the lesson page (not blank / not "Unknown")  "Say it Say each phrase aloud. Listening and speaking aren't set up here Listenin"
+PASS AC-CRT-13 the dialogue block renders on the lesson page (not blank / not "Unknown")  "Role-play Order a coffee at a bar. You are the customer; you're talking to the b"
+PASS AC-CRT-13 the illustration block renders on the lesson page (not blank / not "Unknown")  "Illustration A verb splits into essere and avere. No picture drawn This instance"
+PASS AC-CRT-13 the annotated_media block renders on the lesson page (not blank / not "Unknown")  "1 CC BY-SA 4.0 · Local fixture source 1 Essere"
+PASS AC-CRT-13 the video block renders on the lesson page (not blank / not "Unknown")  "Video example.org Passato prossimo video Video · 3:00 · en"
+PASS AC-CRT-13 the resource block renders on the lesson page (not blank / not "Unknown")  "Go deeper example.org Italian grammar reference Article · en Read this after the"
+PASS AC-CRT-13 the exam block renders on the lesson page (not blank / not "Unknown")  "Exam 10 min 0/1 Midterm check of helper verbs. 1 question · 10 minutes suggested"
+PASS AC-CRT-13 all 8 hosted blocks rendered without a page error
+PASS AC-AI-14 audio unconfigured notice: reason + "Voice and speech settings" link + Try again, no dead Listen  "t set up here This instance has no text-to-speech service. The text is below. Voice and speech settings Try again Listen to this passage about essere."
+PASS AC-AI-14 audio notice links to the capability settings
+PASS DEV-125 Try again re-reads the capability and reports it is still not set up
+PASS AC-AI-14 speaking unconfigured notice: reason + settings link + Try again; no Speak control  "ech-to-text. This instance doesn't have them set up yet. You can read the phrases and their translations below. Voice and speech settings Try again Good morning Thank you"
+PASS AC-AI-14 role-play notice: "Voice turns are off" + reason + settings link + Try again; typing stays available  "s are off This instance has no speech-to-text or text-to-speech service. You can still type your replies and read the tutor's answers. Voice and speech settings Try again"
+PASS AC-CRT-13 illustration shows its alt-text teaching fallback and invents no placeholder image  imgs=0
+PASS AC-AI-12 illustration unconfigured notice: "No picture drawn" + reason + "Image settings" + Try again  "ere and avere. No picture drawn This instance has no image-generation service. The written description is the lesson content. Image settings Try again"
+PASS AC-CRT-13 the exam block renders its intro and its assessment (not an empty dead block)  "Exam 10:00 0/1 Midterm check of helper verbs. 1 Multiple choice Checked instantly A student closes the book and tries to write out what they just read"
+PASS unconfigured hosted blocks make no audio / speech / illustration requests while gated
+PASS DEV-125 capabilities page lists the four abilities with honest not-configured statuses  Read aloud Narrate lessons and speaking-practice phrases with a voice. Not configured — no text-to-speech service is set up here. Lessons show their script instead of audio. | Draw illustrations Draw the pictures lessons ask for and keep them with the lesson. Not configured — no image-generation service is set up here. Illustrated blocks show their written description instead.
+PASS DEV-125 each capability row has a switch (4 total)
+PASS DEV-125 Plan & billing explains upgrades/credit packs belong to hosted, with no purchase control  Usage|Spending|Preferences|Integrations|Account|Plan & billing|API keys|Team|Local logs|View usage|Spending limits|AI keys and models
+PASS DEV-125 Plan & billing links to AI keys and models
+PASS DEV-125 /app/class/:id renders the single-user class landing with back links
+PASS DEV-125 course menu "Invite coursemates" creates the read-only link and shows what to copy  status=200 toast=true text=ed: 127.0.0.1:58897/shared/mOiD8H3SBpv-KrWLxgLVbyTpywYG6cqx Anyone with the link can read this course. They can't edit it or join.
+PASS DEV-125 /shared/<code>: signed-out read-only page shows the course, badge, sharer and no edit controls  1 source 1
+Essere Video
+example.org
+Passato prossimo video
+Video
+·
+3:00
+·
+en example.org
+Italian gra
+PASS DEV-125 /join/<code>: single-user notice with the same read-only course
+PASS DEV-125 an unknown share code shows the explicit refusal
+PASS DEV-125 rotating the share link issues a new code
+PASS DEV-125 the rotated-out code is refused at once
+PASS DEV-125 the new share code opens the read-only page
+PASS DEV-125 revoking the share link answers 204
+PASS DEV-125 a revoked share link is refused at once
+PASS configured: a custom OpenAI-compatible provider is saved (capability switches reuse it)  status=201
+PASS configured: custom service → vision ready; TTS/STT/image generation off (Q3 default)  {"vision":"ready","tts":"disabled","stt":"disabled","image":"disabled"}
+PASS DEV-138 speaking off notice: configured-but-off copy, not "not set up", with settings link and no dead Speak control  "aloud and speech-to-text on in Settings if your model service supports them. You can read the phrases and their translations below. Voice and speech settings Try again Good morning Thank you"
+PASS DEV-138 role-play off notice: "Voice turns are off" + configured-but-off body + settings link; typing stays available  "f Turn speech-to-text and text-to-speech on in Settings if your model service supports them. You can still type your replies and read the tutor's answers. Voice and speech settings Try again"
+PASS DEV-125 capabilities: vision On, TTS/STT/image Off for a custom service
+PASS DEV-125 capability switch "tts" writes PUT and shows its On state
+PASS DEV-125 capability switch "stt" writes PUT and shows its On state
+PASS DEV-125 capability switch "image_generation" writes PUT and shows its On state
+PASS DEV-125 capability switches persisted on the server
+PASS AC-AI-14 configured TTS: Listen plays a clip from the configured service (no error, no notice)  "Listen This passage Whole lesson Listen 0:00 0:00 Listen to this passage about essere."
+PASS AC-AI-14 configured speaking shows its Speak controls (no notice)
+PASS AC-AI-14/15 configured STT: a recorded phrase is transcribed and scored in the speaking block  "Say it Say each phrase aloud. Good morning Speak 0% heard: “heard 12157 bytes of lecture audio” Good morning Why? Get a tip Thank you Speak"
+PASS AC-AI-12 configured image generation: the illustration draws from /api/illustration-files/ (no fake image before)  src=/api/illustration-files/32.png
+PASS AC-AI-14 configured role-play: typed reply answered in character (no voice notice)  " the barista. Goal: Order a coffee What can I get you? A coffee, please. Ciao! What would you like? barista is replying…"
+PASS AC-AI-15 web transcript: reopening the recording shows the saved transcript and "Transcribe again"
+PASS AC-AI-15 "Transcribe again" calls the STT service and replaces meta.transcript + preview  "heard 404 bytes of lecture audio"
+PASS AC-AI-15 the replaced transcript persists after reopening (reload)
+PASS DEV-125 photo import accepts a photo or PDF (input accept includes image types)  image/png,image/jpeg,image/webp,application/pdf
+PASS AC-AI-16 / DEV-125 the photo is read by the configured vision model (image sent, honest result)
+PASS AC-HOST-11 search across everything opens from Ctrl+K and returns hits for a seeded lesson word  hits=10
+PASS AC-HOST-11 phone flow: Today -> course -> lesson -> note -> settings all open
+PASS AC-HOST-11 phone flow: no horizontal overflow on the settings surface
+PASS AC-HOST-11 zero requests leave the self-hosted instance (no bilimind.com or other third party)
+PASS no uncaught page errors across the M5-B flows
+
+M5-B browser e2e: OK — 0 FAIL

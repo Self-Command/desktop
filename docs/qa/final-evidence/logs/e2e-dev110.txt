@@ -1,0 +1,27 @@
+PASS setup: signed in and stored a local fake provider key  token=64 cred=201
+PASS setup: note page created and its text saved  note=81c71055 saved=true
+PASS setup: chat thread seeded for the UiMenu probe
+PASS phone: 40ms press on Download as Markdown downloads the page as .md  Slow tap note.md
+PASS phone: choosing a sheet item closes the sheet
+PASS DEV-110 phone: during a 300ms hold on Download as Markdown the sheet stays mounted  midHold=true
+PASS DEV-110 phone: 300ms hold on Download as Markdown still downloads the page as .md  Slow tap note.md
+PASS phone: sheet closes after the 300ms download
+PASS DEV-110 phone: 600ms hold on Download as Markdown still downloads the page as .md  Slow tap note.md
+PASS phone: sheet closes after the 600ms download
+PASS DEV-110 phone: 350ms hold on Download as plain text downloads the page as .txt  Slow tap note.txt
+PASS phone: sheet closes after the plain-text download
+PASS phone: tapping the sheet scrim still closes the notes sheet
+PASS setup: a course is on the shelf for the UiMenu probe  Learning how to learn
+PASS DEV-110 phone: during a 350ms hold on UiMenu Rename the sheet stays mounted  midHold=true
+PASS DEV-110 phone: 350ms hold on UiMenu Rename enters rename mode with the field focused  appeared=true focused=true
+PASS phone: sheet closes after choosing Rename
+PASS DEV-110 phone: the slow-tap rename is saved
+PASS desktop: More for this page opens the notes popover
+PASS desktop: clicking outside closes the notes popover
+PASS desktop: notes popover opens with the first item focused and ↓ moves to the next  RenameF2 -> Pin to the top
+PASS desktop: Esc closes the notes popover and returns focus to its trigger  closed=true focus=More for this page
+PASS desktop: ↓ to Download as Markdown then Enter activates it and downloads the page  Download as Markdown Slow tap note.md
+PASS desktop: Chat options opens a popover with Rename and Delete chat  Rename,Delete chat
+PASS desktop: clicking outside closes the UiMenu popover
+PASS desktop: Esc closes the UiMenu popover
+ALL PASS

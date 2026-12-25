@@ -1,0 +1,175 @@
+=== upstream vs HEAD exported diff stat ===
+ apps/companion/exported/app/companion/checks.ts    | 23 ++++++++++++-
+ apps/companion/exported/app/companion/types.ts     |  9 ++---
+ .../exported/app/composables/useNodePlayer.ts      | 38 +++++++++++++++-------
+ apps/companion/exported/app/pages/app/check.vue    |  8 +++--
+ .../exported/app/sandbox/runner.worker.ts          |  3 +-
+ 5 files changed, 61 insertions(+), 20 deletions(-)
+=== commits touching exported after fork ===
+a74db5c fix(web): show graded results at once, start one check sitting, and run the JS sandbox (DEV-55) (#41)
+51b0ab1 fix(companion): persist task tracker fields, pin moved plan blocks, fix finish_kind (DEV-56) (#29)
+=== full diff ===
+diff --git a/apps/companion/exported/app/companion/checks.ts b/apps/companion/exported/app/companion/checks.ts
+index 2a28fce..0fe8b8a 100644
+--- a/apps/companion/exported/app/companion/checks.ts
++++ b/apps/companion/exported/app/companion/checks.ts
+@@ -21,7 +21,7 @@
+  * the device, so the intro can be drawn before the server has answered.
+  */
+ import type { CompanionStore } from './store'
+-import type { CheckPurpose, Subject, Topic } from './types'
++import type { CheckPurpose, CheckSitting, Subject, Topic } from './types'
+ import { dueForCheck, opensAt, scopeOf, sittingSize as size, topicCheck, type ReadinessInput, type TopicCheck } from './readiness'
+ 
+ export const CHECK_PATH = '/app/check'
+@@ -47,6 +47,27 @@ export function checkHref(
+   return q ? `${CHECK_PATH}?${q}` : CHECK_PATH
+ }
+ 
++let lastStart: { path: string; at: number; request: Promise<CheckSitting> } | null = null
++
++/**
++ * One sitting per address while it is opened. Leaving a workspace (a course,
++ * Today's board) mounts the check page twice in one navigation, as the layout
++ * swaps the box it draws the page in, and each mount would otherwise start a
++ * sitting of its own — two model calls, two batches. Kept here, outside the
++ * page, because the second mount is a new instance that remembers nothing of
++ * the first.
++ */
++export function startCheckOnce(
++  fullPath: string,
++  start: () => Promise<CheckSitting>,
++  now = Date.now(),
++): Promise<CheckSitting> {
++  if (lastStart && lastStart.path === fullPath && now - lastStart.at < 5000) return lastStart.request
++  const request = start()
++  lastStart = { path: fullPath, at: now, request }
++  return request
++}
++
+ /** Questions and minutes for a sitting: "6 questions · about 9 min". */
+ export function sittingSize(topics: number, purpose: CheckPurpose): { questions: number; minutes: number } {
+   return size(topics, purpose)
+diff --git a/apps/companion/exported/app/companion/types.ts b/apps/companion/exported/app/companion/types.ts
+index 9094042..f606722 100644
+--- a/apps/companion/exported/app/companion/types.ts
++++ b/apps/companion/exported/app/companion/types.ts
+@@ -309,12 +309,13 @@ export interface PlanTask extends Row {
+   done_at: IsoDateTime | null
+   generated_at: IsoDateTime
+   /**
+-   * Planner and inbox: the day the plan first put it on, once the
+-   * learner moved it to another (the Calendar's week, "Do it tomorrow").
+-   * Set by the server only; while it's set the planner leaves the task where
+-   * it is and doesn't plan it again on the day it left. Never on `own` tasks.
++   * Planner and inbox: the day it was most recently moved from (the Calendar's week,
++   * "Do it tomorrow"). Set by the server only; while it's set the planner leaves the
++   * task where it is and doesn't plan it again on the days it left. Never on `own` tasks.
+    */
+   moved_from?: IsoDate | null
++  /** Host-only: every day this block has been moved off, so none of them is planned a copy later. */
++  moved_days?: IsoDate[] | null
+   /** Tasks as a board: Doing since then; null while it is to do. Done is still `done_at`. */
+   started_at?: IsoDateTime | null
+   /** The Calendar's grid: the hour it is planned for, `HH:MM`; null keeps it in its day's To do strip. Never without a `date`. */
+diff --git a/apps/companion/exported/app/composables/useNodePlayer.ts b/apps/companion/exported/app/composables/useNodePlayer.ts
+index f879687..15c614d 100644
+--- a/apps/companion/exported/app/composables/useNodePlayer.ts
++++ b/apps/companion/exported/app/composables/useNodePlayer.ts
+@@ -227,20 +227,34 @@ export function useNodePlayer(
+   )
+ 
+   function onGraded(payload: GradedPayload): void {
+-    attempts.value = {
+-      ...attempts.value,
+-      [payload.assessmentId]: [payload.attempt, ...(attempts.value[payload.assessmentId] ?? [])],
+-    }
++    const latest = [payload.attempt, ...(attempts.value[payload.assessmentId] ?? [])]
++    attempts.value = { ...attempts.value, [payload.assessmentId]: latest }
+ 
+-    if (payload.nodeState && node.value) {
++    if (node.value) {
++      const current = node.value
+       node.value = {
+-        ...node.value,
+-        progress: {
+-          state: payload.nodeState,
+-          time_spent_seconds: node.value.progress?.time_spent_seconds ?? 0,
+-          completed_at: node.value.progress?.completed_at ?? null,
+-          last_seen_at: new Date().toISOString(),
+-        },
++        ...current,
++        /*
++         * The node's embedded attempts are what `loadAttempts` reads whenever
++         * the node changes. Keep them in step with the attempt just graded:
++         * writing `progress` below changes the reactive `assessments` list too,
++         * and its watcher would otherwise reload the pre-submit list over it.
++         */
++        assessments: current.assessments?.map((assessment) =>
++          assessment.id === payload.assessmentId && Array.isArray(assessment.attempts)
++            ? { ...assessment, attempts: latest }
++            : assessment,
++        ),
++        ...(payload.nodeState
++          ? {
++              progress: {
++                state: payload.nodeState,
++                time_spent_seconds: current.progress?.time_spent_seconds ?? 0,
++                completed_at: current.progress?.completed_at ?? null,
++                last_seen_at: new Date().toISOString(),
++              },
++            }
++          : {}),
+       }
+     }
+ 
+diff --git a/apps/companion/exported/app/pages/app/check.vue b/apps/companion/exported/app/pages/app/check.vue
+index cb5aff2..f77b4fb 100644
+--- a/apps/companion/exported/app/pages/app/check.vue
++++ b/apps/companion/exported/app/pages/app/check.vue
+@@ -33,7 +33,7 @@ import type { Check, CheckConfidence, CheckPurpose, CheckSitting, Readiness, Top
+ import { useCompanion } from '~/companion/store'
+ import { useAiContext } from '~/companion/ai/state'
+ import { newChatLink } from '~/companion/ai/routes'
+-import { dueTopics, nextCheckOpens, sittingSize } from '~/companion/checks'
++import { dueTopics, nextCheckOpens, sittingSize, startCheckOnce } from '~/companion/checks'
+ import { opensAt as opensFor, scopeOf } from '~/companion/readiness'
+ import { readyWords } from '~/companion/words'
+ import { dayKey, dayLabel, daysBetween } from '~/companion/time'
+@@ -212,8 +212,12 @@ function failure(error: unknown): string {
+ }
+ 
+ let ticket = 0
++/** The address this instance last arrived at; a second signal for it is the same arrival. */
++let arrivedPath = ''
+ 
+ async function arrive(): Promise<void> {
++  if (route.fullPath === arrivedPath) return
++  arrivedPath = route.fullPath
+   const mine = ++ticket
+   await c.load()
+   if (mine !== ticket) return
+@@ -234,7 +238,7 @@ async function arrive(): Promise<void> {
+   } else phase.value = 'intro'
+ 
+   try {
+-    const got = await c.startCheck(body())
++    const got = await startCheckOnce(route.fullPath, () => c.startCheck(body()))
+     if (mine !== ticket) return
+     receive(got)
+   } catch (error) {
+diff --git a/apps/companion/exported/app/sandbox/runner.worker.ts b/apps/companion/exported/app/sandbox/runner.worker.ts
+index d1f9d57..cbe6e32 100644
+--- a/apps/companion/exported/app/sandbox/runner.worker.ts
++++ b/apps/companion/exported/app/sandbox/runner.worker.ts
+@@ -228,8 +228,9 @@ async function runJavaScript(
+ 
+     return { ok: true, tests: tests.length ? results : undefined }
+   } finally {
++    // `newContext()` creates the runtime it lives in and disposes it with the
++    // context; disposing `runtime` as well is a use-after-free.
+     context.dispose()
+-    runtime.dispose()
+   }
+ }
+ 

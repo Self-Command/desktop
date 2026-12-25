@@ -1,0 +1,19 @@
+
+> bilimind-desktop@1.1.0 typecheck C:\Users\BY9700\multica_workspaces\by9700-80b16ecd9b61\dev-145-154689b79146\workdir\desktop
+> pnpm -r --if-present typecheck
+
+Scope: 6 of 7 workspace projects
+packages/core typecheck$ tsc --noEmit -p tsconfig.json
+packages/core typecheck: Done
+packages/engine typecheck$ tsc --noEmit -p tsconfig.json
+packages/player typecheck$ vue-tsc --noEmit -p tsconfig.json
+packages/engine typecheck: Done
+packages/player typecheck: Done
+apps/cli typecheck$ tsc --noEmit -p tsconfig.json
+apps/companion typecheck$ node scripts/merge.mjs && nuxt prepare && vue-tsc -b --noEmit && tsc -p tsconfig.shell.json
+apps/cli typecheck: Done
+apps/companion typecheck: │
+apps/companion typecheck: ◆  Types generated in [36m.nuxt[39m.
+apps/companion typecheck: Done
+apps/web typecheck$ node scripts/ensure-merged.mjs && tsc -p tsconfig.json --noEmit
+apps/web typecheck: Done
