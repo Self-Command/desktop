@@ -147,6 +147,17 @@ watch(
   { immediate: true },
 )
 
+/* The global search opens narrowed to this course, and widens again once the page is left (DEV-97 R7.3). */
+const search = useSearch()
+watch(
+  subject,
+  (s) => search.setScope(s ? { id: s.id, title: s.title } : null),
+  { immediate: true },
+)
+onBeforeUnmount(() => {
+  if (search.scope.value?.id === id.value) search.setScope(null)
+})
+
 /* Both layouts share one tree; CSS swaps the chrome at the shell's own `lg`
    line. This is for what CSS can't choose: a modal or a sheet. */
 const isPhone = useIsPhone()

@@ -17,12 +17,17 @@
  * account (`preferences.companion.date_format`), and `displayRevision` keys
  * the layout so a time zone or date format change in Settings re-renders every
  * date label at once.
+ *
+ * Overlay differences (DEV-99): the global search palette and its ⌘K are
+ * mounted here again (DEV-97 R7), as the hosted app did before the desktop cut
+ * them; the companion layout keeps `/` for its quick-launch palette.
  */
 import { setDateFormat, currentDateFormat, dateFormatOf } from '~/companion/time'
 import { displayRevision } from '~/companion/display'
 import { useAuth } from '~/composables/useAuth'
 
 useBlockAnchor()
+useSearchHotkey()
 
 const auth = useAuth()
 const layoutKey = computed(() => displayRevision.value)
@@ -43,6 +48,7 @@ watchEffect(() => {
     <NuxtLayout :key="layoutKey">
       <NuxtPage />
     </NuxtLayout>
+    <ShellSearchPalette />
     <UiToast />
   </div>
 </template>
