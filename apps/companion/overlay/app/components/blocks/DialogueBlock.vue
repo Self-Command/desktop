@@ -55,12 +55,22 @@ const sttBlocked = computed(() => {
 })
 
 const voiceNotice = computed(() => {
-  if (!ttsBlocked.value && !sttBlocked.value) return null
-  const bothOff = ttsBlocked.value?.status === 'disabled' && sttBlocked.value?.status === 'disabled'
+  const tts = ttsBlocked.value
+  const stt = sttBlocked.value
+  if (!tts && !stt) return null
+  if (tts && stt) {
+    const off = tts.status === 'disabled' && stt.status === 'disabled'
+    return {
+      capability: 'stt' as const,
+      status: off ? ('off' as const) : ('blocked' as const),
+      title: t('selfhosted.m5.voice.dialogueTitle'),
+      body: off ? t('selfhosted.m5.voice.dialogueOffBody') : t('selfhosted.m5.voice.dialogueBody'),
+    }
+  }
+  const single = (tts ?? stt)!
   return {
-    status: bothOff ? ('off' as const) : ('blocked' as const),
-    title: t('selfhosted.m5.voice.dialogueTitle'),
-    body: t('selfhosted.m5.voice.dialogueBody'),
+    capability: tts ? ('tts' as const) : ('stt' as const),
+    status: single.status === 'disabled' ? ('off' as const) : ('blocked' as const),
   }
 })
 
@@ -296,7 +306,7 @@ const speechError = computed(() => {
         class="mt-3"
       >
         <CompanionCapabilityNotice
-          capability="stt"
+          :capability="voiceNotice.capability"
           :status="voiceNotice.status"
           :title="voiceNotice.title"
           :body="voiceNotice.body"
