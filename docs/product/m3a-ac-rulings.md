@@ -1,6 +1,6 @@
 # M3-A 验收口径裁定与白板增量工具最小规格（DEV-68 · DEV-76）
 
-**Status:** Draft（R1 已由 PR #44 实现并合入；R3a 待 Operator 确认，见 §6；R3b 已获 Operator 确认（2026-12-24，DEV-70）；R4 已获 Operator 接受（2026-12-24，DEV-76），见 §9）
+**Status:** Draft（R1 已由 PR #44 实现并合入；R3a 已获 Operator 确认（2026-12-25，Operator 授权 @trigger 代裁，来源 `01a2ad39`），见 §6；R3b 已获 Operator 确认（2026-12-24，DEV-70）；R4 已获 Operator 接受（2026-12-24，DEV-76），见 §9）
 **Owner:** @wire · **Date:** 2026-12-24（DEV-68；DEV-76 追加 2026-12-24）
 **Issue:** DEV-68 · DEV-76（R4 / AC-DATA-03 口径） · **Parent:** DEV-53（M3 验收 A）· **需求来源:** DEV-33 §2、§5.2、§5.5、§5.6、§6、§8、§9
 **依据:** PR #30（draft，分支 `agent/filter/dev-53-m3a-acceptance`，`36d8b42`；DEV-76 追加 §3 D-5、§8）`docs/qa/m3a-acceptance-report.md` §2、§3 D-3 / D-5、§4 O-1 / O-3、§8；截图 `docs/qa/m3a-evidence/defects/D-3-board-tools.png`；PR #38（`agent/palette/dev-67-stale-row-clobber`，`6dd30cc`，D-5 修复）
@@ -14,7 +14,7 @@
 |---|---|---|---|---|---|---|---|
 | **R1** | D-3 | AC-BRD-01 | **补齐**（增量工具，P1） | 白板新增荧光笔与直线两个增量工具；官方既有 11 个工具不改不删 | @palette 实现后复验 → AC-BRD-01 转「通过」 | @palette（由 @trigger 路由） | 否（满足 DEV-33 §5.6 原文，不改原文） |
 | **R2** | O-1 | AC-NOTE-06 | **收窄 AC 措辞** | 以官方入口与结果形态为准；不要求原地改写或编辑器内 Undo | 现有证据已满足 → 可即时转「通过」 | @filter（更新 PR #30 矩阵） | 否（与 DEV-33 §5.5 / §6 原文一致） |
-| **R3a** | O-3 归档 | AC-NOTE-01 | **收窄 AC 措辞** | 官方笔记无独立归档态；归档语义由移动/归组/置顶/嵌套/删除+Undo 承接 | 现有证据已满足 → 可即时转「通过」（备注待 Operator 确认） | @filter | **是**（涉及 DEV-33 §5.5「归档」） |
+| **R3a** | O-3 归档 | AC-NOTE-01 | **收窄 AC 措辞**（Operator 已确认，2026-12-25，@trigger 代裁，来源 `01a2ad39`） | 官方笔记无独立归档态；归档语义由移动/归组/置顶/嵌套/删除+Undo 承接 | 现有证据已满足 → AC-NOTE-01 按 R3a 转「通过」（Operator 已确认，2026-12-25，`01a2ad39`） | @filter | **是**（已确认 2026-12-25，`01a2ad39`；涉及 DEV-33 §5.5「归档」） |
 | **R3b** | O-3 导入 | AC-NOTE-09 / AC-NOTE-11 | **收窄 AC 措辞**（Operator 已确认，2026-12-24，DEV-70） | 导入 = 附件项上传 + 「From Notion」入口；无文档→可编辑页面转换；HTML/SVG 422 拒绝属合规 | D-1（DEV-66）、D-2（DEV-70）已修复并复验 → AC-NOTE-09 转「通过」（Operator 已确认，2026-12-24，DEV-70） | @filter | **是**（已确认 2026-12-24，DEV-70；涉及 DEV-33 §5.5「文档导入」、§5.9 HTML 列项） |
 | **R3c** | O-3 课程页 | AC-CRS-03 | **确认口径**（AC 原文已写「以官方课程页实际标签为准」） | 课程页 = 固定 home tab + 文档 tab；home 内视图 Path / Grades / Notes / Materials / Practice | 现有证据已满足 → 可即时转「通过」 | @filter | 否 |
 | **R4** | D-5 残余 / §8.4 | AC-DATA-03 | **确认口径**（定义策略；Operator 已接受，2026-12-24，DEV-76） | 文档 Yjs CRDT 合并 + 行字段字段级合并 + 同字段并发到达序后写胜（重新操作恢复）；不新增版本校验/409/冲突提示 UI；同步更新架构文档「行级后写胜」表述 | PR #38 修复并复验；按 §9.7 判「通过」（Operator 已接受，2026-12-24，DEV-76） | @filter（更新 PR #30 矩阵） | **是**（已接受 2026-12-24，DEV-76；收窄 AC 措辞「不静默覆盖」） |
@@ -81,7 +81,7 @@
 
 ---
 
-## 3. R3a — O-3：AC-NOTE-01 归档口径（收窄，待 Operator 确认）
+## 3. R3a — O-3：AC-NOTE-01 归档口径（收窄，Operator 已确认，2026-12-25，@trigger 代裁，来源 `01a2ad39`）
 
 ### 3.1 原文
 
@@ -105,7 +105,7 @@
 
 - **通过条件**：列表/分组/搜索/新建/编辑/删除+Undo/移动/置顶/嵌套全部真实生效并在刷新与重启后保留（PR #30 §2 已逐项验证）。
 - **不要求**：独立 Archive 控件、归档列表或恢复入口；不得把「无独立归档」记为缺陷。
-- **Operator 待确认期间**：可按上述口径将 AC-NOTE-01 记为「通过」，备注「归档口径见 R3a，Operator 待确认」（§6）。
+- **Operator 已确认（2026-12-25，Operator 授权 @trigger 代裁，来源 `01a2ad39`）**：按上述口径将 AC-NOTE-01 记为「通过」，备注「归档口径见 R3a，Operator 已确认（2026-12-25，`01a2ad39`）」（§6）。
 - **若 Operator 改判补齐**（最小规格，另立实现项，不在本 PR 范围）：`Item` 增 `archived_at`（expand 阶段，可空）；笔记列表提供 Archived 分组/筛选与 Unarchive；行菜单增 Archive/Unarchive；后端 `items` PATCH 支持该字段；@valve + @palette 各一实现项。
 
 ---
@@ -181,7 +181,7 @@
 
 | # | 事项 | 裁定建议 | 影响 | 未确认期间的执行口径 |
 |---|---|---|---|---|
-| 1 | **AC-NOTE-01「归档」** — DEV-33 §5.5 原文列「归档」，官方笔记无独立归档态 | 接受收窄（R3a）：归档语义 = 移动/归入课程/My notes/置顶/嵌套/删除+Undo，不新增独立归档态 | 若不接受，需改判补齐并另立实现项（`Item.archived_at` + 归档视图/恢复 + 菜单入口，@valve + @palette） | @filter 按 R3a 判「通过」，报告备注「Operator 待确认」 |
+| 1 | **AC-NOTE-01「归档」** — DEV-33 §5.5 原文列「归档」，官方笔记无独立归档态 | 接受收窄（R3a）：归档语义 = 移动/归入课程/My notes/置顶/嵌套/删除+Undo，不新增独立归档态 | 若不接受，需改判补齐并另立实现项（`Item.archived_at` + 归档视图/恢复 + 菜单入口，@valve + @palette） | @filter 按 R3a 判「通过」，报告备注「Operator 已确认（2026-12-25，`01a2ad39`）」 |
 | 2 | **AC-NOTE-09 / AC-NOTE-11 导入** — DEV-33 §5.5「文档导入」、§5.9 上传清单含 HTML | 接受收窄（R3b）：导入 = 附件项上传 + From Notion；无文档→页面转换；HTML 句由 R5 修订：HTML 提取为纯文本保存，SVG 422 拒绝合规 | 若不接受，文档转换需另立规格并过 @void；HTML 上传放开需安全评估另立 RFC（R5 仅存提取正文、不存原文 HTML） | D-1 / D-2 修复后 @filter 按 R3b 复验并判「通过」，备注「Operator 已确认（2026-12-24，DEV-70）」；HTML 资料按 AC-SRC-04 R5 执行与复验 |
 | 3 | **DEV-33 §5.6 白板** | **无需改动原文**：R1 按原文补齐荧光笔、直线为增量工具，官方既有工具与交互不变 | 无 | @trigger 路由 @palette 实现，@filter 复验 |
 | 4 | **DEV-33 §5.5 AI 笔记** | **无需改动原文**：R2 只收窄 AC 措辞到官方能力与 DEV-33 §5.5 / §6 的原文要求 | 无 | @filter 即时更新矩阵 |
@@ -311,7 +311,7 @@
 
 - 本裁定已同步进 [`bilimind-self-hosted-web-acceptance-criteria.md`](./bilimind-self-hosted-web-acceptance-criteria.md)：新增「验收口径裁定（M3-A · DEV-68 · 2026-12-24）」一节，并修订 AC-NOTE-01 / 06 / 09 / 11、AC-BRD-01、AC-CRS-03 的措辞。
 - **@filter**：按 §2.5、§3.4、§4.4、§5.3 更新 PR #30 报告矩阵；R2 / R3a / R3c 对应 AC 可即时收敛，R3b 待 D-1 / D-2 修复后复验，R1 待实现后复验。
-- **@trigger**：R1 路由 @palette 按 §7 实现；§6 待确认项 #1（R3a）交 Operator 确认，确认前按「备注待确认」口径推进。#2（R3b）已确认（2026-12-24，DEV-70）；DEV-76 追加的 R4 已接受（2026-12-24，DEV-76），见 §9（§6 #5）。
+- **@trigger**：R1 路由 @palette 按 §7 实现；§6 待确认项已全部收口：#1（R3a）已确认（2026-12-25，Operator 授权 @trigger 代裁，来源 `01a2ad39`），#2（R3b）已确认（2026-12-24，DEV-70）；DEV-76 追加的 R4 已接受（2026-12-24，DEV-76），见 §9（§6 #5）。
 
 ---
 

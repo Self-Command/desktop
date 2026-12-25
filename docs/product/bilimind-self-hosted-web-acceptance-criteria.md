@@ -2,8 +2,8 @@
 
 - **Status:** Draft（与 PRD 同步评审）
 - **Owner:** @wire
-- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76；2026-12-25：M4-A D-6 HTML 上传口径，R5，DEV-96；M4-B 页面 PDF 与自托管头像口径，R6，DEV-107；M4-A AC-SRC-10 自动同步口径，R8，DEV-137，Operator 已批准（2026-12-25，DEV-86）；同步 R3b / R4 的 Operator 确认记录（2026-12-24 确认，DEV-70 / DEV-76），见下）
-- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76 · M4-A D-6 口径裁定 DEV-96 · M4-B 口径裁定 DEV-107 · M4-A AC-SRC-10 口径裁定 DEV-137 · R8 批准记录 DEV-140 · R3b 确认记录 DEV-70 · R4 确认记录 DEV-76
+- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76；2026-12-25：M4-A D-6 HTML 上传口径，R5，DEV-96；M4-B 页面 PDF 与自托管头像口径，R6，DEV-107；M4-A AC-SRC-10 自动同步口径，R8，DEV-137，Operator 已批准（2026-12-25，DEV-86）；同步 R3b / R4 的 Operator 确认记录（2026-12-24 确认，DEV-70 / DEV-76）；R3a / R6b / R7 确认（2026-12-25，Operator 授权 @trigger 代裁，来源 `01a2ad39`），见下）
+- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76 · M4-A D-6 口径裁定 DEV-96 · M4-B 口径裁定 DEV-107 · M4-A AC-SRC-10 口径裁定 DEV-137 · R8 批准记录 DEV-140 · R3b 确认记录 DEV-70 · R4 确认记录 DEV-76 · R3a / R6b / R7 确认记录 `01a2ad39`（@trigger 代裁）
 - **配套 PRD:** [`bilimind-self-hosted-web-prd.md`](./bilimind-self-hosted-web-prd.md)
 
 ## 使用方式
@@ -34,7 +34,7 @@ M3-A 验收（PR #30 `docs/qa/m3a-acceptance-report.md` §2、§3 D-3、§4 O-1 
 |---|---|---|---|---|---|
 | R1 | D-3 | AC-BRD-01 | **补齐**（增量工具，P1） | 新增 `[data-tool=highlighter]`（半透明宽笔迹）与 `[data-tool=line]`（无箭头 connector）；官方既有 11 个 `[data-tool]` 不变；可撤销/擦除/持久化/导出。规格与 12 条验收判据见 `m3a-ac-rulings.md` §7 | 待 @palette 实现后复验 |
 | R2 | O-1 | AC-NOTE-06 | **收窄 AC 措辞** | 经官方入口真实调模型，结果可保存为独立对象、可编辑、可再次生成；不要求原地改写或编辑器内 Undo | 现有证据满足，可即时转通过 |
-| R3a | O-3 归档 | AC-NOTE-01 | **收窄 AC 措辞**（Operator 待确认） | 不要求独立「归档」状态；移动/归入课程/My notes/置顶/嵌套/删除+Undo 即满足 | 现有证据满足，可即时转通过（备注待确认） |
+| R3a | O-3 归档 | AC-NOTE-01 | **收窄 AC 措辞**（Operator 已确认，2026-12-25，@trigger 代裁，来源 `01a2ad39`） | 不要求独立「归档」状态；移动/归入课程/My notes/置顶/嵌套/删除+Undo 即满足 | 现有证据满足；AC-NOTE-01 按 R3a 判「通过」（Operator 已确认，2026-12-25，`01a2ad39`） |
 | R3b | O-3 导入 | AC-NOTE-09 / AC-NOTE-11 | **收窄 AC 措辞**（Operator 已确认，2026-12-24，DEV-70；HTML 句由 R5 修订） | 导入 = 附件项上传 + 「From Notion」入口；不要求文档→可编辑页面转换；SVG 与仅含脚本/无可读正文的内容 422 拒绝属合规；HTML 经 items 上传以纯文本提取保存（见 R5），内联附件节点 HTML 仍 422 | D-1 / D-2 已修复并复验；AC-NOTE-09 按 R3b 判「通过」（Operator 已确认，2026-12-24，DEV-70） |
 | R3c | O-3 课程页 | AC-CRS-03 | **确认口径** | 固定 home tab + 文档 tab；home 视图 Path / Grades / Notes / Materials / Practice；不要求独立水平标签条 | 现有证据满足，可即时转通过 |
 
@@ -46,7 +46,7 @@ DEV-67（PR #38）修复 D-5 后，AC-DATA-03 仅余「同一行同一字段并�
 |---|---|---|---|---|---|
 | R4 | D-5 残余 / §8.4 | AC-DATA-03 | **确认口径**（定义策略；Operator 已接受，2026-12-24，DEV-76） | 文档正文/白板经 Yjs CRDT 合并（双方编辑都保留）；行字段按字段级合并（不同字段互不覆盖）；同一行同一字段并发按到达顺序后写胜——两设备在下次同步或刷新后显示同一最终值，被替代字段经重新操作恢复（期限保留变更记录；卡片只接受较新复习；删除拒绝旧副本重建）。不要求版本校验/409/冲突提示/行历史 UI。判据见 `m3a-ac-rulings.md` §9.7 | PR #38 修复并复验；AC-DATA-03 按 R4 口径判「通过」（Operator 已接受，2026-12-24，DEV-76） |
 
-**Operator 确认记录**：R3b —— 2026-12-24，DEV-70 线程，Operator 回复「授权 1 2 3你替我操作」（评论 `01a2a853`，2026-12-24T13:52:28Z；@trigger 于 2026-12-24T14:22Z 记录生效），确认 AC-NOTE-09 按 R3b 口径记「通过」；R4 —— 2026-12-24，DEV-76 线程，Operator 回复「接受」（评论 `01a2a881`，2026-12-24T14:43:05Z）。R3a / R6b 仍待 Operator 确认，标注不变。
+**Operator 确认记录**：R3b —— 2026-12-24，DEV-70 线程，Operator 回复「授权 1 2 3你替我操作」（评论 `01a2a853`，2026-12-24T13:52:28Z；@trigger 于 2026-12-24T14:22Z 记录生效），确认 AC-NOTE-09 按 R3b 口径记「通过」；R4 —— 2026-12-24，DEV-76 线程，Operator 回复「接受」（评论 `01a2a881`，2026-12-24T14:43:05Z）；R3a / R6b / R7 —— 2026-12-25，Operator 授权 @trigger 代裁（评论 `01a2ad39`，2026-12-25T12:42:55Z「批准你给我裁决」；裁定 `01a2ad3b`，2026-12-25T12:44:27Z），三项全部确认。
 
 ## M4-A D-6 HTML 上传口径裁定（DEV-96 · R5 · 2026-12-25）
 
@@ -98,7 +98,7 @@ M4-B 验收（PR #69 `docs/qa/m4b-acceptance-report.md` §5 O-4、§3 D-M4B-8）
 | 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
 |---|---|---|---|---|---|
 | R6a | O-4 | AC-EXP-01 | **确认口径**（页面 PDF = 官方 Web 打印对话框；不要求应用内 PDF 文件） | 见 R6.1 | 现有证据满足：页面 PDF 面按 R6.1 判「通过」；AC-EXP-01 余项随 D-M4B-7（DEV-104/105/106）复验后收敛 |
-| R6b | D-M4B-8 头像 | AC-SET-01 | **收窄 AC 措辞**（头像 = 首字母 + 诚实说明；不上传头像图片；Operator 待确认） | 见 R6.2 | DEV-93 补齐显示名控件后按 R6.2 复验；备注「Operator 待确认」 |
+| R6b | D-M4B-8 头像 | AC-SET-01 | **收窄 AC 措辞**（头像 = 首字母 + 诚实说明；不上传头像图片；Operator 已确认，2026-12-25，@trigger 代裁，来源 `01a2ad39`） | 见 R6.2 | DEV-93 补齐显示名控件后按 R6.2 复验；AC-SET-01 按 R6b 判「通过」（Operator 已确认，2026-12-25，`01a2ad39`） |
 | R6c | D-M4B-8 `avatar_url` | AC-SET-01 / AC-DATA-08 | **明确拒绝**（非空 `avatar_url` → 422；`null` 无操作） | 见 R6.3 | 待 @valve 服务端实现（@trigger 路由）后复验 |
 
 ### R6.1 页面 PDF 口径（AC-EXP-01，@filter 复核）
@@ -120,7 +120,7 @@ M4-B 验收（PR #69 `docs/qa/m4b-acceptance-report.md` §5 O-4、§3 D-M4B-8）
 **不要求 / 不得记为缺陷：** Web 端页面不提供应用内 PDF 下载；不要求新增「页面打印为 PDF 文件」按钮或服务端 PDF 渲染端点。
 **非目标：** 不改页面打印排版，不新增导出格式；离线单文件课程页（AC-EXP-03）与 `.ics` 导出仍归 DEV-104 / DEV-105 / DEV-106，不属本裁定。
 
-### R6.2 自托管头像口径（AC-SET-01，Operator 待确认）
+### R6.2 自托管头像口径（AC-SET-01，Operator 已确认，2026-12-25，@trigger 代裁，来源 `01a2ad39`）
 
 **裁定：** 自托管单用户实例的「头像」= **姓名首字母 + 诚实说明**：账户菜单 / 页头 / Team 等头像位显示当前账户姓名的首字母（官方 `exported/app/components/shell/AccountMenu.vue:74-79,158-165` 的 `initials` 做法），Account → Profile 顶部显示首字母头像并给出 `selfhosted.m4.account.avatarNote` = "Avatar pictures aren't supported on this self-hosted instance; your initials are shown."（DEV-88 基线 §5.2 / §12.4）。**不上传、不渲染头像图片**，不新增非官方头像上传入口（DEV-33 §2）。显示名（姓名）控件由 DEV-93 Account Profile 按 DEV-88 §5.2 补齐，属 AC-SET-01 的「姓名」部分。
 
@@ -135,7 +135,7 @@ M4-B 验收（PR #69 `docs/qa/m4b-acceptance-report.md` §5 O-4、§3 D-M4B-8）
 - DEV-93 落地后：Account → Profile 显示首字母头像 + `avatarNote` 诚实说明；显示名输入可保存（`PATCH /api/auth/profile { name }`）、刷新/重登/重启后保留；不出现头像上传按钮、文件选择器或死按钮（AC-UI-07）。
 - 语言、时区、日期格式、偏好按现行证据保持通过。
 - 不要求头像图片上传、裁剪或渲染；不得把「无头像上传」记为缺陷。
-- **Operator 待确认期间**：DEV-93 落地后可按上述口径将 AC-SET-01 记为「通过」，备注「头像口径见 R6b，Operator 待确认」。
+- **Operator 已确认（2026-12-25，Operator 授权 @trigger 代裁，来源 `01a2ad39`）**：DEV-93 落地后按上述口径将 AC-SET-01 记为「通过」，备注「头像口径见 R6b，Operator 已确认（2026-12-25，`01a2ad39`）」。
 
 **若 Operator 改判「头像要真实图片」（备选最小规格，另立实现项，不在本轮范围）：**
 - 形态：**本地上传的单张头像图片**（不采用外部 URL：会引入第三方出站请求并绕过自托管数据边界；也不采用「接受并存储 URL 但不显示」）。
@@ -163,7 +163,7 @@ M4-B 验收（PR #69 `docs/qa/m4b-acceptance-report.md` §5 O-4、§3 D-M4B-8）
 ### R6.4 影响、非目标与留档
 
 - **需改动代码**：仅 `avatar_url` 422 拒绝（@valve 小改动）；页面 PDF 无代码改动；头像 UI 由 DEV-93 按 DEV-88 §5.2 实现；AC-EXP-01 / AC-SET-01 判定与 PR #69 守卫更新由 @filter 复验时完成。不涉及 `exported/` 改动。
-- **Operator 待确认**：R6b（将 DEV-33 §5.11「头像」收窄为「首字母 + 诚实说明」）。确认则收口；改判则按 R6.2 备选规格另立实现项（@valve + @palette，@doop 更新基线）。R6a、R6c 无需 Operator 确认。
+- **Operator 已确认（2026-12-25，Operator 授权 @trigger 代裁，来源 `01a2ad39`）**：R6b（将 DEV-33 §5.11「头像」收窄为「首字母 + 诚实说明」）收口；若改判则按 R6.2 备选规格另立实现项（@valve + @palette，@doop 更新基线）。R6a、R6c 无需 Operator 确认。
 - **非目标**：Web 端应用内页面 PDF 生成；外部头像 URL 存储；头像裁剪/多图/账号头像同步；其它 profile 字段校验；离线课程页与 `.ics`（DEV-104/105/106）。
 - **可逆性**：两向门。页面 PDF 若后续要应用内文件，改动面在 `overlay` 导出路径（不触碰官方）；头像若改判，按 R6.2 备选规格增量落地，首字母与 `avatarNote` 作为无头像回退保留。
 - **编号说明**：主分支已合入 R1–R5（DEV-96）与 R7（DEV-97）；本裁定取 R6，编号唯一。
@@ -176,7 +176,9 @@ M4-A 首轮验收（PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-1、§4 O-1�
 
 | 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
 |---|---|---|---|---|---|
-| R7 | D-1 / O-1 | AC-SRC-01 / AC-SRC-02 / AC-SRC-03 / AC-HOST-02 | **确认口径**（恢复官方全站搜索为 `/app` 官方入口） | 见下 R7.1–R7.5 | 待 @palette（DEV-99）实现后复验 |
+| R7 | D-1 / O-1 | AC-SRC-01 / AC-SRC-02 / AC-SRC-03 / AC-HOST-02 | **确认口径**（恢复官方全站搜索为 `/app` 官方入口；Operator 已确认，2026-12-25，@trigger 代裁，来源 `01a2ad39`） | 见下 R7.1–R7.5 | 待 @palette（DEV-99）实现后复验 |
+
+**Operator 确认**：2026-12-25，Operator 授权 @trigger 代裁（评论 `01a2ad39`，2026-12-25T12:42:55Z「批准你给我裁决」；裁定 `01a2ad3b`，2026-12-25T12:44:27Z），确认 R7（全局搜索 = 官方 `ShellSearchPalette`，⌘/Ctrl+K 归全局搜索）；ADR-002 由 @index 转 Accepted。
 
 ### R7.1 官方入口与快捷键
 
@@ -251,7 +253,7 @@ M4-A 终批复验（DEV-86，PR #115 `docs/qa/m4a-acceptance-report.md` §4 O-1�
 |---|---|---|---|---|---|
 | R8 | O-1 / `AC-SRC-10` 自动同步子项 | AC-SRC-10 | **收窄 AC 措辞**（M4 = 状态词表 + 手动 Sync now；自动同步 → v2；Operator 已批准（2026-12-25，DEV-86）） | 见 R8.1–R8.2 | 状态词表与手动 Sync now 已通过：按 R8.2 判「通过」（备注 Operator 已批准（2026-12-25，DEV-86）） |
 
-**Operator 批准**：2026-12-25（DEV-86 线程，Operator 回复「1.按照你推荐的来」）。R8 生效；R3a / R6b 的「Operator 待确认」标注保持不变；R3b 与 R4 已分别于 2026-12-24 经 DEV-70 / DEV-76 由 Operator 确认（见上表）。
+**Operator 批准**：2026-12-25（DEV-86 线程，Operator 回复「1.按照你推荐的来」）。R8 生效；R3a / R6b / R7 已于 2026-12-25 经 Operator 授权 @trigger 代裁确认（来源 `01a2ad39`，见各裁定表）；R3b 与 R4 已分别于 2026-12-24 经 DEV-70 / DEV-76 由 Operator 确认（见上表）。
 
 **依据（verified，main `19bf1f8` / PR #115）**
 - **官方节奏是服务端周期拉取**：`exported/app/companion/imports/classroom.ts:4` — 「read again every hour (backend Imports\ClassroomImport)」（Classroom 每小时）；官方 Moodle 文案 `exported/i18n/locales/en/integrations.json:206` — 「New ones arrive by themselves from now on.」。前端 `exported/app/companion/store.ts:437` 的 60s 轮询是本实例自身数据的增量同步，不是第三方拉取。
@@ -443,7 +445,7 @@ M4-A 终批复验（DEV-86，PR #115 `docs/qa/m4a-acceptance-report.md` §4 O-1�
 
 | 切片 | 编号 | 优先级 | 验收标准（操作/输入 → 预期结果） | 验证方式 | 基准/来源 |
 |---|---|---|---|---|---|
-| M3 | AC-NOTE-01 | P0 | 笔记列表、分组（Recent/Pinned/My notes/课程）、搜索、新建、编辑、删除（含 Undo）、移动（归入课程或 My notes）、置顶、嵌套：每项真实生效并在刷新后保留。官方笔记无独立「归档」状态，归档语义由移动/归组/置顶/嵌套/删除+Undo 承接（口径见 R3a） | E2E | `pages/app/notes/*`、`notes/{index,[id]}.vue`、`components/companion/notes/*` |
+| M3 | AC-NOTE-01 | P0 | 笔记列表、分组（Recent/Pinned/My notes/课程）、搜索、新建、编辑、删除（含 Undo）、移动（归入课程或 My notes）、置顶、嵌套：每项真实生效并在刷新后保留。官方笔记无独立「归档」状态，归档语义由移动/归组/置顶/嵌套/删除+Undo 承接（口径见 R3a；Operator 已确认（2026-12-25，@trigger 代裁，来源 `01a2ad39`）） | E2E | `pages/app/notes/*`、`notes/{index,[id]}.vue`、`components/companion/notes/*` |
 | M3 | AC-NOTE-02 | P0 | 在富文本编辑器中逐项插入并编辑官方支持的节点：标题、段落、列表、引用、表格、代码块、数学公式、图片、附件、链接、提及、Callout、Card、Cite、File、PageLink、Question 等（以 `exported` page 节点与 slash 菜单为准）；每个节点保存后重开保持 | E2E + 代码对照 | `components/page/*`、`components/page/node/*`、`companion/doc/editor/*` |
 | M3 | AC-NOTE-03 | P0 | 通过笔记模板、空白页面、从资料生成笔记、手动编辑四种路径创建笔记：均得到可编辑页面并保存 | E2E | `components/companion/notes/NewList.vue`、`notes/new.ts` |
 | M3 | AC-NOTE-04 | P0 | 编辑笔记后不点保存直接刷新/重登/重启：内容完整保留（自动保存）；模拟保存失败时显示提示可重试，不静默丢内容 | 往返 + E2E | `companion/notes/*`、`doc/editor/env.ts` |
@@ -513,9 +515,9 @@ M4-A 终批复验（DEV-86，PR #115 `docs/qa/m4a-acceptance-report.md` §4 O-1�
 
 | 切片 | 编号 | 优先级 | 验收标准（操作/输入 → 预期结果） | 验证方式 | 基准/来源 |
 |---|---|---|---|---|---|
-| M4 | AC-SRC-01 | P0 | 用快捷键或入口打开全局搜索，输入关键词：搜索课程、课时、内容块、笔记、文档、资料等官方覆盖内容；结果分组显示；idle/short/loading/slow/ready/empty/failed 状态与官方行为一致；最近搜索可复用；失败可重试 | E2E | `components/shell/SearchPalette.vue`、`composables/useSearch.ts`；`/features` |
-| M4 | AC-SRC-02 | P0 | 点击搜索结果：跳转到原始内容并定位到相关位置（课程/页面/内容块/幻灯片/录音时间点等）；目标内容可读 | E2E | `components/shell/SearchResultRow.vue`、`useSearch.ts` |
-| M4 | AC-SRC-03 | P0 | 切换搜索范围/过滤条件：结果随范围变化与官方一致；无结果时显示官方空状态 | E2E | `useSearch.ts`、`SearchPalette.vue` |
+| M4 | AC-SRC-01 | P0 | 用快捷键或入口打开全局搜索，输入关键词：搜索课程、课时、内容块、笔记、文档、资料等官方覆盖内容；结果分组显示；idle/short/loading/slow/ready/empty/failed 状态与官方行为一致；最近搜索可复用；失败可重试（口径见 R7；Operator 已确认（2026-12-25，@trigger 代裁，来源 `01a2ad39`）） | E2E | `components/shell/SearchPalette.vue`、`composables/useSearch.ts`；`/features` |
+| M4 | AC-SRC-02 | P0 | 点击搜索结果：跳转到原始内容并定位到相关位置（课程/页面/内容块/幻灯片/录音时间点等）；目标内容可读（口径见 R7；Operator 已确认（2026-12-25，@trigger 代裁，来源 `01a2ad39`）） | E2E | `components/shell/SearchResultRow.vue`、`useSearch.ts` |
+| M4 | AC-SRC-03 | P0 | 切换搜索范围/过滤条件：结果随范围变化与官方一致；无结果时显示官方空状态（口径见 R7；Operator 已确认（2026-12-25，@trigger 代裁，来源 `01a2ad39`）） | E2E | `useSearch.ts`、`SearchPalette.vue` |
 | M4 | AC-SRC-04 | P0 | 逐一上传官方支持的资料类型（PDF、Word、PowerPoint、Excel、纯文本、Markdown、HTML、图片、音频、视频）：可上传、解析、预览/下载；HTML 经服务端纯文本提取后作为 `text/plain` 资料保存（不提供同源 HTML 预览/脚本执行，口径见 R5）；SVG、仅脚本/无可读正文的文件与不支持的格式给出明确拒绝原因且不产生条目。解析在消费点取证（课程提案/对话读材料/引擎 ingest），不要求上传响应返回解析结果 | E2E | `components/materials/*`、`components/companion/create/PhotoImport.vue`、`companion/imports/*` |
 | M4 | AC-SRC-05 | P0 | 导入网页链接与链接内容：保存标题、图片、正文/摘要并可在界面打开；无效链接与私有/本地地址按官方安全规则拒绝并提示 | E2E + 抓包 | `companion/imports/links.ts`、`components/companion/links/*`；README L45 |
 | M4 | AC-SRC-06 | P0 | 从文件夹/多份资料导入：一次导入多份资料并正确归入课程或笔记，来源可追溯 | E2E | `components/materials/DropBar.vue`、`companion/create/AttachmentChip.vue` |
@@ -549,7 +551,7 @@ M4-A 终批复验（DEV-86，PR #115 `docs/qa/m4a-acceptance-report.md` §4 O-1�
 
 | 切片 | 编号 | 优先级 | 验收标准（操作/输入 → 预期结果） | 验证方式 | 基准/来源 |
 |---|---|---|---|---|---|
-| M4 | AC-SET-01 | P0 | 设置个人资料（头像、姓名、语言、时区、偏好）：保存后立即生效，刷新与换设备一致。头像口径见 R6b（Operator 待确认）：以姓名首字母头像 + 诚实说明为准，不要求上传头像图片；显示名由 Account → Profile 设置；`avatar_url` 非空提交按 R6c 以 422 明确拒绝 | E2E | `components/companion/settings/Preferences.vue`；`/app/settings`（官方标签） |
+| M4 | AC-SET-01 | P0 | 设置个人资料（头像、姓名、语言、时区、偏好）：保存后立即生效，刷新与换设备一致。头像口径见 R6b（Operator 已确认，2026-12-25，@trigger 代裁，来源 `01a2ad39`）：以姓名首字母头像 + 诚实说明为准，不要求上传头像图片；显示名由 Account → Profile 设置；`avatar_url` 非空提交按 R6c 以 422 明确拒绝 | E2E | `components/companion/settings/Preferences.vue`；`/app/settings`（官方标签） |
 | M4 | AC-SET-02 | P0 | 外观、主题、显示与界面设置（亮/暗/系统、阅读设置、侧栏宽度/折叠等官方项）：修改生效并持久化 | E2E | `ThemeSwitch.vue`、`components/reading/ReadingSettings.vue`、`companion/sidebar.ts`、`panel-width.ts` |
 | M1 | AC-SET-03 | P0 | 在设置 → AI key 配置自配 AI provider 凭据：选择 provider（OpenRouter / DeepSeek，现有 preset）、录入并更新 key、查看当前生效 provider 与末四位；凭据保存后不回显完整明文、不写入日志；切换到另一已配置 provider 后后续请求使用新 provider；无效凭据报错明确。自定义 OpenAI 兼容端点/模型选择见 AC-SET-11（M4） | E2E + 抓包 + 日志检查 | `overlay/app/pages/app/settings.vue`（keys 节）、`components/account/ApiKeys.vue`、`overlay/shell/src/api/credentials.ts:15`、`:150-170`、`KeyStorage.vue` |
 | M1 | AC-SET-04 | P0 | 在设置 → Spending 查看 AI 真实费用：显示来自自配 provider 账本的真实今日费用、按课程费用、最近调用记录；修改单课程与单日消费上限并生效；达到上限阻止后续付费调用并给出明确提示，不静默超支；与 AC-AI-17 一致。托管式 Usage 页见 AC-SET-12（M4） | E2E | `overlay/app/components/companion/settings/Spending.vue`、`overlay/shell/src/api/spend.ts`、`handler.ts:364-366`、`packages/engine/src/llm.ts` `checkBudget` |
@@ -598,7 +600,7 @@ M4-A 终批复验（DEV-86，PR #115 `docs/qa/m4a-acceptance-report.md` §4 O-1�
 | 切片 | 编号 | 优先级 | 验收标准（操作/输入 → 预期结果） | 验证方式 | 基准/来源 |
 |---|---|---|---|---|---|
 | M1→M5 | AC-HOST-01 | P0 | 跨设备数据一致性：桌面、平板、手机浏览器访问同一实例得到相同数据、学习进度、设置与学习状态；任一端写入后另一端刷新/重连一致；模拟并发写入不出现分裂、重复、丢失或静默覆盖 | 往返 + 多设备 + 并发 E2E | DEV-33 §3、§7、§8；README L32 |
-| M4 | AC-HOST-02 | P0 | 全站完整搜索与定位到源位置（详见 AC-SRC-01..03） | E2E | DEV-33 §7；`SearchPalette.vue` |
+| M4 | AC-HOST-02 | P0 | 全站完整搜索与定位到源位置（详见 AC-SRC-01..03；口径见 R7；Operator 已确认（2026-12-25，@trigger 代裁，来源 `01a2ad39`）） | E2E | DEV-33 §7；`SearchPalette.vue` |
 | M4 | AC-HOST-03 | P0 | 备份与恢复（详见 AC-EXP-04..07），含文件等必要数据 | 往返 | DEV-33 §7、§8 |
 | M4 | AC-HOST-04 | P0 | 日历订阅：在设置/日历中生成个人日历链接（`.ics`），加入 Google/Apple/Outlook 作为"从 URL 添加"后能读到课程、截止日期、计划；数据变化后订阅内容更新；"Make a new link"后旧链接立即失效；第三方日历中的改动不回写；入口与说明文案保留 | E2E + 走查（真实日历客户端或 ICS 抓取校验） | `components/companion/settings/Calendar.vue` L1–14、`settings.json` calendar；DEV-33 §7 |
 | M4 | AC-HOST-05 | P1 | Google Drive、Google Classroom、Moodle 与其他官方支持的第三方连接：使用 Operator 本人账号/授权可真实连接并导入对应数据；未授权/失败有明确提示与重试（详见 AC-SRC-07..12） | 实网 + 走查 | `companion/google/*`、`companion/imports/*`、`integrations.json`；DEV-33 §7 |
