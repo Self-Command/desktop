@@ -7,18 +7,23 @@ PASS AC-SU-09 Preferences gives the single-user class-sharing state (no fake cla
 PASS AC-SU-09 Account states the one-account rule and honest avatar state
 PASS AC-SU-09 Account has no dead avatar-upload control
 PASS AC-SU-09 any Account file input is the labeled backup restore one  (none)
-PASS AC-SU-09 the official class page (/app/class/:id) exists and is an honest single-user page  Your class · BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Note
-SHOT 11-class-route.png
-XFAIL AC-SU-09 official classes / groups / teacher / institution pages all open (not the not-found page)  /app/classes,/app/org,/app/teams,/app/teachers,/app/institutions,/app/groups
+PASS AC-SU-09 /app/class/:id opens the single-user class fallback page (not 404 / blank)  Your class · BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Every chat is kept here
+PASS AC-SU-09 class fallback page offers a way back and no fake join/teacher action  Back to Today|Open courses
+SHOT 11-class-fallback.png
+PASS AC-SU-09 (DEV-122 D4 boundary) non-exported surfaces are not invented and fail gracefully (not-found page + way back)  6 routes
 PASS AC-SU-09 account menu opens with Settings and Sign out  Operator Theme Settings Sign out
-XFAIL AC-SU-09 the account menu exposes the official institution / class modes entry  Operator Theme Settings Sign out
+PASS AC-SU-09 (DEV-122 D4 boundary) account menu has no invented institution/class mode entry  Operator Theme Settings Sign out
 PASS AC-SU-09 course menu exposes "Invite coursemates"  Rename Icon and colour… Move to group… Ask about this course Invite coursemates Make me try first Download this course Download offline course page Download cal
-PASS AC-SU-09 "Invite coursemates" creates the single-user read-only share link (never a generic connection error)  toast="Link copied: 127.0.0.1:60896/shared/ArQO48srfiQnkV7RoLjyQH6vZWmI" shareStatus=200
-PASS AC-SU-09 "Invite coursemates" reaches the share endpoint successfully  200
-SHOT 12-invite-share-link.png
+PASS AC-SU-09 "Invite coursemates" makes a real read-only share link and says what the link means  status=200 url=/shared/fMy9sybjkgS4ItBd0GC0X7UOgBG9IGYP toast="Link copied: 127.0.0.1:56716/shared/fMy9sybjkgS4ItBd0GC0X7UOgBG9IGYP Anyone with the link "
+SHOT 12-invite-shared.png
+PASS AC-SU-09 course class panel shows the live read-only link, single-user copy and no member list  Biology · BiliMind z New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Every chat is kept here: questions, quizzes, the course plans you
+PASS AC-SU-09 "Turn off sharing…" asks first and states the old link stops working  Turn off sharing? The link stops working at once. The course stays in your library, and nothing in it is changed. Keep sharing Turn off shar
+PASS AC-SU-09 "Keep sharing" cancels the dialog and the link stays live  status=200
+SHOT 13-class-panel.png
 PASS AC-SU-10 Plan & billing states the self-hosted single-user state plainly
 PASS AC-SU-10 Plan & billing shows real plan and payment values, not a fake subscription
-PASS AC-SU-10 Plan & billing shows real usage totals from the ledger  Today: $0.02 · This week: $0.02
+PASS AC-SU-10 Plan & billing shows real usage totals and limits from the ledger  Today: $0.02 · This week: $0.02
+PASS AC-SU-10 Plan & billing states no orders/invoices and that upgrades/credits do not apply here
 PASS AC-SU-10 Plan & billing offers no buy/upgrade/checkout/credits control  Usage|Spending|Preferences|Integrations|Account|Plan & billing|API keys|Team|Local logs|View usage|Spending limits|AI keys and models
 SHOT 20-settings-plan.png
 PASS AC-SU-10 "View usage" opens the Usage tab
@@ -27,29 +32,47 @@ PASS AC-SU-10 Usage shows the week total and its stage split
 PASS AC-SU-10 Usage shows no invented plan, credits or upgrade
 SHOT 21-settings-usage.png
 PASS AC-SU-10 "Spending limits" opens Spending with the real daily limit  Settings · BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Every chat is k
+PASS AC-SU-10 "AI keys and models" opens the API keys tab
 PASS AC-SU-10 GET /companion/usage reports self_hosted with zero credits and no packs
 PASS AC-SU-10 GET /allowance is unmetered with no plan limit or top-up credits
 PASS AC-SU-10 no billing/orders/credits/checkout route answers with a fake success  /companion/billing=404 /companion/subscription=404 /companion/orders=404 /companion/credits=404 /companion/checkout=404
+PASS AC-SU-10 POST /billing/topup refuses with a clear single-user message (no charge)  403 single_user
+PASS AC-SU-10 GET /companion/single-user reports one member, no classes, no orders and zero credits  {"enabled":false,"plan":"local","orders":[],"invoices":[],"credits":0,"packs":[],"currency":null}
 PASS AC-SU-10 pages made 0 external requests (no payment or hosted service contact)
-PASS AC-SU-11 a signed-out visitor is refused private app content (sent to sign in)  /login?next=/app/notes/94d9d02c-c838-440d-82c3-c355c2932892
+PASS AC-SU-11 a signed-out visitor is refused private app content (sent to sign in)  /login?next=/app/notes/695731e7-89ed-4f42-b4a9-4f2bfab38e38
 PASS AC-SU-11 private API rows refuse missing sessions with 401  401/401
-PASS AC-SU-11 + AC-HOST-06 official public / read-only / share page forms exist for own content
-SHOT 30-public-share-pages.png
-PASS AC-HOST-06 GET /api/public/shares/:code answers signed-out readers (card or 404), never 401  status=404
+PASS AC-HOST-06 the Invite action produced a share code for the public page checks  fMy9sybjkgS4ItBd0GC0X7UOgBG9IGYP
+PASS AC-SU-11 + AC-HOST-06 /shared/:code opens signed-out as a read-only course page with the owner content  Biology · BiliMind z BiliMind Read-only Biology Shared by Operator · 1 topic · 0 files · 1 date Topics Cells Dates Cells quiz 26 Dec 2026 Files No files are shared. Read-only page.
+PASS AC-SU-11 the read-only share page has no editable fields or join/register form  editable=0
+PASS AC-SU-11 the share page offers no fake join/collaborate action  Source code|Open BiliMind
+SHOT 30-shared-page.png
+PASS AC-HOST-06 the official /join/:code form opens signed-out as the read-only page with a single-user notice  Biology · BiliMind z BiliMind Read-only Biology Shared by Operator · 1 topic · 0 files · 1 date This instance has one account, so you can't join a class. You ca
+SHOT 31-join-page.png
+PASS AC-HOST-06 GET /api/public/shares/:code answers signed-out readers with the read-only card  200 Biology
+PASS AC-HOST-06 an unknown share code answers 404 (not 401 sign-in)  status=404
+PASS AC-SU-11 a second course makes its own share code
+PASS AC-SU-11 the new code opens that course read-only
+PASS AC-SU-11 rotating the link returns a new code
+PASS AC-SU-11 the replaced code stops working and the new one works  404/200
+PASS AC-SU-11 the replaced link shows the clear unavailable state (not blank or sign-in)  BiliMind z BiliMind Read-only This link isn't available The link may have been turned off or replaced. Ask the person wh
+SHOT 32-share-unavailable.png
+PASS AC-SU-11 turning sharing off revokes the live link at once  delete=204 public=404
+PASS AC-SU-11 joining a share link answers a clear single-user refusal (403 single_user)  403 single_user
 AUDIT /app -> /app | h="Check yourself · BiliMind" | controls=57 unnamed=0 stubs=0 notFound=false
-AUDIT /app/courses -> /app/courses | h="Courses · BiliMind" | controls=54 unnamed=0 stubs=0 notFound=false
-AUDIT /app/courses/849f48bd-d21b-4d5a-b748-037bddd258d1 -> /app/courses/849f48bd-d21b-4d5a-b748-037bddd258d1 | h="Biology · BiliMind" | controls=62 unnamed=0 stubs=0 notFound=false
-AUDIT /app/notes -> /app/notes | h="Notes · BiliMind" | controls=69 unnamed=0 stubs=0 notFound=false
-AUDIT /app/notes/94d9d02c-c838-440d-82c3-c355c2932892 -> /app/notes/94d9d02c-c838-440d-82c3-c355c2932892 | h="Photosynthesis notes · BiliMind" | controls=65 unnamed=0 stubs=0 notFound=false
-AUDIT /app/b/83f2a6c9-97a4-45d9-b072-a69e231b0eb9 -> /app/notes/83f2a6c9-97a4-45d9-b072-a69e231b0eb9 | h="Cell diagram board · BiliMind" | controls=79 unnamed=0 stubs=0 notFound=false
+AUDIT /app/courses -> /app/courses | h="Courses · BiliMind" | controls=57 unnamed=0 stubs=0 notFound=false
+AUDIT /app/courses/d79fec91-2fc6-4992-a8a0-9996f3d36247 -> /app/courses/d79fec91-2fc6-4992-a8a0-9996f3d36247?tab=path | h="Biology · BiliMind" | controls=68 unnamed=0 stubs=0 notFound=false
+AUDIT /app/courses/d79fec91-2fc6-4992-a8a0-9996f3d36247?tab=path -> /app/courses/d79fec91-2fc6-4992-a8a0-9996f3d36247?tab=path | h="Biology · BiliMind" | controls=68 unnamed=0 stubs=0 notFound=false
+AUDIT /app/notes -> /app/notes | h="Notes · BiliMind" | controls=70 unnamed=0 stubs=0 notFound=false
+AUDIT /app/notes/695731e7-89ed-4f42-b4a9-4f2bfab38e38 -> /app/notes/695731e7-89ed-4f42-b4a9-4f2bfab38e38 | h="Photosynthesis notes · BiliMind" | controls=66 unnamed=0 stubs=0 notFound=false
+AUDIT /app/b/2900b299-7e1b-4c24-b93f-64387dbb9ed4 -> /app/notes/2900b299-7e1b-4c24-b93f-64387dbb9ed4 | h="Cell diagram board · BiliMind" | controls=80 unnamed=0 stubs=0 notFound=false
 AUDIT /app/chat -> /app/chat | h="New chat · BiliMind" | controls=39 unnamed=0 stubs=0 notFound=false
 AUDIT /app/ask -> /app/chat | h="New chat · BiliMind" | controls=39 unnamed=0 stubs=0 notFound=false
 AUDIT /app/new -> /app/chat | h="New course · BiliMind" | controls=43 unnamed=0 stubs=0 notFound=false
 AUDIT /app/start -> /app/chat | h="New course · BiliMind" | controls=43 unnamed=0 stubs=0 notFound=false
 AUDIT /app/calendar -> /app/calendar | h="BiliMind" | controls=51 unnamed=0 stubs=0 notFound=false
 AUDIT /app/tasks -> /app/tasks | h="Tasks · BiliMind" | controls=58 unnamed=0 stubs=0 notFound=false
-AUDIT /app/tasks/d7481fb9-9b24-4c35-902c-f564c711a16f -> /app/tasks/d7481fb9-9b24-4c35-902c-f564c711a16f | h="Review cells · BiliMind" | controls=50 unnamed=0 stubs=0 notFound=false
-AUDIT /app/d/e97c3dde-4162-4739-bf8e-48d03b48ced2 -> /app/d/e97c3dde-4162-4739-bf8e-48d03b48ced2 | h="BiliMind" | controls=43 unnamed=0 stubs=0 notFound=false
+AUDIT /app/tasks/3f1bb3ca-e20d-4f02-985d-55b0f89ccb4d -> /app/tasks/3f1bb3ca-e20d-4f02-985d-55b0f89ccb4d | h="Review cells · BiliMind" | controls=50 unnamed=0 stubs=0 notFound=false
+AUDIT /app/d/3cf13f07-e0c9-4b08-89f7-7be5ca517cdf -> /app/d/3cf13f07-e0c9-4b08-89f7-7be5ca517cdf | h="BiliMind" | controls=43 unnamed=0 stubs=0 notFound=false
 AUDIT /app/practice -> /app/practice | h="BiliMind" | controls=40 unnamed=0 stubs=0 notFound=false
 AUDIT /app/check -> /app/check | h="BiliMind" | controls=17 unnamed=0 stubs=0 notFound=false
 AUDIT /app/notion -> /app/notion | h="Bring in your Notion · BiliMind" | controls=40 unnamed=0 stubs=0 notFound=false
@@ -64,22 +87,30 @@ AUDIT /app/settings?section=plan -> /app/settings?section=plan | h="Settings · 
 AUDIT /app/settings?section=keys -> /app/settings?section=keys | h="Settings · BiliMind" | controls=56 unnamed=0 stubs=0 notFound=false
 AUDIT /app/settings?section=team -> /app/settings?section=team | h="Settings · BiliMind" | controls=47 unnamed=0 stubs=0 notFound=false
 AUDIT /app/settings?section=logs -> /app/settings?section=logs | h="Settings · BiliMind" | controls=48 unnamed=0 stubs=0 notFound=false
+AUDIT /app/class/d79fec91-2fc6-4992-a8a0-9996f3d36247 -> /app/class/d79fec91-2fc6-4992-a8a0-9996f3d36247 | h="Your class · BiliMind" | controls=40 unnamed=0 stubs=0 notFound=false
+AUDIT /shared/fMy9sybjkgS4ItBd0GC0X7UOgBG9IGYP -> /shared/fMy9sybjkgS4ItBd0GC0X7UOgBG9IGYP | h="Biology · BiliMind" | controls=2 unnamed=0 stubs=0 notFound=false
+AUDIT /join/fMy9sybjkgS4ItBd0GC0X7UOgBG9IGYP -> /join/fMy9sybjkgS4ItBd0GC0X7UOgBG9IGYP | h="Biology · BiliMind" | controls=2 unnamed=0 stubs=0 notFound=false
 AUDIT /sandbox -> /sandbox | h="BiliMind Sandbox" | controls=8 unnamed=0 stubs=0 notFound=false
 PASS AC-UI-07 crawled every reachable route: no placeholder pages, no "coming soon"/"not supported" text
 PASS AC-UI-07 no internal link from a reachable page leads to the not-found page
-PASS AC-UI-07 every visible control has an accessible name  unnamed=0 over 29 pages
+PASS AC-UI-07 every visible control has an accessible name  unnamed=0 over 33 pages
 PASS AC-UI-07 all 9 Settings tabs switch, update ?section and render content  Usage=Usage | Spending=Today | Preferences=About this instance | Integrations=Integrations | Account=Profile | Plan & billing=Plan & billing | API keys=API keys | Team=Team | Local logs=Local logs
 PASS AC-UI-07 the theme toggle changes the page theme  has-js|system -> has-js|dark
-PASS AC-UI-07 the Activity panel lists real reminders with Mark all read  Cells quiz is due tomorrow 06:15 1 minute ago Biology · quiz Today's plan is ready 1 minute ago 3 tasks · about 34 min Mark all read Close z
+PASS AC-UI-07 the Activity panel lists real reminders with Mark all read  Cells quiz is due tomorrow 06:25 1 minute ago Biology · quiz Today's plan is ready 1 minute ago 3 tasks · about 34 min Mark all read Close z
 PASS AC-UI-07 Mark all read marks the notifications read on the server  unread=0
 PASS AC-UI-07 Ctrl+K search opens and finds the seeded note
 PASS AC-UI-07 Integrations category filter narrows the list to the 4 school apps
 PASS AC-UI-07 Integrations hosted-only entries carry an explicit self-hosted state, not a dead button
+PASS AC-UI-07 Settings → API keys shows the AI capabilities block with the four abilities and honest states  Settings · BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Every chat is kept here: questions,
+PASS AC-UI-07 the capabilities block exposes 4 labelled switches  count=4
+PASS AC-UI-07 flipping Speech to text writes the preference and states plainly it is not configured (no fake success)  put=200 checked=false
+SHOT 50-settings-capabilities.png
 PASS AC-UI-07 tablet 834x1112: M5 pages render without horizontal overflow or blank content
 PASS AC-UI-07 phone 390x844: M5 pages render without horizontal overflow or blank content
 SHOT 40-phone-settings-team.png
-AUDIT SUMMARY routes=29 controls=1471 linksChecked=11 brokenLinks=0 stubs=0
+SHOT 41-phone-shared-page.png
+AUDIT SUMMARY routes=33 controls=1595 linksChecked=12 brokenLinks=0 stubs=0
 PASS AC-UI-07 audit found no unreachable page errors
 PASS AC-UI-07 0 external requests during the whole run
 
-SUMMARY: FAIL=0 XFAIL=2
+SUMMARY: PASS=68 FAIL=0
