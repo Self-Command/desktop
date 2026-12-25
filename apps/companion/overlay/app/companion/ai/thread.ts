@@ -63,6 +63,7 @@ import { useAiAttachments } from './attach'
 import { ATTEMPT_WORDS, COURSE_WORDS, withWords, type AiMode, type MakeTile } from './make'
 import { useUsage } from '../usage'
 import { cancelFolderBuild, folderBuildFailure } from '../folder'
+import { useCompanion } from '../store'
 
 const FOLDER_TOKEN = 'folder:'
 
@@ -379,11 +380,28 @@ async function run(body: AiAskBody, replyId: string, subjectId: string | null): 
           if (event.thread_id) tid = event.thread_id
           if (here() && tid) threadId.value = tid
           if (tid) touchThread(tid, title, subjectId, Boolean(event.message?.proposal))
-          if (!live || live.id !== replyId) return
           const message = event.message ? (folder ? folderAnswer(event.message) : event.message) : null
-          live.final = message
+          // A folder build lands a whole course on the server mid-answer: pull it into the store
+          // before the answer settles, so its links open the course at once instead of showing
+          // "This course isn't here" until the next focus or minute sync.
+          const built = folder && message && !message.error
+            ? useCompanion().sync().catch(() => undefined)
+            : null
+          if (!live || live.id !== replyId) {
+            void built
+            return
+          }
           // A JSON answer (or a stream that sent no deltas) still types itself out; a failed folder build goes straight to its error.
           if (!live.raw.trim() && !message?.error) live.raw = message?.text ?? ''
+          if (built) {
+            void built.finally(() => {
+              if (!live || live.id !== replyId) return
+              live.final = message
+              kick()
+            })
+          } else {
+            live.final = message
+          }
           kick()
         },
       },

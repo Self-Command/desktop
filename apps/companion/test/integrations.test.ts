@@ -332,9 +332,17 @@ describe('YouTube playlist import', () => {
     expect(unconfigured.json).toMatchObject({ code: 'not_configured', retryable: true })
     expect(unconfigured.json.required_config).toContain('BILIMIND_YOUTUBE_API_KEY')
 
-    const badSubject = await t.post('/companion/imports/youtube', { url: PLAYLIST_URL, subject_id: uuid() })
-    expect(badSubject.status).toBe(422)
-    expect(badSubject.json.errors.subject_id).toBeTruthy()
+    // An invalid subject_id answers the shared vocabulary: code invalid_url, retryable false, errors.subject_id kept.
+    for (const subjectId of [uuid(), 'not-a-uuid']) {
+      const badSubject = await t.post('/companion/imports/youtube', { url: PLAYLIST_URL, subject_id: subjectId })
+      expect(badSubject.status, subjectId).toBe(422)
+      expect(badSubject.json, subjectId).toMatchObject({
+        code: 'invalid_url', retryable: false,
+        message: 'The selected subject_id is invalid.',
+        errors: { subject_id: ['The selected subject_id is invalid.'] },
+      })
+    }
+    expect((await t.get('/companion/items')).data).toHaveLength(0)
   })
 
   it('accepts the same hosts and playlist ids as the SPA', () => {
@@ -398,6 +406,17 @@ describe('YouTube playlist import', () => {
     const stored = (await t.get('/companion/items?source=import')).data
     expect(stored).toHaveLength(3)
     expect((await t.get('/companion/items')).data).toHaveLength(3)
+
+    // A video removed upstream leaves its old child row in place; the response lists only current videos.
+    videos = [{ id: 'vid00000002', title: 'Lesson two renamed' }]
+    fetcher = playlistFetcher(videos, calls)
+    const fourth = await t.post('/companion/imports/youtube', { url: PLAYLIST_URL, subject_id: subject.id })
+    expect(fourth.status).toBe(200)
+    expect(fourth.data).toMatchObject({ created: 0, updated: 0, unchanged: 1 })
+    expect(fourth.data.items.map((item: any) => item.source_ref)).toEqual(['youtube:video:vid00000002'])
+    const kept = (await t.get('/companion/items')).data
+    expect(kept).toHaveLength(3)
+    expect(kept.some((item: any) => item.source_ref === 'youtube:video:vid00000001')).toBe(true)
   })
 
   it('turns mocked YouTube failures into clear codes and writes nothing', async () => {
@@ -476,6 +495,8 @@ describe('connection state and Sync now', () => {
 
     const ics = (await t.post('/companion/connections', { kind: 'ics', label: 'Timetable' })).data
     expect(ics.state).toBe('notSetUp')
+    // status:'error' wins over notSetUp when an ics row has no url yet.
+    expect((await t.patch(`/companion/connections/${ics.id}`, { status: 'error', error: 'Feed unreachable.' })).data.state).toBe('stopped')
     expect((await t.patch(`/companion/connections/${ics.id}`, { status: 'ok', url: 'https://example.edu/cal.ics' })).data.state).toBe('linkMade')
     expect((await t.patch(`/companion/connections/${ics.id}`, { status: 'ok', url: 'https://example.edu/cal.ics', last_synced_at: '2026-12-20T10:00:00Z' })).data.state).toBe('workingChecked')
 
