@@ -4,6 +4,7 @@
 - **验收人**：@filter（独立验收，未参与实现）
 - **验收范围**：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 中 M4 切片属于本包的 17 条 AC：`AC-SRC-01`..`AC-SRC-13`、`AC-HOST-02`、`AC-HOST-05`、`AC-CRT-04`、`AC-SET-05`。不含 DEV-87（M4 验收 B：导出/备份/恢复/设置与数据可靠性）。口径依据：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 的 R5（HTML 上传，DEV-96）与 R7（搜索入口，DEV-97）裁定、`docs/adrs/002-global-search-entry-shell-search-palette.md`、`docs/adrs/003-html-material-upload-plain-text-extraction.md`、`docs/architecture/m4-third-party-integrations.md`。
 - **验收对象**：**main `19bf1f8830f4435fb5406be17b32db53ca78b51e`（`19bf1f8`，2026-12-25 16:13:26 +0800）** + 本 PR：报告更新、`apps/web/test/e2e-m4a.mjs` 新增「搜索失败态 + Try again」2 项守卫、`docs/qa/m4a-evidence/final-main/` 终验证据（**不改产品代码**；`exported/`、`overlay/`、`packages/`、`apps/web/src`、CI 0 改动）。
+- **交付 PR**：https://github.com/Self-Command/desktop/pull/115（仅报告、e2e 守卫与证据）。
 - **验证阶段**：**终批复验（round 2 / final）**。首轮基线为 main `46399f7`（PR #66，已合入 main `4d7b3b16`）；本批复验 DEV-89/90/93/94/95/98/99/101/109/112/115/118 等修复落地后的 17 条 AC，并按首轮「复验计划」把 7 条 `it.fails` 与 8 条 XFAIL 全部转正。
 - **状态声明**：结论基于本机运行（真实 `apps/web/dist/main.cjs` + 真实 Chromium + 本地种子数据，无 AI 调用、零花费、零外网）；**无 CI 证据**（未查询也未等待 GitHub Actions）。
 
