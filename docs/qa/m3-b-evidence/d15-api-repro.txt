@@ -1,0 +1,7 @@
+# D-15 API repro — main 658ce19 — 2026-12-24T16:26:53Z — host default zone Asia/Shanghai (UTC+8)
+# command: pnpm --filter @bilimind/web exec vitest run test/_tmp-repro-d15.test.ts (temp repro, not committed)
+TODAY check task: {"title":"Check yourself on Passato prossimo and Ordering food","deadline_id":"b84a79cd-eb03-4806-af19-5e29764acb54","subject_id":"3d22952b-e00e-4836-8705-4306b19e2ce6"}
+POST /checks A (hero prefetch: purpose=cold, deadline_id=quiz): 201 batch=e629f7b7-420f-4f09-bcec-43ffa6e6798c checks=4
+POST /checks B (Practice Check now: purpose=cold, subject_id): 201 batch=b58b0c99-38c8-4954-bd80-181cce1a8992 checks=4
+cold rows: 8 batches: 2 deadline_ids: [null,"b84a79cd-eb03-4806-af19-5e29764acb54"]
+AssertionError: expected 8 to be 4 // Object.is equality

@@ -1,0 +1,14 @@
+﻿PASS the seeded sample course is present  Learning how to learn
+PASS export answers 200 HTML as an attachment  status=200 disposition=attachment; filename="Learning how to learn - offline.html"; filename*=UTF-8''Learning%20how%20to%20learn%20%E2%80%93%20offline.html
+PASS the self-hosted server is stopped
+PASS home renders the course title from file://  LEARNING HOW TO LEARN
+PASS the path is drawn and navigable  2 topics
+PASS the hero object image is inlined and loads
+PASS the lesson opens inside the file  HOW MEMORY WORKS
+PASS lesson blocks render  7 blocks
+PASS a diagram without pre-rendered SVG shows the offline text version  Text version
+PASS a quiz item grades offline  Correct
+PASS progress is kept in localStorage
+PASS zero network requests
+PASS no console or page errors
+PASS

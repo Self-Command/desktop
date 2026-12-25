@@ -264,70 +264,421 @@ try {
     track(page)
     await login(page)
 
+    /**
+     * A local OpenAI-compatible provider for the one lesson the search guards need: it answers the writer's
+     * classification and expansion calls with fixed JSON, so the real writer runs offline and spend-free.
+     */
+    async function startLessonProvider() {
+      const { createServer } = await import('node:http')
+      const lesson = {
+        blocks: [
+          { type: 'explainer', payload: { markdown: 'Photosynthesis converts light energy into chemical energy inside the chloroplast.' } },
+          { type: 'key_points', payload: { points: ['Light strikes the leaf', 'Water splits', 'Sugar forms'] } },
+          { type: 'diagram', payload: { format: 'mermaid', source: 'flowchart TD\n  A[Light] --> B[Sugar]', caption: 'Light to sugar', alt_text: 'Light energy becomes sugar' } },
+          { type: 'analogy', payload: { markdown: 'A chloroplast is a solar panel.', breaks_down_when: 'Panels do not split water.' } },
+          { type: 'example', payload: { title: 'The stroma', markdown: 'The stroma holds the granumstack enzyme Rubisco for carbon fixation.' } },
+          { type: 'misconception', payload: { belief: 'Plants get food from soil.', why_it_seems_right: 'They grow in soil.', what_is_true: 'They make sugar from light.', tell: 'Check for sunlight.' } },
+          { type: 'reflection', payload: { prompt: 'Where does the stroma sit?' } },
+        ],
+      }
+      const server = createServer((req, res) => {
+        let raw = ''
+        req.on('data', (chunk) => { raw += chunk })
+        req.on('end', () => {
+          if (!raw) { res.writeHead(404); res.end(); return }
+          let body
+          try { body = JSON.parse(raw) } catch { res.writeHead(400); res.end(); return }
+          const system = String(body.messages?.[0]?.content ?? '')
+          const user = String(body.messages?.at(-1)?.content ?? '')
+          let reply = { assessments: [] }
+          if (system.includes('You classify one lesson')) reply = { archetype: 'conceptual' }
+          else if (user.includes('ARCHETYPE:')) reply = lesson
+          const content = JSON.stringify(reply)
+          if (!body.stream) {
+            res.writeHead(200, { 'content-type': 'application/json' })
+            res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }], usage: { prompt_tokens: 50, completion_tokens: 50 } }))
+            return
+          }
+          res.writeHead(200, { 'content-type': 'text/event-stream' })
+          res.write(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`)
+          res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 50, completion_tokens: 50 } })}\n\n`)
+          res.end('data: [DONE]\n\n')
+        })
+      })
+      await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen))
+      return {
+        url: `http://127.0.0.1:${server.address().port}`,
+        close: () => new Promise((resolveClose) => { server.closeAllConnections?.(); server.close(() => resolveClose()) }),
+      }
+    }
+
+    /** A text can also sit in mobile-only chrome that is hidden at this viewport; wait for a visible carrier. */
+    const waitVisibleText = (page, text, timeout = 15_000) => page.waitForFunction((needle) => {
+      return [...document.querySelectorAll('body *')].some((el) => {
+        if (el.children.length > 0) return false
+        if (!(el.textContent || '').includes(needle)) return false
+        const rect = el.getBoundingClientRect()
+        return rect.width > 0 && rect.height > 0
+      })
+    }, text, { timeout })
+
+    /** Wait for `#block-<id>` to be in the active pane, flashing the anchor ring, then for its smooth scroll to settle. */
+    async function waitBlockFlashInView(page, id, timeout = 12_000) {
+      await page.waitForFunction((blockId) => {
+        const el = document.getElementById(`block-${blockId}`)
+        if (!el || el.closest('[inert]')) return false
+        if (!(el.style.boxShadow || '').includes('0 0 0 8px')) return false
+        const rect = el.getBoundingClientRect()
+        return rect.top >= 0 && rect.top < window.innerHeight - 40 && rect.bottom > 0
+      }, id, { timeout })
+      return page.evaluate(async (blockId) => {
+        const el = document.getElementById(`block-${blockId}`)
+        if (!el) return { settled: false, flashed: false }
+        let last = el.getBoundingClientRect().top
+        let stable = 0
+        let flashed = false
+        const started = Date.now()
+        while (Date.now() - started < 3000) {
+          if ((el.style.boxShadow || '').includes('0 0 0 8px')) flashed = true
+          await new Promise((r) => setTimeout(r, 60))
+          const top = el.getBoundingClientRect().top
+          if (Math.abs(top - last) < 0.5) stable += 1
+          else stable = 0
+          last = top
+          if (stable >= 3) break
+        }
+        if ((el.style.boxShadow || '').includes('0 0 0 8px')) flashed = true
+        return { settled: stable >= 3, flashed, top: Math.round(last) }
+      }, id)
+    }
+    const blockFlashState = (page, id) => page.evaluate((blockId) => {
+      const el = document.getElementById(`block-${blockId}`)
+      if (!el) return { exists: false }
+      const rect = el.getBoundingClientRect()
+      return {
+        exists: true,
+        inert: Boolean(el.closest('[inert]')),
+        boxShadow: el.style.boxShadow || '',
+        inView: rect.top >= 0 && rect.top < window.innerHeight - 40 && rect.bottom > 0,
+        top: Math.round(rect.top),
+      }
+    }, id)
+    const waitBlockFlashGone = (page, id, timeout = 6000) => page.waitForFunction((blockId) => {
+      const el = document.getElementById(`block-${blockId}`)
+      return !el || !el.style.boxShadow
+    }, id, { timeout })
+
     /* ---------- AC-SRC-01/02/03, AC-HOST-02: global search ---------- */
     await section('search', async () => {
-      await page.goto(`${base}/app/notes`)
-      await page.getByRole('button', { name: 'New note' }).waitFor({ timeout: 15_000 })
-      await page.keyboard.press('Control+k')
-      const dialog = page.getByRole('dialog', { name: /search and ask/i })
-      await dialog.waitFor({ state: 'visible', timeout: 10_000 })
-      const combo = dialog.getByRole('combobox')
-      const focused = await combo.evaluate((el) => el === document.activeElement)
-      check('AC-SRC-01 Ctrl+K opens the global search palette with the field focused', focused)
-      const idleText = await dialog.innerText()
-      check('AC-SRC-01 idle state shows predictions (New chat, Suggested) before anything is typed', /New chat/i.test(idleText) && /Suggested|Recent searches/i.test(idleText), idleText.replace(/\s+/g, ' ').slice(0, 100))
+      // The official palette (ShellSearchPalette + useSearch + GET /api/search, DEV-97 R7) searches four hit kinds:
+      // a course, a written lesson, a block inside that lesson, and materials. The lesson is written by the real
+      // writer against a local provider so its block carries a phrase that exists only in the lesson body.
+      const lessonProvider = await startLessonProvider()
+      try {
+        const credential = await api('POST', '/credentials', {
+          provider: 'custom', base_url: `${lessonProvider.url}/v1`, models: { fast: 'fake-fast', smart: 'fake-smart' },
+          key: `sk-${'a'.repeat(24)}`, label: 'E2E search lesson provider',
+        })
+        if (credential.status !== 201) throw new Error(`could not configure the lesson provider: ${credential.status} ${credential.text.slice(0, 200)}`)
+        const topicId = crypto.randomUUID()
+        const topic = await api('POST', '/companion/topics', { id: topicId, subject_id: course.id, title: 'Photosynthesis', summary: 'Overview of leaflight reactions.' })
+        if (topic.status !== 201) throw new Error(`could not seed the topic: ${topic.status} ${topic.text.slice(0, 200)}`)
+        const bridge = await api('POST', `/companion/topics/${topicId}/lesson`)
+        if (bridge.status !== 200) throw new Error(`could not bridge the topic: ${bridge.status} ${bridge.text.slice(0, 200)}`)
+        const nodeId = bridge.json.data.node_id
+        const expand = await api('POST', `/courses/${bridge.json.data.course_id}/expand`, { node_ids: [nodeId] })
+        if (expand.status !== 202) throw new Error(`lesson write was not accepted: ${expand.status} ${expand.text.slice(0, 200)}`)
+        const node = await until(async () => {
+          const ready = (await api('GET', `/nodes/${nodeId}`)).json?.data
+          return ready?.status === 'ready' ? ready : null
+        }, 30_000)
+        if (!node) throw new Error(`lesson ${nodeId} was not written in time`)
+        const blockId = node.blocks?.find((block) => JSON.stringify(block.payload ?? {}).includes('granumstack'))?.id
+        if (!blockId) throw new Error('the written lesson has no block carrying the unique phrase')
 
-      await combo.fill('photosynthesis')
-      await dialog.getByRole('option', { name: /Photosynthesis notes/ }).first().waitFor({ timeout: 8000 })
-      const groups = await dialog.locator('[role=group]').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))
-      check('AC-SRC-01 keyword search finds the seeded note and groups results', groups.includes('Notes') && groups.includes('Ask'), groups.join(','))
-      check('AC-SRC-01 an Ask Bili row is offered beside the results', (await dialog.getByRole('option', { name: /Ask Bili/i }).count()) > 0)
-      await shot(page, '10-search-results.png')
+        const otherCourse = (await api('POST', '/companion/subjects', { title: 'Chemistry', format: 'path' })).json.data
+        await api('POST', '/companion/items', {
+          id: crypto.randomUUID(), kind: 'page', subject_id: course.id, title: 'Gradient notes',
+          preview: 'Stochastic gradient descent converges on convex functions.', meta: { template: 'blank', props: { fresh: true } }, source: 'made',
+        })
+        await api('POST', '/companion/items', {
+          id: crypto.randomUUID(), kind: 'page', subject_id: otherCourse.id, title: 'Gradient curves',
+          preview: 'Gradient curves and rate laws in chemistry.', meta: { template: 'blank', props: { fresh: true } }, source: 'made',
+        })
+        // A topic whose course was never mirrored stays unbridged: its hit locator is ?open=topic:<topicId>.
+        const otherTopicId = crypto.randomUUID()
+        await api('POST', '/companion/topics', { id: otherTopicId, subject_id: otherCourse.id, title: 'Cell respiration', summary: 'Mitochondria and the Krebs cycle.' })
+        const looseNoteId = crypto.randomUUID()
+        await api('POST', '/companion/items', {
+          id: looseNoteId, kind: 'page', title: 'Notebook entry', preview: 'An eigenvalue trick for the determinant.',
+          meta: { template: 'blank', props: { fresh: true } }, source: 'made',
+        })
 
-      await combo.fill('zzzznothingmatches')
-      await dialog.getByText(/Nothing you keep is called/i).waitFor({ timeout: 5000 })
-      check('AC-SRC-01 a query that matches nothing shows the empty state and keeps Ask/make rows', (await dialog.getByRole('option', { name: /Ask Bili/i }).count()) > 0)
+        const globalSearch = page.getByRole('dialog', { name: 'Search', exact: true })
+        const openSearch = async () => {
+          await page.keyboard.press('Control+k')
+          await globalSearch.waitFor({ state: 'visible', timeout: 10_000 })
+          return globalSearch
+        }
+        const openAtNotes = async () => {
+          await page.goto(`${base}/app/notes`)
+          await page.getByRole('button', { name: 'New note' }).waitFor({ timeout: 15_000 })
+        }
 
-      // Body text inside a note is not searched: the palette matches titles, labels and commands.
-      await combo.fill('chlorophyll')
-      const bodyHit = await dialog.getByRole('option', { name: /Photosynthesis notes/ }).count()
-      xfail('AC-SRC-01 content search: a phrase that exists only in the note body finds the note', bodyHit > 0, `hits=${bodyHit}`)
+        await openAtNotes()
 
-      // DEV-89 landed GET /api/search on main; the shell palette itself is still not bound in this build.
-      const shellSearch = await fetch(`${base}/api/search?q=photosynthesis`, { headers: { authorization: `Bearer ${token}` } })
-      check('AC-SRC-01/AC-HOST-02 GET /api/search (the shell SearchPalette contract) is served', shellSearch.status === 200, `status=${shellSearch.status}`)
+        // --- entry and states (R7.2) ---
+        const dialog = await openSearch()
+        const combo = dialog.getByRole('combobox')
+        const focused = await combo.evaluate((el) => el === document.activeElement)
+        check('AC-SRC-01 Ctrl+K opens the official global search palette with the field focused', focused)
+        const idleText = await dialog.innerText()
+        check('AC-SRC-01 idle state shows the search hint before anything is typed', /Search across every course, every lesson and every file you have added\./.test(idleText), idleText.replace(/\s+/g, ' ').slice(0, 100))
 
-      await combo.fill('photosynthesis')
-      await dialog.getByRole('option', { name: /Photosynthesis notes/ }).first().click()
-      await page.waitForURL((url) => url.pathname === `/app/notes/${seededNoteId}`, { timeout: 10_000 })
-      await page.getByText('Photosynthesis notes').first().waitFor({ timeout: 10_000 })
-      check('AC-SRC-02 choosing a search result opens the note it names', page.url().includes(`/app/notes/${seededNoteId}`))
+        await combo.fill('a')
+        await dialog.getByText('Keep typing — two letters is enough.').waitFor({ state: 'visible', timeout: 5000 })
+        check('AC-SRC-01 a one-letter query shows the short-state hint instead of searching', true)
 
-      await page.keyboard.press('Control+k')
-      const again = page.getByRole('dialog', { name: /search and ask/i })
-      await again.waitFor({ state: 'visible', timeout: 8000 })
-      const recentText = await again.innerText()
-      check('AC-SRC-01 a search that led somewhere is kept under Recent searches', /Recent searches/i.test(recentText) && /photosynthesis/i.test(recentText), recentText.replace(/\s+/g, ' ').slice(0, 120))
-      await again.getByRole('option', { name: /photosynthesis/i }).first().click()
-      await again.getByRole('option', { name: /Photosynthesis notes/ }).first().waitFor({ timeout: 8000 })
-      check('AC-SRC-01 a recent search re-runs in place', true)
-      await page.keyboard.press('Escape')
-      await page.keyboard.press('Escape')
-      await again.waitFor({ state: 'hidden', timeout: 5000 })
-      check('AC-SRC-01 Escape clears then closes the palette', true)
+        await combo.fill('photosynthesis')
+        await dialog.getByRole('option', { name: /Photosynthesis notes/ }).first().waitFor({ timeout: 8000 })
+        const readyText = await dialog.innerText()
+        check('AC-SRC-01 keyword search finds the seeded note and groups results (Lessons, Content, Materials)',
+          /Lessons/.test(readyText) && /Content/.test(readyText) && /Materials/.test(readyText) && /Photosynthesis notes/.test(readyText),
+          readyText.replace(/\s+/g, ' ').slice(0, 120))
+        await shot(page, '10-search-results.png')
 
-      // A course-scoped search (scope/filter) exists only in the unbound shell palette.
-      await page.goto(`${base}/app/courses/${course.id}`)
-      await page.getByText('Biology').first().waitFor({ timeout: 15_000 })
-      await page.keyboard.press('Control+k')
-      const coursePalette = page.getByRole('dialog', { name: /search and ask/i })
-      const opened = await until(async () => ((await coursePalette.isVisible()) ? true : null), 5000)
-      if (!opened) await page.keyboard.press('Control+k')
-      await coursePalette.waitFor({ state: 'visible', timeout: 8000 })
-      const scopeChips = await coursePalette.getByRole('button', { name: /Only Biology|In Biology/i }).count()
-      xfail('AC-SRC-03 the global search can be narrowed to the course on screen (scope/filter)', scopeChips > 0, `scopeChips=${scopeChips}`)
-      await page.keyboard.press('Escape')
-      await coursePalette.waitFor({ state: 'hidden', timeout: 5000 })
+        await combo.fill('granumstack')
+        const blockRow = dialog.getByRole('option').filter({ hasText: 'granumstack' }).first()
+        await blockRow.waitFor({ state: 'visible', timeout: 8000 })
+        const marks = await dialog.locator('mark').allInnerTexts()
+        check('AC-SRC-01 content search finds a phrase that exists only in a lesson block, rendered as <mark>',
+          /granumstack/i.test(marks.join(' ')) && /Content/.test(await dialog.innerText()), `marks=${marks.join(',')}`)
+
+        // The first acceptance round's XFAIL: the local CompanionPalette matched titles only; the official search
+        // reaches the note's preview body too.
+        await combo.fill('chlorophyll')
+        const bodyHit = await until(async () => {
+          const rows = dialog.getByRole('option', { name: /Photosynthesis notes/ })
+          if ((await rows.count()) === 0) return null
+          return /chlorophyll/i.test((await dialog.locator('mark').allInnerTexts()).join(' ')) ? true : null
+        }, 5000)
+        check('AC-SRC-01 content search: a phrase that exists only in the note body finds the note, highlighted', Boolean(bodyHit))
+
+        await combo.fill('zzzznothingmatches')
+        await dialog.getByText('Nothing matches').waitFor({ state: 'visible', timeout: 8000 })
+        const emptyText = await dialog.innerText()
+        check('AC-SRC-01 a query that matches nothing shows the empty state with nothing-to-search guidance',
+          /zzzznothingmatches/.test(emptyText) && /Lessons nobody has written yet have nothing to search\./.test(emptyText), emptyText.replace(/\s+/g, ' ').slice(0, 120))
+
+        // The API locator the palette navigates by: highlights use private-use marks and a block carries its anchor.
+        const shellSearch = await fetch(`${base}/api/search?q=granumstack`, { headers: { authorization: `Bearer ${token}` } })
+        const shellData = shellSearch.status === 200 ? (await shellSearch.json()).data : null
+        const blockHit = shellData?.groups?.flatMap((group) => group.results ?? []).find((hit) => hit.kind === 'block')
+        check('AC-SRC-01/AC-HOST-02 GET /api/search answers the palette contract with highlight marks and the block locator',
+          shellSearch.status === 200 && blockHit?.url === `/app/courses/${course.id}?open=lesson:${nodeId}#block-${blockId}` && String(blockHit?.snippet).includes('\uE000granumstack\uE001'),
+          `status=${shellSearch.status} url=${blockHit?.url ?? 'none'}`)
+        await page.keyboard.press('Escape')
+        await dialog.waitFor({ state: 'hidden', timeout: 5000 })
+
+        // --- four hit kinds navigate by hit.url (AC-SRC-02) ---
+        {
+          const d = await openSearch()
+          await d.getByRole('combobox').fill('biology')
+          const row = d.getByRole('option').filter({ hasText: 'Biology' }).first()
+          await row.waitFor({ state: 'visible', timeout: 8000 })
+          await row.click()
+          await page.waitForURL((url) => url.pathname === `/app/courses/${course.id}`, { timeout: 10_000 })
+          await waitVisibleText(page, 'Biology')
+          check('AC-SRC-02 a course hit opens /app/courses/<subjectId>', page.url().replace(base, '') === `/app/courses/${course.id}`, page.url().replace(base, ''))
+        }
+
+        await openAtNotes()
+        {
+          const d = await openSearch()
+          await d.getByRole('combobox').fill('leaflight')
+          const row = d.getByRole('option').filter({ hasText: 'Photosynthesis' }).first()
+          await row.waitFor({ state: 'visible', timeout: 8000 })
+          await row.click()
+          await page.waitForURL((url) => url.pathname === `/app/courses/${course.id}` && url.searchParams.get('open') === `lesson:${nodeId}`, { timeout: 10_000 })
+          await page.getByText('Photosynthesis converts light energy into chemical energy inside the chloroplast.').waitFor({ state: 'visible', timeout: 15_000 })
+          check('AC-SRC-02 a lesson hit opens ?open=lesson:<nodeId> and reads the lesson', page.url().includes(`?open=lesson:${nodeId}`), page.url().replace(base, ''))
+        }
+
+        await openAtNotes()
+        {
+          const d = await openSearch()
+          await d.getByRole('combobox').fill('granumstack')
+          const row = d.getByRole('option').filter({ hasText: 'granumstack' }).first()
+          await row.waitFor({ state: 'visible', timeout: 8000 })
+          await row.click()
+          await page.waitForURL((url) => url.pathname === `/app/courses/${course.id}` && url.hash === `#block-${blockId}`, { timeout: 10_000 })
+          const settle = await waitBlockFlashInView(page, blockId)
+          const state = await blockFlashState(page, blockId)
+          await shot(page, '11-search-block-anchor.png')
+          check('AC-SRC-02 a block hit opens ?open=lesson:<nodeId>#block-<blockId> and lands on the block', page.url().includes(`?open=lesson:${nodeId}#block-${blockId}`), page.url().replace(base, ''))
+          check('AC-SRC-02 the target block scrolls into the active pane and flashes the anchor ring',
+            Boolean(state.exists) && !state.inert && state.inView && settle.settled && settle.flashed, JSON.stringify({ ...state, settle }))
+
+          // Cold arrival at the same deep link (fresh document, no palette involved).
+          const cold = await context.newPage()
+          track(cold)
+          try {
+            await cold.goto(`${base}/app/courses/${course.id}?open=lesson:${nodeId}#block-${blockId}`)
+            const coldSettle = await waitBlockFlashInView(cold, blockId)
+            const coldState = await blockFlashState(cold, blockId)
+            check('AC-SRC-02 a cold open of the block deep link lands on the block and flashes it',
+              Boolean(coldState.exists) && !coldState.inert && coldState.inView && coldSettle.settled && coldSettle.flashed, JSON.stringify({ ...coldState, settle: coldSettle }))
+          } finally {
+            await cold.close()
+          }
+
+          // Choosing the same hit again changes no route, so the highlight must be requested imperatively.
+          await waitBlockFlashGone(page, blockId)
+          const beforeUrl = page.url()
+          const again = await openSearch()
+          await again.getByRole('combobox').fill('granumstack')
+          const rowAgain = again.getByRole('option').filter({ hasText: 'granumstack' }).first()
+          await rowAgain.waitFor({ state: 'visible', timeout: 8000 })
+          await rowAgain.click()
+          const repeatSettle = await waitBlockFlashInView(page, blockId)
+          const repeatState = await blockFlashState(page, blockId)
+          check('AC-SRC-02 choosing the same block hit again on the same route flashes it again',
+            page.url() === beforeUrl && Boolean(repeatState.exists) && repeatState.inView && repeatSettle.settled && repeatSettle.flashed, JSON.stringify({ ...repeatState, settle: repeatSettle }))
+
+          const recent = await openSearch()
+          const recentText = await recent.innerText()
+          check('AC-SRC-01 a search that led somewhere is kept under Recent', /Recent/.test(recentText) && /granumstack/.test(recentText), recentText.replace(/\s+/g, ' ').slice(0, 100))
+          await recent.getByRole('button', { name: 'granumstack' }).click()
+          await recent.getByRole('option').filter({ hasText: 'granumstack' }).first().waitFor({ state: 'visible', timeout: 8000 })
+          const recentValue = await recent.getByRole('combobox').inputValue()
+          check('AC-SRC-01 a recent search re-runs in place', recentValue === 'granumstack', `value=${recentValue}`)
+          // The clicked recent row unmounts, so focus is no longer inside the dialog; Ctrl+K toggles it closed.
+          await page.keyboard.press('Control+k')
+          await recent.waitFor({ state: 'hidden', timeout: 5000 })
+        }
+
+        await openAtNotes()
+        {
+          const d = await openSearch()
+          await d.getByRole('combobox').fill('thylakoid')
+          const row = d.getByRole('option').filter({ hasText: 'Photosynthesis notes' }).first()
+          await row.waitFor({ state: 'visible', timeout: 8000 })
+          await row.click()
+          await page.waitForURL((url) => url.pathname === `/app/courses/${course.id}` && url.searchParams.get('open') === `note:${seededNoteId}`, { timeout: 10_000 })
+          await waitVisibleText(page, 'Photosynthesis notes')
+          check('AC-SRC-02 an in-course material hit opens ?open=note:<itemId> and never lands on /materials',
+            page.url().includes(`?open=note:${seededNoteId}`) && !page.url().includes('/materials'), page.url().replace(base, ''))
+        }
+
+        await openAtNotes()
+        {
+          const d = await openSearch()
+          await d.getByRole('combobox').fill('eigenvalue')
+          const row = d.getByRole('option').filter({ hasText: 'Notebook entry' }).first()
+          await row.waitFor({ state: 'visible', timeout: 8000 })
+          await row.click()
+          await page.waitForURL((url) => url.pathname === `/app/notes/${looseNoteId}`, { timeout: 10_000 })
+          await waitVisibleText(page, 'Notebook entry')
+          check('AC-SRC-02 a loose material hit opens /app/notes/<itemId>', page.url().endsWith(`/app/notes/${looseNoteId}`), page.url().replace(base, ''))
+        }
+
+        await openAtNotes()
+        {
+          const d = await openSearch()
+          await d.getByRole('combobox').fill('krebs')
+          const row = d.getByRole('option').filter({ hasText: 'Cell respiration' }).first()
+          await row.waitFor({ state: 'visible', timeout: 8000 })
+          await row.click()
+          await page.waitForURL((url) => url.pathname === `/app/courses/${otherCourse.id}`, { timeout: 10_000 })
+          await waitVisibleText(page, 'Cell respiration')
+          await waitVisibleText(page, 'Mitochondria and the Krebs cycle.')
+          check('AC-SRC-02 an unbridged topic hit opens the course with the topic brief in view', page.url().replace(base, '') === `/app/courses/${otherCourse.id}`, page.url().replace(base, ''))
+        }
+
+        // --- course scope chip (AC-SRC-03) ---
+        await page.evaluate(() => localStorage.clear())
+        await page.goto(`${base}/app/courses/${course.id}`)
+        await waitVisibleText(page, 'Biology', 20_000)
+        {
+          const d = await openSearch()
+          const aria = await d.getByRole('combobox').getAttribute('aria-label')
+          const scopeText = await d.innerText()
+          check('AC-SRC-03 the course page opens search narrowed to the course with an In <course> chip',
+            aria === 'Search in Biology' && /In\s+Biology/.test(scopeText), `aria=${aria}`)
+          await shot(page, '12-search-scope.png')
+
+          const scopedResponse = page.waitForResponse((response) => {
+            const url = new URL(response.url())
+            return url.pathname === '/api/search' && url.searchParams.get('course_id') === course.id
+          }, { timeout: 10_000 }).catch(() => null)
+          await d.getByRole('combobox').fill('gradient')
+          await d.getByRole('option').filter({ hasText: 'Gradient notes' }).first().waitFor({ state: 'visible', timeout: 8000 })
+          const answered = await scopedResponse
+          const otherHits = await d.getByRole('option').filter({ hasText: 'Gradient curves' }).count()
+          check('AC-SRC-03 a course-scoped search sends course_id and excludes the other course', Boolean(answered) && otherHits === 0, `scoped=${Boolean(answered)} other=${otherHits}`)
+
+          // The first acceptance round's XFAIL: the official palette narrows to the course on screen and offers the chip.
+          check('AC-SRC-03 the global search can be narrowed to the course on screen (scope/filter)',
+            (await d.getByRole('button', { name: 'Search everywhere', exact: true }).count()) > 0 && (await d.getByRole('combobox').getAttribute('aria-label')) === 'Search in Biology')
+
+          await d.getByRole('button', { name: 'Search everywhere', exact: true }).first().click()
+          await d.getByRole('option').filter({ hasText: 'Gradient curves' }).first().waitFor({ state: 'visible', timeout: 8000 })
+          check('AC-SRC-03 the chip x widens the search and offers Only Biology',
+            (await d.getByRole('combobox').getAttribute('aria-label')) === 'Search everything' && (await d.getByRole('button', { name: 'Only Biology' }).count()) === 1)
+
+          await d.getByRole('button', { name: 'Only Biology' }).click()
+          await page.waitForFunction(() => !(document.querySelector('[role="dialog"]')?.innerText ?? '').includes('Gradient curves'), null, { timeout: 8000 })
+          check('AC-SRC-03 Only Biology restores the scoped search', (await d.getByRole('combobox').getAttribute('aria-label')) === 'Search in Biology')
+
+          await d.getByRole('combobox').fill('')
+          await d.getByRole('combobox').press('Backspace')
+          await d.getByRole('button', { name: 'Only Biology' }).waitFor({ state: 'visible', timeout: 5000 })
+          check('AC-SRC-03 Backspace in an empty box widens the scope', (await d.getByRole('combobox').getAttribute('aria-label')) === 'Search everything')
+
+          await d.getByRole('button', { name: 'Only Biology' }).click()
+          await d.getByRole('combobox').fill('rate laws')
+          await d.getByText('Nothing matches').waitFor({ state: 'visible', timeout: 8000 })
+          const scopedEmpty = await d.innerText()
+          // The chip x carries aria-label "Search everywhere"; the empty-state action is the button whose text says so.
+          const everywhere = d.getByRole('button', { name: 'Search everywhere', exact: true }).filter({ hasText: 'Search everywhere' })
+          check('AC-SRC-03 a scoped search with no match shows the official empty state and Search everywhere',
+            /This search is limited to Biology\./.test(scopedEmpty) && (await everywhere.count()) === 1, scopedEmpty.replace(/\s+/g, ' ').slice(0, 120))
+          await everywhere.click()
+          await d.getByRole('option').filter({ hasText: 'Gradient curves' }).first().waitFor({ state: 'visible', timeout: 8000 })
+          check('AC-SRC-03 Search everywhere from the empty state widens and finds the other course', (await d.getByRole('combobox').getAttribute('aria-label')) === 'Search everything')
+
+          await page.keyboard.press('Escape')
+          await d.waitFor({ state: 'hidden', timeout: 5000 })
+        }
+
+        // In-app navigation away from the course (no reload): the page's published scope must be cleared.
+        await page.keyboard.press('g')
+        await page.keyboard.press('n')
+        await page.waitForURL((url) => url.pathname === '/app/notes', { timeout: 10_000 })
+        await page.getByRole('button', { name: 'New note' }).waitFor({ state: 'visible', timeout: 15_000 })
+        {
+          const d = await openSearch()
+          check('AC-SRC-03 leaving the course in-app clears the published scope (the next search is global)', (await d.getByRole('combobox').getAttribute('aria-label')) === 'Search everything')
+          await page.keyboard.press('Escape')
+          await d.waitFor({ state: 'hidden', timeout: 5000 })
+        }
+
+        // --- / still opens CompanionPalette; Ctrl+K is the global search (R7.1) ---
+        await page.goto(`${base}/app`)
+        await page.locator('button[title^="Search"]').first().waitFor({ state: 'visible', timeout: 20_000 })
+        await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
+        await page.keyboard.press('/')
+        await page.getByRole('dialog', { name: 'Search and ask' }).waitFor({ state: 'visible', timeout: 8000 })
+        check('AC-HOST-02 bare / still opens CompanionPalette (Search and ask)', true)
+        await page.keyboard.press('Control+k')
+        await globalSearch.waitFor({ state: 'visible', timeout: 8000 })
+        const stacked = await page.getByRole('dialog', { name: 'Search and ask' }).waitFor({ state: 'hidden', timeout: 3000 }).then(() => false).catch(() => true)
+        check('AC-SRC-01 Ctrl+K swaps an open CompanionPalette for the global search without stacking', !stacked)
+        await page.keyboard.press('Escape')
+        await globalSearch.waitFor({ state: 'hidden', timeout: 5000 })
+      } finally {
+        await lessonProvider.close()
+      }
     })
 
     /* ---------- AC-SRC-07, AC-SET-05: settings tabs and Integrations ---------- */

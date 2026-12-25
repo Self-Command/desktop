@@ -79,6 +79,13 @@
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
   },
+  "save": {
+    "pageFailed": "Cette page n’a pas été enregistrée",
+    "boardFailed": "Ce tableau blanc n’a pas été enregistré",
+    "boardOpenFailed": "Impossible d’ouvrir ce tableau blanc",
+    "notSaved": "Non enregistré",
+    "notSavedYet": "Les modifications ne sont pas encore enregistrées."
+  },
   "reminders": {
     "title": "Reminders",
     "hint": "Worked out on this server from your plan, deadlines and flashcards. They show in Activity.",
@@ -348,6 +355,15 @@
     },
     "prefs": {
       "shareSingle": "No classes on this self-hosted instance. Nothing is shared with anyone."
+    },
+    "export": {
+      "offlineCourse": "Download offline course page",
+      "calendar": "Download calendar (.ics)",
+      "calendarShort": "Calendar (.ics)",
+      "working": "Getting {name} ready…",
+      "failed": "Couldn't make {name}",
+      "checkConnection": "Check the connection and try again.",
+      "badResponse": "The export didn't come back right. Try again."
     }
   }
 }

@@ -3,8 +3,8 @@
 // self-hosted web host.
 //
 // Runs the real apps/web/dist/main.cjs with the built SPA and a real Chromium-based browser, against the sample
-// content seeded by the host (no AI calls, no spend, no network). Checks that guard a known open gap are XFAIL: they
-// assert the expected behaviour, print XFAIL while the gap is there, and turn into a failing XPASS once fixed.
+// content seeded by the host (no AI calls, no spend, no network). The two export-entry guards (calendar .ics and
+// offline course page) were promoted to PASS in DEV-106; no XFAIL guards remain.
 //
 // Prerequisites (same as the CI web smoke job):
 //   pnpm --filter @bilimind/web spa && pnpm --filter @bilimind/web build
@@ -12,7 +12,7 @@
 // Env: M4B_EVIDENCE_DIR (default docs/qa/m4-b-evidence) for screenshots and downloaded exports; M4B_SCREENSHOTS=0
 // to skip them. Under CI (CI=true) or BILIMIND_E2E_STRICT=1, a skipped browser run fails instead of passing.
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -32,22 +32,11 @@ const dir = mkdtempSync(join(tmpdir(), 'bm-web-m4b-'))
 const PNG_BYTES = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
 let failed = 0
-let xfailed = 0
 let skipped = false
 const strict = process.env.BILIMIND_E2E_STRICT === '1' || process.env.CI === 'true'
 function check(name, ok, extra = '') {
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? `  ${extra}` : ''}`)
-}
-/** Guards an open gap: XFAIL while the expected behaviour is still missing, XPASS (and fails) once it works. */
-function xfail(name, ok, extra = '') {
-  if (ok) {
-    failed++
-    console.log(`XPASS ${name} (gap closed — drop the XFAIL guard)${extra ? `  ${extra}` : ''}`)
-  } else {
-    xfailed++
-    console.log(`XFAIL ${name}${extra ? `  ${extra}` : ''}`)
-  }
 }
 function shot(page, name, fullPage = false) {
   if (!screenshots) return Promise.resolve()
@@ -181,6 +170,9 @@ try {
     // Seed the data the exports and the settings have to reflect.
     const seededCred = await api('POST', '/credentials', { body: { provider: 'deepseek', key: KEY } })
     if (seededCred.status !== 201) throw new Error(`seeding the preset key failed: ${seededCred.status} ${seededCred.text.slice(0, 120)}`)
+    // Same defaults as the host, written to config/config.json so a full backup carries settings too.
+    const seededCaps = await api('PUT', '/companion/spending/caps', { body: { run_usd: 1, day_usd: 2 } })
+    if (seededCaps.status !== 200) throw new Error(`seeding the spending caps failed: ${seededCaps.status} ${seededCaps.text.slice(0, 120)}`)
     await post('/companion/deadlines', { subject_id: subject.id, kind: 'quiz', title: 'M4 Quiz', due_at: wire(Date.now() + 86_400_000) })
     await post('/companion/plan-tasks', { id: uuid(), date: localDayKey(0), kind: 'own', title: 'M4 task', minutes: 15, subject_id: subject.id, position: 50 })
     await post('/companion/cards', { id: uuid(), subject_id: subject.id, front: 'M4 card front', back: 'M4 card back', due_at: wire(Date.now() - 3_600_000) })
@@ -201,6 +193,16 @@ try {
       const path = join(exportsDir, name)
       await dl.saveAs(path)
       return { name, path, bytes: readFileSync(path) }
+    }
+    // Reads a download without copying it into the evidence folder (the offline page is over 1 MB).
+    const captureDownload = async (action, timeout = 60_000) => {
+      const pending = pageA.waitForEvent('download', { timeout }).catch(() => null)
+      await action()
+      const dl = await pending
+      if (!dl) return null
+      const name = dl.suggestedFilename()
+      const path = await dl.path().catch(() => null)
+      return path ? { name, bytes: readFileSync(path) } : null
     }
     const openMenuAndClick = async (menuButton, itemPattern) => {
       await menuButton.click()
@@ -503,15 +505,6 @@ try {
       await deleteDialog.waitFor({ state: 'detached', timeout: 10_000 })
       const subjectsAfter = (await api('GET', '/companion/subjects')).json.data.length
       check('AC-EXP-07 keeping the account leaves all data in place', subjectsAfter > 0)
-
-      // Full backup on the current branch: DEV-90 is not in main yet -> a clear retryable error and no download.
-      const noPart = pageA.waitForEvent('download', { timeout: 2_500 }).catch(() => null)
-      await pageA.getByRole('button', { name: 'Download full backup' }).click()
-      const backupErrorShown = await pageA.getByText("The backup couldn't be made. Nothing was changed. Try again.").first().waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
-      const unexpected = await noPart
-      const retryVisible = await pageA.getByRole('button', { name: 'Try again' }).first().isVisible().catch(() => false)
-      check('AC-EXP-04/08 full backup without DEV-90 shows a clear retryable error and delivers no file', backupErrorShown && unexpected === null && retryVisible, unexpected ? `download ${unexpected.suggestedFilename()}` : `error=${backupErrorShown} retry=${retryVisible}`)
-      await shot(pageA, '10-settings-account-full-backup-error')
     })
 
     // -------- Page exports: Word, Markdown, plain text, print-to-PDF (AC-EXP-01/02) --------
@@ -577,6 +570,8 @@ try {
       courseMenu = (await pageA.locator('[role=menuitem]').allInnerTexts()).map((t) => t.split('\n')[0].trim())
       await shot(pageA, '13-course-export-menu')
       check('course menu offers "Download this course"', courseMenu.includes('Download this course'), courseMenu.join(' | '))
+      check('AC-EXP-01 course menu offers the calendar (.ics) export', courseMenu.includes('Download calendar (.ics)'), courseMenu.join(' | '))
+      check('AC-EXP-03 course menu offers the offline single-file course page', courseMenu.includes('Download offline course page'), courseMenu.join(' | '))
 
       const pending = pageA.waitForEvent('download', { timeout: 30_000 }).catch(() => null)
       await pageA.getByRole('menuitem', { name: /Download this course/ }).click()
@@ -614,6 +609,49 @@ try {
         check('AC-EXP-02 course zip spreadsheet holds the deadline title', sheetXml.includes('M4 Quiz'), `${zipName} ${xlsxEntry}`)
       }
 
+      // The host's own exports from the same course menu (DEV-104/105/106): one course's calendar file and its offline page.
+      const ics = await downloadFrom(() => openMenuAndClick(actions, /Download calendar \(\.ics\)/))
+      const icsText = ics ? ics.bytes.toString('utf8') : ''
+      check('AC-EXP-01/02 course menu downloads a calendar (.ics) with the course deadlines and plan',
+        Boolean(ics) && ics.name === 'Learning how to learn – calendar.ics'
+        && icsText.includes('BEGIN:VCALENDAR') && icsText.includes('END:VCALENDAR')
+        && icsText.includes('VERSION:2.0') && icsText.includes('PRODID:-//BiliMind//Self-hosted Calendar//EN')
+        && icsText.includes('X-WR-CALNAME:Learning how to learn')
+        && icsText.includes('SUMMARY:Learning how to learn · M4 Quiz')
+        && icsText.includes('SUMMARY:Learning how to learn · M4 task'),
+        `${ics?.name ?? 'no download'} ${ics?.bytes.length ?? 0}B`)
+
+      const offline = await captureDownload(() => openMenuAndClick(actions, /Download offline course page/))
+      const html = offline ? offline.bytes.toString('utf8') : ''
+      const externalTag = /<(?:script|link|img)[^>]+(?:src|href)=["']?(?:https?:)?\/\//i.test(html)
+      check('AC-EXP-03 course menu downloads the offline course page as one self-contained HTML file',
+        Boolean(offline) && offline.name === 'Learning how to learn – offline.html'
+        && /^<!doctype html>/i.test(html.trimStart()) && html.includes('id="bm-assets"')
+        && html.includes('Learning how to learn') && html.includes('data:image/webp;base64,')
+        && !externalTag && !html.includes('__BM_COURSE__'),
+        `${offline?.name ?? 'no download'} ${offline?.bytes.length ?? 0}B`)
+
+      // A refused host export shows the reason, leaves no half file, and the menu retries once the host recovers.
+      await pageA.route('**/api/companion/export/course-offline.html*', (route) => route.fulfill({
+        status: 422,
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify({
+          code: 'course_empty',
+          message: 'This course has no written lessons to export yet.',
+          hint: 'Write or generate at least one lesson in this course, then export again.',
+          retryable: false,
+        }),
+      }))
+      const refusedDownload = pageA.waitForEvent('download', { timeout: 2000 }).catch(() => null)
+      await openMenuAndClick(actions, /Download offline course page/)
+      const refusalShown = await pageA.getByText('This course has no written lessons to export yet.').first().waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
+      const refusalHint = (await pageA.locator('body').innerText()).includes('Write or generate at least one lesson in this course, then export again.')
+      const refused = await refusedDownload
+      await pageA.unroute('**/api/companion/export/course-offline.html*')
+      check('AC-EXP-08 a refused host export shows the host reason and leaves no half file', refusalShown && refusalHint && refused === null, refused ? `partial download ${refused.suggestedFilename()}` : '')
+      const retried = await captureDownload(() => openMenuAndClick(actions, /Download offline course page/))
+      check('AC-EXP-08 the refused host export can be retried and then succeeds', Boolean(retried) && retried.name === 'Learning how to learn – offline.html', retried?.name ?? 'no download')
+
       // Deadlines view: CSV + spreadsheet (the Dates popover links to "All dates, and grades so far")
       await pageA.goto(`${base}/app/courses/${subject.id}`)
       const datesTab = pageA.getByRole('button', { name: /^Dates/ }).first()
@@ -632,6 +670,8 @@ try {
         } catch { sheetXmlOk = false }
       }
       check('AC-EXP-01/02 deadline spreadsheet downloads with the deadline row', Boolean(sheet) && sheet.name.endsWith('.xlsx') && sheetXmlOk, sheet?.name ?? 'no download')
+      const deadlineIcs = await downloadFrom(() => pageA.getByRole('button', { name: /^Calendar \(\.ics\)$/ }).first().click())
+      check('AC-EXP-01/02 deadlines view downloads the course calendar (.ics)', Boolean(deadlineIcs) && deadlineIcs.name === 'Learning how to learn – calendar.ics' && deadlineIcs.bytes.toString('utf8').includes('M4 Quiz'), deadlineIcs?.name ?? 'no download')
 
       // Tasks view: CSV + spreadsheet
       await pageA.goto(`${base}/app/tasks`)
@@ -645,12 +685,10 @@ try {
         check('AC-EXP-01/02 task CSV downloads with the task row', Boolean(tCsv) && tCsv.name.endsWith('.csv') && tCsv.bytes.toString('utf8').includes('M4 task'), tCsv?.name ?? 'no download')
         const tSheet = await downloadFrom(() => pageA.getByRole('button', { name: /^Spreadsheet$/ }).first().click())
         check('AC-EXP-01/02 tasks spreadsheet downloads', Boolean(tSheet) && tSheet.name.endsWith('.xlsx') && tSheet.bytes.length > 500, tSheet?.name ?? 'no download')
+        const tIcs = await downloadFrom(() => pageA.getByRole('button', { name: /^Calendar \(\.ics\)$/ }).first().click())
+        const tIcsText = tIcs ? tIcs.bytes.toString('utf8') : ''
+        check('AC-EXP-01/02 tasks view downloads the all-courses calendar (.ics)', Boolean(tIcs) && tIcs.name === 'BiliMind – calendar.ics' && tIcsText.includes('X-WR-CALNAME:BiliMind') && tIcsText.includes('M4 Quiz') && tIcsText.includes('M4 task'), tIcs?.name ?? 'no download')
       }
-
-      // Missing official formats on this main: offline single-file course page and a calendar (.ics) export.
-      const allMenus = [...pageMenu, ...boardMenu, ...courseMenu].join(' | ')
-      xfail('AC-EXP-01 export formats include a calendar file (.ics)', /\.ics|iCal|calendar file/i.test(allMenus))
-      xfail('AC-EXP-03 offline single-file course page export entry exists', /offline|single-file|player|course\.html/i.test(allMenus))
     })
 
     // -------- Export failure handling and progress (AC-EXP-08) --------
@@ -901,11 +939,18 @@ try {
           pageA.waitForEvent('filechooser', { timeout: 10_000 }),
           pageA.getByRole('menuitem', { name: /Upload files/ }).click(),
         ])
+        const faultResponse = pageA.waitForResponse((r) => /\/api\/companion\/items\/upload$/.test(r.url()) && r.request().method() === 'POST', { timeout: 10_000 }).catch(() => null)
         await faultChooser.setFiles({ name: 'm4-fault.png', mimeType: 'image/png', buffer: PNG_BYTES })
-        faultShown = await pageA.getByText(/didn't upload|Couldn't add/).first().waitFor({ timeout: 8000 }).then(() => true).catch(() => false)
+        const failed = await faultResponse
+        const faultBody = failed ? await failed.json().catch(() => null) : null
+        // DEV-90: a refused write answers { code, message, hint, retryable }, and the toast shows that message and hint.
+        faultShown = await pageA.getByText("m4-fault.png didn't upload").first().waitFor({ timeout: 8000 }).then(() => true).catch(() => false)
+        const faultToast = faultBody?.hint ? await pageA.getByText(faultBody.hint).first().innerText({ timeout: 5000 }).catch(() => '') : ''
+        const storageAnswer = Boolean(failed && failed.status() >= 500 && /^storage_/.test(faultBody?.code ?? '') && typeof faultBody?.message === 'string' && typeof faultBody?.hint === 'string' && typeof faultBody?.retryable === 'boolean')
+        const faultDetail = storageAnswer && faultToast.includes(faultBody.message) && faultToast.includes(faultBody.hint)
         await shot(pageA, '20-upload-failure-toast')
         const itemsAfterFault = (await api('GET', '/companion/items')).json.data
-        check('AC-DATA-08 a failed upload shows a visible error, creates no item row and never reports success', faultShown && !itemsAfterFault.some((i) => i.title === 'm4-fault.png'))
+        check('AC-DATA-08 a failed upload shows the real storage message and hint, creates no item row and never reports success', faultShown && faultDetail && !itemsAfterFault.some((i) => i.title === 'm4-fault.png'), faultBody ? `${failed.status()} ${faultBody.code}: ${faultBody.hint}` : 'no storage response')
       } finally {
         rmSync(filesDir, { force: true })
         renameSync(`${filesDir}.bak`, filesDir)
@@ -922,6 +967,27 @@ try {
       const retried = await pageA.getByText('Filed under').first().waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
       const itemsAfterRetry = (await api('GET', '/companion/items')).json.data
       check('AC-DATA-08 retrying the upload after the storage recovers succeeds', retried && itemsAfterRetry.some((i) => i.title === 'm4-fault.png'))
+
+      // A plain 500 without the DEV-90 contract keeps the existing fallback copy and creates no row.
+      await pageA.route('**/api/companion/items/upload', (route) => route.request().method() === 'POST'
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Something went wrong on this computer.' }) })
+        : route.continue())
+      try {
+        await pageA.goto(`${base}/app/courses/${subject.id}`)
+        const plainMenu = pageA.getByRole('button', { name: /^Add materials to/ }).first()
+        await plainMenu.waitFor({ timeout: 20_000 })
+        await plainMenu.click()
+        const [plainChooser] = await Promise.all([
+          pageA.waitForEvent('filechooser', { timeout: 10_000 }),
+          pageA.getByRole('menuitem', { name: /Upload files/ }).click(),
+        ])
+        await plainChooser.setFiles({ name: 'm4-plain500.png', mimeType: 'image/png', buffer: PNG_BYTES })
+        const fallbackShown = await pageA.getByText("m4-plain500.png didn't upload. Check the connection and try again.").first().waitFor({ timeout: 8000 }).then(() => true).catch(() => false)
+        const itemsAfterPlain = (await api('GET', '/companion/items')).json.data
+        check('AC-DATA-08 a non-storage 500 keeps the existing fallback copy and creates no item row', fallbackShown && !itemsAfterPlain.some((i) => i.title === 'm4-plain500.png'))
+      } finally {
+        await pageA.unroute('**/api/companion/items/upload')
+      }
     })
 
     // -------- Cross-cutting: zero external requests, no page errors (AC-EXP-09 viewports) --------
@@ -950,6 +1016,17 @@ try {
       const dl = await pending
       check('AC-EXP-09 phone browser can export/download a page (Markdown) with no dead button', Boolean(dl) && dl.suggestedFilename() === 'Welcome to BiliMind.md', dl?.suggestedFilename() ?? 'no download')
       await shot(p, '21-phone-note-page')
+      // The course menu's host exports are reachable from the phone sheet too (DEV-106).
+      await p.goto(`${base}/app/courses/${subject.id}`)
+      const phoneActions = p.getByRole('button', { name: 'Course actions' }).first()
+      await phoneActions.waitFor({ timeout: 20_000 })
+      await phoneActions.click()
+      const phoneIcsButton = p.getByRole('button', { name: 'Download calendar (.ics)', exact: true }).first()
+      await phoneIcsButton.waitFor({ timeout: 10_000 })
+      const phoneIcsPending = p.waitForEvent('download', { timeout: 30_000 }).catch(() => null)
+      await phoneIcsButton.click()
+      const phoneIcs = await phoneIcsPending
+      check('AC-EXP-09 phone browser downloads the course calendar (.ics) from the course menu', Boolean(phoneIcs) && phoneIcs.suggestedFilename() === 'Learning how to learn – calendar.ics', phoneIcs?.suggestedFilename() ?? 'no download')
       await p.goto(`${base}/app/settings`)
       await p.getByRole('heading', { level: 2, name: 'Usage' }).waitFor({ timeout: 20_000 })
       const phoneUsageOverflow = await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
@@ -970,6 +1047,128 @@ try {
       await shot(t, '24-tablet-settings-preferences')
       check('tablet settings page has no horizontal overflow', tabletOverflow === false)
       await tablet.close()
+    })
+
+    // -------- Data management: real full backup → restore → delete-all (AC-EXP-04..08, AC-SET-06/09, AC-HOST-03, AC-DATA-06/10) --------
+    await runSection('data-management', async () => {
+      const preBootstrap = (await api('GET', '/companion/bootstrap')).json.data
+      const preName = (await api('GET', '/auth/me')).json.user.name
+      const preCredentials = (await api('GET', '/credentials')).json.data
+      const titleList = (data) => [...data.subjects.map((s) => s.title)].sort()
+      const idList = (rows) => rows.map((r) => r.id).sort()
+      const preTitles = titleList(preBootstrap)
+      const preItems = idList(preBootstrap.items)
+      const preCards = idList(preBootstrap.cards)
+      const preDeadlines = idList(preBootstrap.deadlines)
+
+      // Full backup through Settings → Account: real job, real zip download.
+      await pageA.goto(`${base}/app/settings?section=account`)
+      await pageA.getByRole('heading', { level: 2, name: 'Profile' }).waitFor({ timeout: 20_000 })
+      const backup = await downloadFrom(() => pageA.getByRole('button', { name: 'Download full backup' }).click(), 45_000)
+      await pageA.getByText('Backup downloaded.').last().waitFor({ timeout: 20_000 }).catch(() => undefined)
+      let backupNames = []
+      let manifest = null
+      if (backup) {
+        try {
+          const entries = unzipSync(new Uint8Array(backup.bytes))
+          backupNames = Object.keys(entries)
+          manifest = JSON.parse(strFromU8(entries['manifest.json'] ?? new Uint8Array()))
+        } catch { /* asserted below */ }
+      }
+      const uploadedItem = (await api('GET', '/companion/items')).json.data.find((i) => i.title === 'm4-upload.png')
+      check('AC-EXP-04/05 Full backup in Settings downloads a real backup zip with manifest, DB, uploads, config and logs, no secrets',
+        Boolean(backup) && /^bilimind-backup-\d{8}T\d{6}Z\.zip$/.test(backup.name)
+        && backupNames.includes('manifest.json') && backupNames.includes('companion.db')
+        && backupNames.includes('config/config.json') && backupNames.includes('logs/acceptance.jsonl')
+        && backupNames.some((n) => n.startsWith('files/') && n.endsWith('.png'))
+        && !backupNames.includes('auth.json') && !backupNames.includes('keys.json') && !backupNames.includes('master.key')
+        && manifest?.format === 'bilimind-backup/1' && manifest?.secrets_included === false && manifest?.sqlite_user_version === 1
+        && Boolean(uploadedItem),
+        backup ? `${backup.name} entries=${backupNames.length} format=${manifest?.format}` : 'no download')
+      const dataStatus = (await api('GET', '/data/status')).json?.data
+      check('AC-HOST-03 /api/data/status reports the schema and stored backup after the UI backup',
+        Boolean(dataStatus) && dataStatus.schema_version === 1 && dataStatus.storage?.writable === true && dataStatus.active_job === null && dataStatus.backups?.count >= 1,
+        JSON.stringify({ schema: dataStatus?.schema_version, backups: dataStatus?.backups?.count, active: dataStatus?.active_job }))
+      await shot(pageA, '25-settings-account-full-backup')
+
+      // Mutate after the backup so the restore has something to undo.
+      await post('/companion/subjects', { title: 'After Backup' })
+      await api('PATCH', '/auth/profile', { body: { name: 'Grace Hopper' } })
+      check('setup: data changed after the backup', (await api('GET', '/companion/subjects')).json.data.some((s) => s.title === 'After Backup') && (await api('GET', '/auth/me')).json.user.name === 'Grace Hopper')
+
+      // Restore failure path: a corrupt .zip is rejected by the server; the dialog keeps live data and can retry.
+      await pageA.goto(`${base}/app/settings?section=account`)
+      await pageA.getByRole('heading', { level: 2, name: 'Profile' }).waitFor({ timeout: 20_000 })
+      await pageA.getByRole('button', { name: 'Restore from a backup…' }).click()
+      const restoreDialog = pageA.getByRole('dialog')
+      await restoreDialog.getByRole('heading', { name: 'Restore from a backup' }).waitFor({ timeout: 10_000 })
+      await restoreDialog.locator('input[type="file"]').setInputFiles({ name: 'broken-backup.zip', mimeType: 'application/zip', buffer: Buffer.from('PK\x03\x04this is not a real backup') })
+      await restoreDialog.getByText(/broken-backup\.zip/).waitFor({ timeout: 5_000 })
+      await restoreDialog.getByRole('button', { name: 'Restore everything' }).click()
+      const restoreFailed = await restoreDialog.getByText("The backup couldn't be restored. Nothing was changed.").first().waitFor({ timeout: 20_000 }).then(() => true).catch(() => false)
+      const stillMutated = (await api('GET', '/companion/subjects')).json.data.some((s) => s.title === 'After Backup')
+      check('AC-EXP-08 a bad backup shows a clear restore error, keeps the dialog and leaves live data untouched', restoreFailed && stillMutated && (await restoreDialog.getByRole('button', { name: 'Keep everything' }).isEnabled()))
+      await shot(pageA, '26-settings-account-restore-failure')
+
+      // Retry with the real backup: the restore succeeds, reloads and brings the data back to the backup point.
+      await restoreDialog.locator('input[type="file"]').setInputFiles({ name: backup.name, mimeType: 'application/zip', buffer: backup.bytes })
+      await restoreDialog.getByText(new RegExp(backup.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).waitFor({ timeout: 5_000 }).catch(() => undefined)
+      const reloaded = pageA.waitForEvent('framenavigated', (frame) => frame === pageA.mainFrame(), { timeout: 40_000 }).catch(() => null)
+      await restoreDialog.getByRole('button', { name: 'Restore everything' }).click()
+      await pageA.getByText('Backup restored. Reloading…').waitFor({ timeout: 25_000 }).catch(() => undefined)
+      await reloaded
+      await pageA.getByRole('heading', { level: 2, name: 'Profile' }).waitFor({ timeout: 30_000 })
+      const postBootstrap = (await api('GET', '/companion/bootstrap')).json.data
+      const postName = (await api('GET', '/auth/me')).json.user.name
+      const postCredentials = (await api('GET', '/credentials')).json.data
+      const fileAfterRestore = uploadedItem ? (await fetch(`${base}/api/companion-files/${uploadedItem.id}`, { headers: { authorization: `Bearer ${token}` } })).status : 0
+      const preRestoreDirs = existsSync(join(dataDir, 'backups')) ? readdirSync(join(dataDir, 'backups')).filter((n) => n.startsWith('pre-restore-')) : []
+      check('AC-EXP-06/AC-DATA-06 restoring from the downloaded backup brings the backup state back and keeps the session signed in',
+        JSON.stringify(titleList(postBootstrap)) === JSON.stringify(preTitles)
+          && !postBootstrap.subjects.some((s) => s.title === 'After Backup')
+          && postName === preName && postName === 'Operator'
+          && JSON.stringify(idList(postBootstrap.items)) === JSON.stringify(preItems)
+          && JSON.stringify(idList(postBootstrap.cards)) === JSON.stringify(preCards)
+          && JSON.stringify(idList(postBootstrap.deadlines)) === JSON.stringify(preDeadlines)
+          && JSON.stringify(postCredentials.map((c) => [c.provider, c.active, c.last_four])) === JSON.stringify(preCredentials.map((c) => [c.provider, c.active, c.last_four]))
+          && fileAfterRestore === 200 && preRestoreDirs.length >= 1,
+        `titles=${titleList(postBootstrap).join(',')} name=${postName} file=${fileAfterRestore} snapshots=${preRestoreDirs.length}`)
+      await shot(pageA, '27-settings-account-restored')
+
+      // Delete all data for real from Settings → Account.
+      await pageA.getByRole('button', { name: 'Delete my account' }).click()
+      const deleteDialog = pageA.getByRole('dialog')
+      await deleteDialog.getByRole('heading', { name: 'Delete all data on this instance' }).waitFor({ timeout: 10_000 })
+      await deleteDialog.getByLabel('Type DELETE to confirm').fill('DELETE')
+      await deleteDialog.getByRole('button', { name: 'Delete everything' }).click()
+      await pageA.getByText('All data on this instance was deleted.').waitFor({ timeout: 30_000 })
+      await waitPath(pageA, '/app')
+      await pageA.getByText('Get set up').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
+      await pageA.waitForTimeout(800)
+
+      // The UI session survived the delete; sign in again through the API for the checks (other sessions were cleared).
+      const relogin = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })
+      const freshToken = (await relogin.json()).token
+      const apiAfter = (method, path) => api(method, path, { tok: freshToken })
+      const emptyBootstrap = (await apiAfter('GET', '/companion/bootstrap')).json.data
+      const emptyModules = ['goals', 'subjects', 'slots', 'sessions', 'items', 'topics', 'deadlines', 'cards', 'plan_tasks', 'signals', 'connections', 'checks']
+      const stillSomewhere = emptyModules.filter((key) => (emptyBootstrap[key] ?? []).length > 0)
+      const credsEmpty = (await apiAfter('GET', '/credentials')).json.data.length === 0
+      const backupsEmpty = (await apiAfter('GET', '/data/backups')).json.data.length === 0
+      const backupsDirEmpty = readdirSync(join(dataDir, 'backups')).length === 0
+      const filesEmpty = readdirSync(join(dataDir, 'files')).length === 0
+      const configGone = !existsSync(join(dataDir, 'config', 'config.json'))
+      const keysGone = !existsSync(join(dataDir, 'keys.json'))
+      const authKept = existsSync(join(dataDir, 'auth.json'))
+      const logText = existsSync(join(dataDir, 'logs', 'acceptance.jsonl')) ? readFileSync(join(dataDir, 'logs', 'acceptance.jsonl'), 'utf8') : ''
+      const bodyAfter = await pageA.locator('body').innerText()
+      check('AC-EXP-07/AC-SET-09/AC-DATA-10 Delete my account really deletes all data and files with no residue, keeps sign-in and lands on an empty app',
+        stillSomewhere.length === 0 && credsEmpty && backupsEmpty && backupsDirEmpty && filesEmpty && configGone && keysGone && authKept
+          && (await apiAfter('GET', '/auth/me')).json?.user?.name === 'Operator'
+          && logText.includes('"action":"delete-all"') && !logText.includes('"action":"backup"')
+          && /Get set up/.test(bodyAfter) && !/Learning how to learn/.test(bodyAfter) && /New chat|Today/.test(bodyAfter),
+        `nonEmpty=${stillSomewhere.join(',')} files=${filesEmpty} config=${configGone} keys=${keysGone} auth=${authKept}`)
+      await shot(pageA, '28-settings-account-deleted-empty')
     })
 
     await contextA.close()
@@ -998,5 +1197,5 @@ if (skipped) {
   console.log('e2e-m4b: skipped (no browser run; set BILIMIND_E2E_STRICT=1 to make a skip fail)')
   process.exit(0)
 }
-console.log(`e2e-m4b: ${failed === 0 ? 'all checks passed' : `${failed} check(s) failed`}${xfailed ? ` (${xfailed} XFAIL guards)` : ''}`)
+console.log(`e2e-m4b: ${failed === 0 ? 'all checks passed' : `${failed} check(s) failed`}`)
 process.exit(failed === 0 ? 0 : 1)

@@ -18,6 +18,7 @@ import {
   notionStatus,
 } from '~/companion/imports/notion'
 import { useCompanion } from '~/companion/store'
+import { storageFailureText } from '~/companion/storage-error'
 import { toApiError } from '~/composables/useApi'
 
 definePageMeta({ layout: 'companion' })
@@ -71,7 +72,7 @@ function clearOutcome(): void {
 }
 
 function fail(message: string, why: unknown): void {
-  const note = why !== null && why !== undefined ? toApiError(why).message : null
+  const note = why !== null && why !== undefined ? (storageFailureText(why) ?? toApiError(why).message) : null
   error.value = message
   detail.value = note && note !== message ? note : null
 }
