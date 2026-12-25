@@ -5,8 +5,8 @@
 # runs a generation: the one test run uses a fake key and must fail cleanly at the first AI call.
 # The web smoke job also drives the built web host in a real browser (apps/web/test/e2e-m1.mjs, e2e-m2-nonchat-ai.mjs,
 # e2e-m3a.mjs, e2e-m4a.mjs, e2e-m4-settings.mjs, e2e-m5a.mjs, e2e-m5b.mjs, e2e-dev110-sheet-slow-tap.mjs,
-# e2e-dev112-ask-rename.mjs); a skipped browser run fails its step (BILIMIND_E2E_STRICT=1), so a missing browser
-# cannot turn the gate green.
+# e2e-dev112-ask-rename.mjs, e2e-dev144-transcript-nits.mjs); a skipped browser run fails its step
+# (BILIMIND_E2E_STRICT=1), so a missing browser cannot turn the gate green.
 name: ci
 
 on:
@@ -99,6 +99,12 @@ jobs:
           BILIMIND_E2E_STRICT: '1'
           DEV112_EVIDENCE_DIR: '${{ runner.temp }}/dev-112-evidence'
         run: node apps/web/test/e2e-dev112-ask-rename.mjs
+
+      - name: 'Browser e2e (DEV-144 transcript: failed-save focus and no gated controls before capabilities)'
+        env:
+          BILIMIND_E2E_STRICT: '1'
+          DEV144_EVIDENCE_DIR: '${{ runner.temp }}/dev-144-evidence'
+        run: node apps/web/test/e2e-dev144-transcript-nits.mjs
 
   test:
     name: test (${{ matrix.os }})
