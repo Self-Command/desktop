@@ -24,7 +24,12 @@ function close(): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') close()
+  // A dialog opened from the Ask Bili drawer (e.g. Build from a folder) owns Escape: the Host closes the
+  // drawer on Escape unless the event is already handled.
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    close()
+  }
   if (event.key !== 'Tab' || !panel.value) return
 
   const focusables = panel.value.querySelectorAll<HTMLElement>(

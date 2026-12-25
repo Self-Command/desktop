@@ -756,6 +756,33 @@ try {
       await shot(page, '30-folder-dialog.png')
       await page.getByRole('button', { name: 'Close', exact: true }).last().click()
       await dialog.waitFor({ state: 'detached', timeout: 5000 })
+
+      // DEV-116: Today has no dock, so Ask Bili opens as the drawer (z-[86]); the attach popover is
+      // teleported to <body> and must paint above it, not behind it.
+      await page.locator('button[aria-label="Ask Bili"]:visible').first().click()
+      const askDrawer = page.locator('aside[aria-label="Ask Bili"]').first()
+      await askDrawer.waitFor({ timeout: 8000 })
+      const drawerPlus = askDrawer.locator('button[aria-label="Add files, notes, links and more"]').first()
+      await drawerPlus.waitFor({ timeout: 8000 })
+      await drawerPlus.click()
+      const drawerMenu = page.getByRole('menu', { name: /Add to the message/i })
+      await drawerMenu.waitFor({ timeout: 8000 })
+      const drawerFolder = drawerMenu.getByRole('menuitem', { name: /Build from a folder/i })
+      const drawerFolderHit = await drawerFolder.evaluate((el) => {
+        const rect = el.getBoundingClientRect()
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+        return Boolean(hit && el.contains(hit))
+      })
+      check('DEV-116 the Today drawer attach menu paints above the drawer (hit test lands on the row)', drawerFolderHit)
+      await drawerFolder.click({ timeout: 5000 })
+      const drawerDialog = page.getByRole('dialog', { name: 'Build from a folder' })
+      await drawerDialog.waitFor({ timeout: 8000 })
+      check('DEV-116 Build from a folder opens from inside the Today drawer', await drawerDialog.getByRole('heading', { name: 'Build from a folder' }).isVisible())
+      await page.keyboard.press('Escape')
+      await drawerDialog.waitFor({ state: 'detached', timeout: 5000 })
+      check('DEV-116 Esc closes the folder dialog and leaves the Ask Bili drawer open', await askDrawer.isVisible())
+      await page.keyboard.press('Escape')
+      await askDrawer.waitFor({ state: 'hidden', timeout: 5000 })
     })
 
     /* ---------- AC-CRT-04: folder upload → build → Materials source row ---------- */
