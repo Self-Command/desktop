@@ -149,7 +149,7 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     expect(job.result).toMatchObject({
       filename: job.result.backup_id,
       download_url: `/api/data/backups/${encodeURIComponent(job.result.backup_id)}/download`,
-      manifest: { format: 'bilimind-backup/1', sqlite_user_version: 2, secrets_included: false },
+      manifest: { format: 'bilimind-backup/1', sqlite_user_version: 3, secrets_included: false },
     })
     expect(job.result.backup_id).toMatch(/^bilimind-backup-\d{8}T\d{6}Z\.zip$/)
     expect(job.result.manifest.stats.files).toBeGreaterThanOrEqual(1)
@@ -176,7 +176,7 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     const checked = new DatabaseSync(snapshotDb, { readOnly: true })
     try {
       expect(checked.prepare('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }])
-      expect(checked.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 })
+      expect(checked.prepare('PRAGMA user_version').get()).toEqual({ user_version: 3 })
     } finally { checked.close() }
 
     // Change things after the backup.
@@ -191,7 +191,7 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     expect(restoreJob.state).toBe('done')
     expect(restoreJob.phase).toBe('done')
     expect(restoreJob.progress.percent).toBe(100)
-    expect(restoreJob.result).toMatchObject({ source: 'backup_id', backup_id: job.result.backup_id, schema_version: 2, migrated_from: null })
+    expect(restoreJob.result).toMatchObject({ source: 'backup_id', backup_id: job.result.backup_id, schema_version: 3, migrated_from: null })
     expect(restoreJob.result.files_restored).toBeGreaterThanOrEqual(1)
     expect(restoreJob.result.bytes_restored).toBeGreaterThan(0)
     expect(restoreJob.result.pre_restore_snapshot).toMatch(/^pre-restore-/)
@@ -260,7 +260,7 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     expect((await bootstrap(fresh.base, freshToken)).subjects).toEqual([])
     const restoredJob = await startRestore(fresh.base, freshToken, zip)
     expect(restoredJob.state).toBe('done')
-    expect(restoredJob.result).toMatchObject({ source: 'upload', backup_id: null, schema_version: 2 })
+    expect(restoredJob.result).toMatchObject({ source: 'upload', backup_id: null, schema_version: 3 })
     expect((await call(fresh.base, 'GET', '/api/auth/me', { token: freshToken })).json.user.name).toBe('Ada Source')
     const state = await bootstrap(fresh.base, freshToken)
     expect(state.subjects.map((s: any) => s.title)).toEqual(['Biology'])
@@ -321,7 +321,7 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     const restored = await restoreCommand(['--restore', outFile, '--data-dir', freshDir], process.env, fresh.io)
     expect(restored, fresh.err.join('\n')).toBe(0)
     const restoredJson = JSON.parse(fresh.out.at(-1)!)
-    expect(restoredJson).toMatchObject({ ok: true, source: 'cli', schema_version: 2 })
+    expect(restoredJson).toMatchObject({ ok: true, source: 'cli', schema_version: 3 })
     expect(existsSync(join(freshDir, 'companion.db'))).toBe(true)
 
     const reopened = await host({ dir: tempDir(), dataDir: freshDir, masterKey: MASTER_KEY, seedStarter: false })
@@ -470,7 +470,7 @@ describe('API guards and job rules', () => {
     expect(first.status).toBe(202)
     const status = await call(h.base, 'GET', '/api/data/status', { token })
     expect(status.status).toBe(200)
-    expect(status.json.data).toMatchObject({ version: '1.1.0', schema_version: 2, storage: { writable: true } })
+    expect(status.json.data).toMatchObject({ version: '1.1.0', schema_version: 3, storage: { writable: true } })
     expect(typeof status.json.data.database.bytes).toBe('number')
     expect(status.json.data.active_job?.id).toBe(first.json.data.id)
 

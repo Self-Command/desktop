@@ -206,3 +206,4 @@ Already real and unchanged: `GET /auth/me`, `GET /companion/usage` (credits 0, p
 
 Persistent `jobs` table and restart-time long-task status (scope 4, AC-DATA-05) is not included; it touches
 backup/restore/delete and the writer queue and should be its own follow-up with its own regression pass.
+— Delivered as the follow-up DEV-127: see [`jobs.md`](./jobs.md) (schema v3, `GET /api/jobs`).
