@@ -15,9 +15,9 @@ import { saveFailureOf } from '~/companion/save-failure'
  * parts are the same components. On a phone it is the back arrow, the
  * course picker, "…" and Ask.
  *
- * Overlay difference (DEV-108): a board save refused for a storage reason
- * shows "Not saved" (with the server's message and hint as its title) instead
- * of an offline label that would not be true.
+ * Overlay difference (DEV-108, DEV-119): a board save refused for a storage
+ * reason shows "Not saved" (with the server's message and hint as its title)
+ * instead of an offline label that would not be true; the copy is localized.
  */
 const props = defineProps<{
   item: Item
@@ -38,7 +38,7 @@ const statusLabel = computed(() => {
     case 'offline':
       return t('notes.offlineKept')
     case 'failed':
-      return 'Not saved'
+      return t('selfhosted.save.notSaved')
     default:
       return ''
   }
@@ -46,7 +46,7 @@ const statusLabel = computed(() => {
 
 const failureTitle = computed(() => {
   const failure = saveFailureOf(props.item.id)
-  return failure ? `${failure.message} ${failure.hint}` : 'Changes are not saved yet.'
+  return failure ? `${failure.message} ${failure.hint}` : t('selfhosted.save.notSavedYet')
 })
 
 const crumbs = ref<{ startRename: () => void } | null>(null)

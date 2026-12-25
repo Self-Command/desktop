@@ -79,6 +79,13 @@
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
   },
+  "save": {
+    "pageFailed": "Cette page n’a pas été enregistrée",
+    "boardFailed": "Ce tableau blanc n’a pas été enregistré",
+    "boardOpenFailed": "Impossible d’ouvrir ce tableau blanc",
+    "notSaved": "Non enregistré",
+    "notSavedYet": "Les modifications ne sont pas encore enregistrées."
+  },
   "reminders": {
     "title": "Reminders",
     "hint": "Worked out on this server from your plan, deadlines and flashcards. They show in Activity.",
