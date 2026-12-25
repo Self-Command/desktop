@@ -10,10 +10,15 @@ const NAMED_ENTITIES: Record<string, string> = {
 }
 
 const DROPPED = 'script|style|noscript|template|svg|iframe|object'
+const DROPPED_NAMES = new Set(DROPPED.split('|'))
+const RAW_DROPPED = new Set(['script', 'style'])
+const RCDATA = 'title|textarea'
 const BLOCKS = 'address|article|aside|blockquote|br|caption|dd|details|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul'
 // Attributes may carry `>` inside quotes; a tag only ends at an unquoted `>`.
 const ATTRS = `(?:[^>"']|"[^"]*"|'[^']*')*`
 const DROPPED_PAIR = new RegExp(`<(${DROPPED})\\b${ATTRS}>[\\s\\S]*?<\\/\\1\\s*>`, 'gi')
+// One RCDATA block or one complete tag at a time: a `<svg>` inside a quoted attribute value or `<title>` is not a tag.
+const SCAN = new RegExp(`<(${RCDATA})\\b${ATTRS}>[\\s\\S]*?(?:<\\/\\1\\s*>|$)|<!${ATTRS}>|<\\?[\\s\\S]*?\\?>|<(\\/?)([a-zA-Z][a-zA-Z0-9-]*)${ATTRS}>`, 'gi')
 const DROPPED_TAG = new RegExp(`<\\/?(?:${DROPPED}|embed)\\b${ATTRS}>`, 'gi')
 const BLOCK_TAG = new RegExp(`<\\/?(?:${BLOCKS})\\b${ATTRS}>`, 'gi')
 const ANY_TAG = new RegExp(`<\\/?[a-zA-Z]${ATTRS}>`, 'g')
@@ -65,14 +70,27 @@ function textOf(html: string): string {
     .trim()
 }
 
+/** Cuts the page at the first dropped element left open; quoted attribute values and RCDATA text are not tags. */
+function truncateUnclosed(page: string): string {
+  SCAN.lastIndex = 0
+  for (let m = SCAN.exec(page); m; m = SCAN.exec(page)) {
+    if (!m[3] || m[2]) continue // RCDATA block, declaration, or closing tag
+    const name = m[3].toLowerCase()
+    if (!DROPPED_NAMES.has(name)) continue
+    // An unclosed script/style swallows the rest of the page, as it does in a browser; even `<script/>`.
+    if (m[0].endsWith('/>') && !RAW_DROPPED.has(name)) continue
+    return page.slice(0, m.index) + '\n'
+  }
+  return page
+}
+
 /** Visible text of an HTML document: `<title>` first when present, then the `<body>` text. */
 export function extractHtml(bytes: Buffer): HtmlText {
   const decoded = decode(bytes)
   if (!decoded.ok) return decoded
   let page = decoded.html.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
   page = page.replace(DROPPED_PAIR, '\n')
-  // An unclosed script/style swallows the rest of the page, as it does in a browser.
-  page = page.replace(new RegExp(`<(script|style)\\b${ATTRS}>[\\s\\S]*$`, 'gi'), '\n')
+  page = truncateUnclosed(page)
   page = page.replace(DROPPED_TAG, '\n')
   const title = textOf(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(page)?.[1] ?? '')
   const body = new RegExp(`<body\\b${ATTRS}>([\\s\\S]*?)(?:<\\/body\\s*>|$)`, 'i').exec(page)
