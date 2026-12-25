@@ -10,6 +10,7 @@
 // Screenshots land in docs/qa/m4a-evidence/ (override with M4A_EVIDENCE_DIR).
 // Set BILIMIND_E2E_STRICT=1 (or CI=true) to make a skipped browser run exit 1.
 import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -65,6 +66,65 @@ async function launchBrowser() {
   return null
 }
 
+/**
+ * A local OpenAI-compatible provider that answers the folder pipeline's outline, draft and check calls with fixed
+ * JSON. It keeps the browser e2e offline and spend-free while the real pipeline and worker still run.
+ */
+async function startFakeProvider() {
+  const outline = {
+    course_title: 'Biology Basics from the Folder',
+    allows_code: false,
+    nodes: [
+      { key: 'concept_a', title: 'Concept A', summary: 'Understand why concept A behaves as it does and apply it to the source notes.', concept_key: 'concept_a', track: 'core', archetype: 'conceptual', estimated_minutes: 20 },
+      { key: 'fact_a', title: 'Fact A', summary: 'Know the terms and values of fact A cold before moving on to the next topic.', concept_key: 'fact_a', track: 'core', archetype: 'factual', estimated_minutes: 20 },
+      { key: 'concept_b', title: 'Concept B', summary: 'Understand why concept B behaves as it does and apply it to the source notes.', concept_key: 'concept_b', track: 'core', archetype: 'conceptual', estimated_minutes: 20 },
+      { key: 'proc_a', title: 'Procedure A', summary: 'Do the steps of procedure A in order because doing them out of order fails.', concept_key: 'proc_a', track: 'core', archetype: 'procedural', estimated_minutes: 20 },
+      { key: 'diag_a', title: 'Diagnosis A', summary: 'Work backwards from symptoms shown in the notes to the cause behind them.', concept_key: 'diag_a', track: 'core', archetype: 'diagnostic', estimated_minutes: 20 },
+      { key: 'fact_b', title: 'Fact B', summary: 'Know the terms and values of fact B cold before moving on to the next topic.', concept_key: 'fact_b', track: 'core', archetype: 'factual', estimated_minutes: 20 },
+      { key: 'capstone', title: 'Capstone Project', summary: 'Build the real thing end to end from the source notes and get it judged.', concept_key: 'capstone', track: 'core', archetype: 'performance', estimated_minutes: 30 },
+    ],
+    further: [],
+  }
+  const draft = {
+    blocks: [
+      { type: 'explainer', payload: { markdown: '## Overview\n\nThe source material explains this topic in a few clear paragraphs.\n' }, source_material_ids: [1] },
+      { type: 'key_points', payload: { points: ['First key point from the notes', 'Second key point from the notes'] }, source_material_ids: [1] },
+      { type: 'project', payload: { title: 'Practice task', brief_markdown: 'Summarise the material in your own words.' }, source_material_ids: [1] },
+    ],
+  }
+  const server = createServer((req, res) => {
+    let raw = ''
+    req.on('data', (chunk) => { raw += chunk })
+    req.on('end', () => {
+      if (!raw) { res.writeHead(404); res.end(); return }
+      let body
+      try { body = JSON.parse(raw) } catch { res.writeHead(400); res.end(); return }
+      const system = String(body.messages?.[0]?.content ?? '')
+      let reply = { items: [] }
+      if (system.includes('"relabels"')) reply = { relabels: [] }
+      else if (system.includes('"course_title"')) reply = outline
+      else if (system.includes('"blocks"') && system.includes('"payload"')) reply = draft
+      else if (system.includes('"errors"')) reply = { errors: [] }
+      else if (system.includes('"assessments"')) reply = { assessments: [{ kind: 'essay', prompt: 'Explain the mechanism in your own words.', bloom: 'create', grader: 'self', max_score: 5 }] }
+      const content = JSON.stringify(reply)
+      if (!body.stream) {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }], usage: { prompt_tokens: 50, completion_tokens: 50 } }))
+        return
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`)
+      res.write(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 50, completion_tokens: 50 } })}\n\n`)
+      res.end('data: [DONE]\n\n')
+    })
+  })
+  await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen))
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    close: () => new Promise((resolveClose) => { server.closeAllConnections?.(); server.close(() => resolveClose()) }),
+  }
+}
+
 async function startHost() {
   const child = spawn(process.execPath, [mainCjs], {
     env: {
@@ -103,6 +163,7 @@ let host
 let base
 let browser
 let token
+let fakeProvider
 try {
   if (!skipped) {
     host = await startHost()
@@ -626,25 +687,40 @@ try {
       await page.getByRole('heading', { level: 1, name: 'Settings' }).waitFor({ timeout: 15_000 })
       const nav = page.getByRole('navigation', { name: 'Settings' })
       const tabs = (await nav.getByRole('button').allInnerTexts()).map((s) => s.trim()).filter(Boolean)
-      const official = ['Usage', 'Preferences', 'Integrations', 'Account', 'Plan & billing', 'API keys', 'Team']
-      check('AC-SET-05 main Settings offers only the self-hosted tabs (AI key, Spending, Preferences, Local logs)', tabs.length === 4 && tabs.includes('Preferences'), tabs.join(' | '))
-      xfail('AC-SRC-07 + AC-SET-05 Settings shows the official tabs including Integrations', official.every((t) => tabs.includes(t)), tabs.join(' | '))
+      const expectedTabs = ['Usage', 'Spending', 'Preferences', 'Integrations', 'Account', 'Plan & billing', 'API keys', 'Team', 'Local logs']
+      check('AC-SET-05 web Settings offers the seven official tabs plus Spending and Local logs, in the official order', JSON.stringify(tabs) === JSON.stringify(expectedTabs), tabs.join(' | '))
+      check('AC-SET-05 Settings opens on Usage by default on the web host', (await nav.getByRole('button', { name: 'Usage', exact: true }).getAttribute('aria-current')) === 'page')
       await shot(page, '20-settings-tabs.png')
 
       await page.goto(`${base}/app/settings?section=integrations`)
-      await page.getByRole('heading', { level: 1, name: 'Settings' }).waitFor({ timeout: 15_000 })
-      const sectionText = await page.locator('main, body').first().innerText()
-      const integrationsShown = /Moodle|Google Classroom|Timetable link|Sync now/i.test(sectionText)
-      check('AC-SET-05 /app/settings?section=integrations falls back to the AI key tab (the section value is not handled)', /AI key|DeepSeek|OpenRouter|API key/i.test(sectionText))
-      xfail('AC-SRC-07 + AC-SET-05 /app/settings?section=integrations shows the integrations list with entries', integrationsShown, sectionText.replace(/\s+/g, ' ').slice(0, 120))
-      await shot(page, '21-settings-integrations-fallback.png')
+      await page.getByRole('heading', { level: 2, name: 'Integrations' }).waitFor({ timeout: 15_000 })
+      await page.locator('[data-integration]').first().waitFor({ timeout: 15_000 })
+      const rows = await page.locator('[data-integration]').count()
+      const groupTabs = (await page.getByRole('tablist', { name: 'Kind of app' }).getByRole('tab').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim())
+      check('AC-SRC-07 + AC-SET-05 /app/settings?section=integrations lists all 20 integrations in 7 groups', rows === 20 && groupTabs.length === 8 && groupTabs[0] === 'All 20', `rows=${rows} tabs=${groupTabs.join(' | ')}`)
+      await page.locator('[data-integration="timetable"]').getByText('Not connected').waitFor({ timeout: 15_000 })
+      await page.locator('[data-integration="classroom"]').getByText('Not available on this self-hosted instance').waitFor({ timeout: 15_000 })
+      const timetableRow = (await page.locator('[data-integration="timetable"]').innerText()).replace(/\s+/g, ' ')
+      const classroomRow = (await page.locator('[data-integration="classroom"]').innerText()).replace(/\s+/g, ' ')
+      check('AC-SET-05 the Integrations directory shows real connection states and actions for connectable apps', /Not connected/.test(timetableRow) && /Add a link/.test(timetableRow) && /Connect/.test(classroomRow), `timetable=${timetableRow.slice(0, 120)} classroom=${classroomRow.slice(0, 120)}`)
+
+      // DEV-94: an unconfigured Classroom connect answers with a clear error and keeps a retry action instead of 404.
+      await page.locator('[data-integration="classroom"]').getByRole('button', { name: 'Connect', exact: true }).click()
+      const classroomAlert = page.locator('[data-integration="classroom"]').getByRole('alert')
+      await classroomAlert.waitFor({ timeout: 15_000 })
+      const alertText = (await classroomAlert.innerText()).replace(/\s+/g, ' ')
+      check('AC-SRC-09 a failed Classroom connect keeps the entry and offers Try again with the reason', /Google Classroom sign-in is not set up on this instance/.test(alertText) && (await classroomAlert.getByRole('button', { name: 'Try again' }).isVisible()), alertText.slice(0, 160))
+      await shot(page, '21-settings-integrations.png')
 
       await page.goto(`${base}/app/connect`)
-      await page.waitForURL((url) => url.pathname === '/app/settings' && url.searchParams.get('section') === 'integrations', { timeout: 15_000 }).catch(() => undefined)
+      await page.waitForURL((url) => url.pathname === '/app/settings' && url.searchParams.get('section') === 'integrations', { timeout: 15_000 })
+      await page.getByRole('heading', { level: 2, name: 'Integrations' }).waitFor({ timeout: 15_000 })
+      await page.locator('[data-integration]').first().waitFor({ timeout: 15_000 })
       const landed = page.url()
-      check('AC-SRC-07 /app/connect still redirects to Settings → Integrations', landed.includes('/app/settings') && landed.includes('section=integrations'), landed.replace(base, ''))
-      const connectText = await page.locator('main, body').first().innerText()
-      xfail('AC-SRC-07 the Settings → Integrations destination lists the connected apps', /Connected apps|Exam timetable PDF/i.test(connectText))
+      const connectRows = await page.locator('[data-integration]').count()
+      const connectText = await page.locator('main').innerText()
+      check('AC-SRC-07 /app/connect redirects to Settings → Integrations', landed.includes('/app/settings') && landed.includes('section=integrations'), landed.replace(base, ''))
+      check('AC-SRC-07 the Settings → Integrations destination lists the connected apps', connectRows === 20 && ['Timetable link', 'Google Classroom', 'Google Calendar', 'Notion'].every((name) => connectText.includes(name)), `rows=${connectRows}`)
     })
 
     /* ---------- AC-CRT-04: build from a folder ---------- */
@@ -666,6 +742,59 @@ try {
       await shot(page, '30-folder-dialog.png')
       await page.getByRole('button', { name: 'Close', exact: true }).last().click()
       await dialog.waitFor({ state: 'detached', timeout: 5000 })
+    })
+
+    /* ---------- AC-CRT-04: folder upload → build → Materials source row ---------- */
+    await section('folder-build', async () => {
+      fakeProvider = await startFakeProvider()
+      const credential = await api('POST', '/credentials', {
+        provider: 'custom', base_url: `${fakeProvider.url}/v1`, models: { fast: 'fake-fast', smart: 'fake-smart' },
+        key: `sk-${'a'.repeat(24)}`, label: 'E2E fake provider',
+      })
+      if (credential.status !== 201) throw new Error(`could not configure the fake provider: ${credential.status} ${credential.text.slice(0, 200)}`)
+
+      await page.goto(`${base}/app`)
+      const plus = page.locator('button[aria-label="Add files, notes, links and more"]:visible').first()
+      await plus.waitFor({ timeout: 15_000 })
+      await plus.click()
+      const menu = page.getByRole('menu', { name: /Add to the message/i })
+      await menu.waitFor({ timeout: 8000 })
+      await menu.getByRole('menuitem', { name: /Build from a folder/i }).click()
+      const dialog = page.getByRole('dialog', { name: 'Build from a folder' })
+      await dialog.getByRole('heading', { name: 'Build from a folder' }).waitFor({ timeout: 8000 })
+      await dialog.getByRole('button', { name: 'Choose a .zip' }).click()
+      const input = page.locator('[data-pw-file]').last()
+      await input.waitFor({ state: 'attached', timeout: 8000 })
+      const folderZip = new Uint8Array(zipSync({
+        'week1/folder-notes-1.md': strToU8('# Lecture 1\n\nChlorophyll absorbs light energy in the thylakoid membrane.\n'),
+        'week1/folder-notes-2.md': strToU8('# Lecture 2\n\nPhotosynthesis happens in the chloroplast.\n'),
+      }))
+      await input.setInputFiles({ name: 'week-1.zip', mimeType: 'application/zip', buffer: Buffer.from(folderZip) })
+      await dialog.getByRole('button', { name: 'Upload .zip' }).click()
+      await dialog.getByText('week-1', { exact: true }).waitFor({ timeout: 15_000 })
+      await dialog.getByText(/2 readable files ready/).waitFor({ timeout: 15_000 })
+      check('AC-CRT-04 the folder dialog uploads a zip and shows its readable files before building', await dialog.getByText('Uploaded .zip').isVisible(), 'files=2')
+      await shot(page, '31-folder-ready.png')
+      await dialog.getByRole('button', { name: 'Build the course' }).click()
+      await dialog.waitFor({ state: 'detached', timeout: 10_000 })
+      await page.getByText(/is ready: \d+ lessons? from 2 files/).waitFor({ timeout: 60_000 })
+      const sourceLink = page.getByRole('link', { name: 'See the source files' })
+      await sourceLink.waitFor({ timeout: 15_000 })
+      check('AC-CRT-04 the chat builds the course from the uploaded folder and offers its source files', true)
+      const href = await sourceLink.getAttribute('href')
+      check('AC-CRT-04 the built course offers a source-files link to its Materials tab', Boolean(href && /^\/app\/courses\/[0-9a-f-]+\?tab=materials$/.test(href)), href ?? 'no href')
+      await shot(page, '32-folder-built.png')
+      await sourceLink.click()
+      await page.waitForURL((url) => url.pathname.startsWith('/app/courses/') && url.searchParams.get('tab') === 'materials', { timeout: 15_000 })
+      // DEV-118: the folder build syncs the SPA store before its answer settles, so the Materials tab opens with
+      // both source rows at once — no focus or 60 s timer needed.
+      const materialsShown = await until(async () => {
+        if (!(await page.getByRole('heading', { name: 'Materials' }).isVisible().catch(() => false))) return null
+        const text = (await page.locator('main').innerText()).replace(/\s+/g, ' ')
+        return /From uploaded \.zip · week1\/folder-notes-1\.md/.test(text) && /From uploaded \.zip · week1\/folder-notes-2\.md/.test(text) ? text : null
+      }, 4000)
+      check('AC-CRT-04 after the build, the source-files link opens the Materials tab with both uploaded .zip source rows', Boolean(materialsShown), materialsShown ? materialsShown.slice(0, 160) : (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 140))
+      await shot(page, '33-folder-materials.png')
     })
 
     /* ---------- AC-SRC-04 + AC-SRC-06: material uploads through the composer ---------- */
@@ -722,29 +851,40 @@ try {
       await page.getByRole('menu').waitFor({ timeout: 8000 })
       await page.getByRole('menuitem', { name: 'Add a link' }).click()
       await page.getByLabel('The link').waitFor({ timeout: 8000 })
-      const unfurl = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/companion/links/unfurl', { timeout: 10_000 }).catch(() => null)
+      const unfurl = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/companion/links/unfurl', { timeout: 15_000 }).catch(() => null)
       await page.getByLabel('The link').fill('https://example.com/photosynthesis-article')
       await page.getByRole('button', { name: 'Add link', exact: true }).click()
       await page.getByText(/example\.com/).first().waitFor({ timeout: 10_000 })
       const answer = await unfurl
       const titleVisible = await page.getByText(/example\.com\s*·\s*photosynthesis article/i).count()
       check('AC-SRC-05 the page saves an added link with a readable title', titleVisible > 0, `titleRows=${titleVisible}`)
-      check('AC-SRC-05 the UI asks POST /companion/links/unfurl for the preview', Boolean(answer), answer ? `status=${answer.status()}` : 'no request')
-      const links = ((await api('GET', '/companion/items')).json?.data ?? []).filter((i) => i.kind === 'link')
-      const saved = links.find((i) => i.meta?.url === 'https://example.com/photosynthesis-article')
-      check('AC-SRC-05 the link is stored on the page with its URL', Boolean(saved && saved.parent_id === note.json.data.id))
-      xfail('AC-SRC-05 the server unfurl fills in the link title and picture', Boolean(saved?.meta?.link?.title || saved?.meta?.link?.thumbnail), `unfurl=${answer ? answer.status() : 'none'}`)
+      check('AC-SRC-05 the UI asks POST /companion/links/unfurl for the preview', Boolean(answer) && answer.status() !== 404, answer ? `status=${answer.status()}` : 'no request')
+      // The store shows the row optimistically before its POST finishes (store.ts upsert), so poll for the server row.
+      // A successful public preview is covered deterministically with a stubbed fetcher in m4-gaps.test.ts.
+      const saved = await until(async () => {
+        const links = ((await api('GET', '/companion/items')).json?.data ?? []).filter((i) => i.kind === 'link')
+        return links.find((i) => i.meta?.url === 'https://example.com/photosynthesis-article' && i.parent_id === note.json.data.id) ?? null
+      }, 10_000)
+      check('AC-SRC-05 the link is stored on the page with its URL', Boolean(saved), saved ? `id=${saved.id}` : 'not stored')
       await shot(page, '50-link-added-to-page.png')
 
-      // A private address is saved as a link without being fetched; the SSRF guard itself lives on the missing route.
+      // A private address is saved as a link; the server refuses to unfurl it (SSRF rule) and stores no preview data.
       await page.getByRole('button', { name: 'More for this page' }).first().click()
       await page.getByRole('menu').waitFor({ timeout: 8000 })
       await page.getByRole('menuitem', { name: 'Add a link' }).click()
       await page.getByLabel('The link').fill('http://127.0.0.1:9/secret')
+      const refusedUnfurl = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/companion/links/unfurl' && (response.request().postData() ?? '').includes('127.0.0.1'), { timeout: 15_000 }).catch(() => null)
       await page.getByRole('button', { name: 'Add link', exact: true }).click()
       await page.getByText(/127\.0\.0\.1/).first().waitFor({ timeout: 10_000 })
-      const localLinks = ((await api('GET', '/companion/items')).json?.data ?? []).filter((i) => i.kind === 'link' && i.meta?.url === 'http://127.0.0.1:9/secret')
-      check('AC-SRC-05 a local address is stored without a preview (no fetch from the client)', localLinks.length === 1 && !localLinks[0].meta?.link)
+      const refusedAnswer = await refusedUnfurl
+      const localLink = await until(async () => {
+        const items = (await api('GET', '/companion/items')).json?.data ?? []
+        return items.find((i) => i.kind === 'link' && i.meta?.url === 'http://127.0.0.1:9/secret') ?? null
+      }, 10_000)
+      check('AC-SRC-05 the server refuses to unfurl a private/local address (422)', refusedAnswer?.status() === 422, refusedAnswer ? `status=${refusedAnswer.status()}` : 'no request')
+      const preview = localLink?.meta?.link
+      const hasPreview = Boolean(preview && (preview.title || preview.thumbnail || preview.provider || preview.embed_url || preview.description || preview.excerpt))
+      check('AC-SRC-05 a local address is stored on the page without preview data', Boolean(localLink && localLink.parent_id === note.json.data.id) && !hasPreview, localLink ? `preview=${JSON.stringify(preview ?? null)}` : 'not stored')
     })
 
     /* ---------- AC-SRC-09 + AC-SRC-11: Notion export door and repeat import ---------- */
@@ -788,6 +928,7 @@ try {
   console.log(`FAIL e2e-m4a run threw: ${error instanceof Error ? error.stack : String(error)}`)
 } finally {
   if (browser) await Promise.race([browser.close().catch(() => undefined), new Promise((r) => setTimeout(r, 5000))])
+  if (fakeProvider) await Promise.race([fakeProvider.close().catch(() => undefined), new Promise((r) => setTimeout(r, 5000))])
   if (host) {
     host.child.kill()
     await Promise.race([new Promise((r) => host.child.once('exit', r)), new Promise((r) => setTimeout(r, 5000))])

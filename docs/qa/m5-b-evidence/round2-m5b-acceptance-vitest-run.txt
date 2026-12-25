@@ -1,0 +1,31 @@
+
+ RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-121-9db168775a08/workdir/desktop/apps/web
+
+ ✓ test/m5b-acceptance.test.ts > AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration, annotated_media, video, resource, exam) > web host catalog: exam and illustration are enabled at runtime; the three research-only types stay closed; voice blocks follow capabilities 5ms
+ ✓ test/m5b-acceptance.test.ts > AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration, annotated_media, video, resource, exam) > text-only service: the three voice types are filtered out of the written lesson and the lesson stays complete, not an empty shell 399ms
+ ✓ test/m5b-acceptance.test.ts > AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration, annotated_media, video, resource, exam) > a reply naming a research-only type (annotated_media/video/resource) is refused by the response schema, so those three never reach a lesson 425ms
+ ✓ test/m5b-acceptance.test.ts > AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration, annotated_media, video, resource, exam) > AC-CRT-13 (DEV-123 promoted): the no-service exam block is generated with its payload and assessment when the model writes it 319ms
+ ✓ test/m5b-acceptance.test.ts > AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration, annotated_media, video, resource, exam) > AC-CRT-13 (DEV-123 promoted): the writer accepts voice and illustration blocks only when their capability is configured 466ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech and illustration endpoints > probe on M5-A (DEV-123): every runtime endpoint is routed and answers its structured contract, not a bare 404 250ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech and illustration endpoints > AC-AI-14 (DEV-123 promoted): TTS answers a structured unconfigured error by default, and real cached audio once enabled 1046ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech and illustration endpoints > AC-AI-15 (DEV-123 promoted): transcribe answers a structured unconfigured error by default and a real cached transcript once STT is enabled 274ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech and illustration endpoints > AC-AI-14 (DEV-123 promoted): coach and role-play dialogue use the configured text model and return their shapes 522ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech and illustration endpoints > AC-AI-12 (DEV-123 promoted): an illustration block without image generation returns unavailable/disabled with a reason and allowance, and calls no image endpoint 497ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech and illustration endpoints > AC-AI-12 / AC-HOST-08 (DEV-123 promoted): with image generation enabled the picture is generated once, stored, hydrated and billed 544ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-16 / AC-HOST-10 image understanding with the configured model service > vision-capable provider: an attached image reaches the model as an image_url content part and the answer is saved 270ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-16 / AC-HOST-10 image understanding with the configured model service > text-only provider: an image attachment is refused with unsupported_capability, retryable and the settings path; a retry succeeds 264ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-16 / AC-HOST-10 image understanding with the configured model service > text-only service: timetable photo import refuses an image with a structured vision reason (no fake reading) 212ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-16 / AC-HOST-10 image understanding with the configured model service > AC-AI-16 / AC-HOST-10 (DEV-123 promoted): timetable photo import reads an image with a vision-capable provider and returns signals; switching vision off refuses it 272ms
+ ✓ test/m5b-acceptance.test.ts > AC-DATA-01 object persistence > every object class is stored in the self-hosted data root and survives a restart 798ms
+ ✓ test/m5b-acceptance.test.ts > AC-DATA-02 lifecycle matrix > every object class survives write -> read -> re-login -> logout/login -> restart -> upgrade (unversioned schema migration) 1184ms
+ ✓ test/m5b-acceptance.test.ts > AC-HOST-11 README "Not here" checklist probes on current main > search, calendar-link ingest and backups answer on main; the classes/share surface does not 332ms
+ ✓ test/m5b-acceptance.test.ts > AC-DATA-05 long-running operations > lesson generation shows a live draft while writing, a failure gives a reason, a retry completes and results are kept 2577ms
+ ✓ test/m5b-acceptance.test.ts > AC-DATA-05 long-running operations > AI chat streams status and deltas; a provider failure is a retryable error event and the retry is saved 2103ms
+ ✓ test/m5b-acceptance.test.ts > AC-DATA-05 long-running operations > AC-DATA-05 (DEV-123 promoted): transcription is a cached one-shot result; illustration exposes generating progress, reports failure, and a retry succeeds 864ms
+ ✓ test/m5b-acceptance.test.ts > AC-DATA-05 long-running operations > AC-HOST-01 cross-device consistency > two sessions see the same data and progress; concurrent writes converge without duplicates or lost fields 730ms
+
+ Test Files  1 passed (1)
+      Tests  22 passed (22)
+   Start at  15:27:50
+   Duration  18.20s (tests 79%, import 13%, transform 8%)
+
