@@ -4,7 +4,7 @@
 - **验收人**：@filter（独立验收，未参与实现）
 - **验收范围**：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 中 M4 切片属于本包的 17 条 AC：`AC-SRC-01`..`AC-SRC-13`、`AC-HOST-02`、`AC-HOST-05`、`AC-CRT-04`、`AC-SET-05`。不含 DEV-87（M4 验收 B：导出/备份/恢复/设置与数据可靠性）。口径依据：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 的 R5（HTML 上传，DEV-96）、R7（搜索入口，DEV-97）与 R8（`AC-SRC-10` 自动同步口径，DEV-137，PR #116）裁定、`docs/adrs/002-global-search-entry-shell-search-palette.md`、`docs/adrs/003-html-material-upload-plain-text-extraction.md`、`docs/adrs/010-ac-src-10-auto-sync-v2-ruling.md`（ADR-010，PR #117）、`docs/architecture/m4-third-party-integrations.md`。
 - **验收对象**：行为验证基于 **main `19bf1f8830f4435fb5406be17b32db53ca78b51e`（`19bf1f8`，2026-12-25 16:13:26 +0800）**（PR #115：报告更新、`apps/web/test/e2e-m4a.mjs` 新增「搜索失败态 + Try again」2 项守卫、`docs/qa/m4a-evidence/final-main/` 终验证据）；本次终判更新基于 main `5d42499ee9c0a9c91b66f7a3f0d6640ff3aeb5b2`（`5d42499`，PR #115 合入），仅改本报告（**不改产品代码**；`exported/`、`overlay/`、`packages/`、`apps/web/src`、测试、CI 0 改动）。
-- **交付 PR**：https://github.com/Self-Command/desktop/pull/115（终批复验：报告、e2e 守卫与证据）· 本 PR（R8 终判更新；回链 DEV-137 / DEV-86）。
+- **交付 PR**：https://github.com/Self-Command/desktop/pull/115（终批复验：报告、e2e 守卫与证据）· https://github.com/Self-Command/desktop/pull/119（R8 终判更新；回链 DEV-137 / DEV-86）。
 - **验证阶段**：**终批复验（round 2 / final）+ R8 裁定后终判**。首轮基线为 main `46399f7`（PR #66，已合入 main `4d7b3b16`）；终批复验 DEV-89/90/93/94/95/98/99/101/109/112/115/118 等修复落地后的 17 条 AC，并按首轮「复验计划」把 7 条 `it.fails` 与 8 条 XFAIL 全部转正。R8（@wire 裁定、@trigger 接受，DEV-137，2026-12-25）将 `AC-SRC-10` 的 M4 判定口径收窄为「连接状态词表 + 手动 `Sync now`」，故 `AC-SRC-10` 按 R8.2 改判「通过（备注：R8 收窄，Operator 待确认）」；R8 为 docs-only 裁定，行为验证证据仍为 main `19bf1f8`。
 - **状态声明**：结论基于本机运行（真实 `apps/web/dist/main.cjs` + 真实 Chromium + 本地种子数据，无 AI 调用、零花费、零外网）；**无 CI 证据**（未查询也未等待 GitHub Actions）。
 
@@ -12,7 +12,7 @@
 |---|---|
 | 验证基线（main） | `19bf1f8830f4435fb5406be17b32db53ca78b51e`（`docs(adrs): backfill ADR-004..008 from the week's closed decisions (DEV-129) (#108)`） |
 | 终判更新基线（main） | `5d42499ee9c0a9c91b66f7a3f0d6640ff3aeb5b2`（PR #115 合入；R8 为 docs-only——AC 文档 PR #116、ADR-010 PR #117，无代码变更，行为验证证据沿用 `19bf1f8`） |
-| 验证分支 | `agent/filter/dev-86-m4a-final`（终批复验 PR #115，base `main` `19bf1f8`）· `agent/filter/dev-137-m4a-report-r8-verdict`（本 PR 终判更新，base `main` `5d42499`） |
+| 验证分支 | `agent/filter/dev-86-m4a-final`（终批复验 PR #115，base `main` `19bf1f8`）· `agent/filter/dev-137-m4a-report-r8-verdict`（PR #119 终判更新，base `main` `5d42499`） |
 | 构建对象 | `apps/web/dist/main.cjs`（5213 KB）+ `dist/folder-worker.cjs`（5467 KB）+ `pnpm --filter @bilimind/web spa` 生成的 SPA（`apiBase=/api`） |
 | API 级回归 | `apps/web/test/m4a-acceptance.test.ts`：**13 passed · 0 expected fail**（0 条 `it.fails` 残留） |
 | 浏览器 E2E | `apps/web/test/e2e-m4a.mjs`：**61 PASS · 0 FAIL · 0 XFAIL**（strict，`exit 0`）；`e2e-m1.mjs`：**30 PASS · 0 FAIL**；补充：`e2e-m4-settings.mjs`：**80 PASS · 0 FAIL** |
@@ -133,6 +133,6 @@ BILIMIND_E2E_STRICT=1 node apps/web/test/e2e-m4-settings.mjs  # 80 PASS（补充
 - **后续**：
   1. **@wire（已完成）**：R8 已裁定 `AC-SRC-10` 自动同步子项——M4 判定收窄为状态词表 + 手动 `Sync now`，自动同步移入 v2（DEV-137，2026-12-25；AC 文档 R8，PR #116；ADR-010，PR #117）。
   2. **Operator**：确认 R8 收窄（降范围）；按 §5 提供账号/凭据后可补验 `AC-SRC-08/13/HOST-05`（保持 unknown）。若改判 M4 即实现自动同步，按 R8.3 另立实现单。
-  3. **@merge**：合并本 PR（仅报告终判更新）及 AC 文档 PR #116、ADR-010 PR #117；评估 `e2e-m4a` 入 `web smoke` 的 follow-up（O-2）。
+  3. **@merge**：合并 PR #119（仅报告终判更新）及 AC 文档 PR #116、ADR-010 PR #117；评估 `e2e-m4a` 入 `web smoke` 的 follow-up（O-2）。
   4. **停放项**：DEV-100（D-7 `/materials` 死路径）、DEV-113、DEV-116 已在 backlog，不阻塞门槛。
 - **本包门槛结论**：**达成（按 R8 收窄口径；Operator 待确认）—— 17 条：14 通过 · 0 部分 · 3 unknown（P1）**；唯一残余 `AC-SRC-10` 自动同步子项按 R8 移入 v2；缺陷 D-1..D-6、D-8 已关闭，D-7 停放。
