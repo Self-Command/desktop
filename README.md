@@ -20,20 +20,34 @@ This fork of [bilimind/desktop](https://github.com/bilimind/desktop) adds a **se
 
 **How it relates to the desktop app.** Both apps run the same BiliMind engine (`packages/engine`) and the same companion API (`apps/companion/overlay/shell/src/api/`). Both draw their interface from the exported BiliMind web UI (`apps/companion/exported/`). The desktop app (`apps/companion` with Electron) still runs from this repository; the rest of this README describes it. The web build (`apps/web`) serves that UI and API over HTTP, so you open it in a browser on your computer, tablet or phone, and every device sees the same data.
 
-**M1 includes**
+**What the self-hosted web build includes**
 
 - Single-user sign-in at `/login` with a password you set. The sign-up and password-reset endpoints are disabled with a single-user message.
-- The exported web UI shell and Today, stored in one data directory on your server.
-- Your own AI key: choose DeepSeek or OpenRouter in Settings → AI key. Keys are sealed with a server-side master key, and the host never calls `bilimind.com`.
+- The exported web UI and its routes, stored in one data directory on your server: Today, courses, lessons, chat, notes, whiteboards, practice, checks, tasks, calendar, search and settings.
+- Your own AI key: DeepSeek, OpenRouter or a custom OpenAI-compatible service in Settings → AI key. Keys are sealed with a server-side master key, and the host never calls `bilimind.com`. Spending limits and the real usage ledger are in Settings → Spending and Usage.
+- Build from a folder: upload a folder `.zip` (up to 50 MB, 500 files, depth 4) or pick a directory under `BILIMIND_IMPORT_ROOT`; see [`docs/api/folder-import.md`](docs/api/folder-import.md).
+- Global search, imports, third-party integrations, exports (including an offline course page and calendar `.ics`), application backup, restore and delete-all.
 - Settings → Local logs: a local-only record of AI calls, spending, backups and account events that you can view and export.
 - Docker Compose and Caddy deployment (`docker-compose.yml`, `deploy/`), with scripts to back up, restore, roll back and check the instance.
 
-**Not in M1**
+**M5 — hosted-only parity (in progress, 2026-12-25)**
 
-- **Build from a folder.** The menu row stays visible and explains that this self-hosted version cannot build a course from a folder yet; use Upload files or paste text instead.
-- The later milestones in [`docs/product/bilimind-self-hosted-web-prd.md`](docs/product/bilimind-self-hosted-web-prd.md): the core course-and-lesson loop and chat (M2); notes, whiteboards, practice, plans and calendar (M3); search across everything, imports, third-party integrations, full backup and export UI (M4); narration, speaking practice, transcription, image generation and vision, timetable links, and the single-user class and billing states (M5).
+On `main` now:
 
-**Deploy it:** follow [docs/self-hosting.md](docs/self-hosting.md) (in Chinese) for requirements, Docker Compose and Node 24 installs, HTTPS, AI keys, upgrades, backup, restore, rollback and troubleshooting. Operational details and the drill record are in [`docs/runbooks/self-hosted-web.md`](docs/runbooks/self-hosted-web.md) and [`docs/runbooks/drills/2026-12-23-m1-deploy-drill.md`](docs/runbooks/drills/2026-12-23-m1-deploy-drill.md).
+- **Capability switches and endpoints.** Reading images, text-to-speech, speech-to-text and image generation each have a switch (`GET/PUT /api/capabilities`, stored in `config/capabilities.json`) and reuse the active OpenAI-compatible service — no second credential. Every capability reports a real status (`ready`, `disabled`, `not_configured` or `unavailable`) with a reason and a settings link. Text-only presets (DeepSeek, OpenRouter) never report speech or image generation as ready; web research is always `unavailable`, so annotated-image, video and resource blocks are not generated. `/api/audio/voices`, `/api/audio/tts`, `/api/speech/transcribe`, `/api/speech/coach`, `/api/speech/dialogue` and `/api/blocks/:id/illustration` answer `503` (`code: "capability_not_configured"`) with the reason and a settings link when a capability is not configured; nothing is faked.
+- **Read-only course shares (server).** Create, rotate and revoke a share link for a course; a 32-character token, 30-day default expiry (1–365 days or never), immediate invalidation on rotate or revoke, and per-client rate limits. `GET /api/public/shares/<code>` returns the read-only course data without signing in (answer keys stripped; public file and logo reads). Schema v2 adds the `course_shares` table (expand only). Until the share pages merge (below), `/shared/<code>` renders the app's not-found page.
+- **Course cover pictures.** A course can take a PNG, JPEG or WebP cover up to 2 MB; other formats are refused by the file's bytes.
+- **Single-user surfaces.** Settings → Team, Plan & billing and Usage show one account, `Local (single user)`, no orders or credits and the real AI spend. `GET /api/companion/single-user` returns the same state; multi-user actions (joining a course, members or items on a share, top-ups, purchases) answer with a single-user message (`code: "single_user"`), never a fake success.
+- **More block types and image reading.** The web host enables the `exam` and `illustration` block types; `audio`, `speaking` and `dialogue` blocks are written only when their speech services are ready. Chat images are read when the active service reads images, and the server reads timetable photos the same way (the photo picker in the UI arrives with PR #107); a text-only service refuses with a reason and a settings link.
+
+Open pull requests (not on `main` yet — a build from `main` does not have these):
+
+- **M5 web UI — PR #107.** The AI capabilities block in Settings → API keys; "not set up here" notices with a settings link and Try again in audio, speaking, dialogue, illustration and transcript blocks; photo or PDF timetable import; the course share panel, `/shared/<code>` and `/join/<code>` read-only pages, and the `/app/class/<id>` fallback page; Plan & billing additions. Until it merges, capability switches are API-only.
+- **Persistent jobs — PR #110.** A `jobs` table (schema v3) and `GET /api/jobs`; work interrupted by a restart is recorded as failed (`interrupted`) and retryable. Until it merges, job history is in memory and lost on restart.
+
+**Capability boundary (Q3, Operator decision 2026-12-25).** The configured model service has a language model and image reading only — no text-to-speech, speech-to-text or image generation. Reading images is real. Read-aloud, speaking practice, transcription and illustration generation stay in their "not configured + reason + switch to settings" state (no fake audio, pictures or transcripts), and their real capability is recorded as unknown until a service with `/audio/speech`, `/audio/transcriptions` or `/images/generations` is configured. Free alternatives — Edge TTS (sends lesson text to Microsoft) and browser-local Whisper (downloads a model from Hugging Face) — are optional extensions, off by default and enabled only with the instance owner's explicit consent (ADR-001 decision 2; the Q3 ADR is being filed by DEV-136 under [`docs/adrs/`](docs/adrs/README.md)).
+
+**Deploy it:** follow [docs/self-hosting.md](docs/self-hosting.md) (in Chinese) for requirements, Docker Compose and Node 24 installs, HTTPS, AI keys and capability switches, upgrades, backup, restore, rollback and troubleshooting. Operational details and the drill record are in [`docs/runbooks/self-hosted-web.md`](docs/runbooks/self-hosted-web.md) and [`docs/runbooks/drills/2026-12-23-m1-deploy-drill.md`](docs/runbooks/drills/2026-12-23-m1-deploy-drill.md).
 
 ## What works
 

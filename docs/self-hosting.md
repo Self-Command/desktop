@@ -1,16 +1,32 @@
 # 自托管 BiliMind Web：部署、升级与恢复
 
-自托管 BiliMind Web 是一个由你自己运行的 BiliMind 实例：用浏览器打开你的域名，用唯一的密码登录，数据留在你的服务器上，AI 用你自己配置的 DeepSeek 或 OpenRouter key。
+自托管 BiliMind Web 是一个由你自己运行的 BiliMind 实例：用浏览器打开你的域名，用唯一的密码登录，数据留在你的服务器上，AI 用你自己配置的模型服务 key。
 
-本指南带你完成首次部署，并覆盖 AI key 配置、备份、升级、恢复、回滚和常见故障排查。
+本指南带你完成首次部署，并覆盖 AI key 与能力开关、只读分享页、单用户表面、备份、升级、恢复、回滚和常见故障排查。
 
-**适用范围（M1）：** 自托管单用户基座——单用户登录、导出的 Web UI 与 Today、本地持久化、自配 AI key、本地日志，以及 Docker Compose + Caddy 的部署与运维脚本。`Build from a folder` 在 M1 不可用。完整范围见 [README](../README.md) 与 [PRD](product/bilimind-self-hosted-web-prd.md)。
+**适用范围（截至 M5，2026-12-25）：** 自托管单用户实例的部署与运维——单用户登录、官方导出的 Web UI 及 M2–M4 补全的功能、本地持久化与备份恢复、自配 AI key、本地日志、Docker Compose + Caddy 部署脚本，以及 M5 已在 `main` 落地的能力开关、只读分享接口、课程封面和单用户表面。M5 的界面与长任务持久化仍在合并中，见 [M5 当前状态](#m5-当前状态2026-12-25)。完整范围见 [README](../README.md) 与 [PRD](product/bilimind-self-hosted-web-prd.md)。
 
 **相关文档：**
 
 - 运维 runbook（备份、恢复、回滚的完整操作细节）：[runbooks/self-hosted-web.md](runbooks/self-hosted-web.md)
 - M1 部署演练记录：[runbooks/drills/2026-12-23-m1-deploy-drill.md](runbooks/drills/2026-12-23-m1-deploy-drill.md)
-- 架构与决策：[ADR-001](adrs/001-self-hosted-web-architecture.md)、[RFC-0001](rfcs/0001-self-hosted-web-architecture.md)
+- M5 分享与单用户接口契约：[api/m5-shares-and-single-user.md](api/m5-shares-and-single-user.md)
+- M5 设计基线：[design/m5-hosted-surfaces-baseline.md](design/m5-hosted-surfaces-baseline.md)
+- M5 验收报告：[qa/m5a-acceptance-report.md](qa/m5a-acceptance-report.md) · [qa/m5b-acceptance-report.md](qa/m5b-acceptance-report.md)
+- 架构与决策：[ADR-001](adrs/001-self-hosted-web-architecture.md)、[ADR 索引](adrs/README.md)（Q3 能力边界的 ADR 由 DEV-136 并行归档）、[RFC-0001](rfcs/0001-self-hosted-web-architecture.md)
+
+## M5 当前状态（2026-12-25）
+
+M5 分两批合入。下表按 `main`（`f538420`）实测；尚未合入的能力不要当作可用。
+
+| 能力 | 当前 `main` | 说明 |
+|---|---|---|
+| 能力开关与语音、转写、插图、视觉端点（DEV-123） | 可用 | `GET/PUT /api/capabilities`、`/api/audio/*`、`/api/speech/*`、`/api/blocks/:id/illustration`；设置页的能力开关随 PR #107 |
+| 只读分享接口、公开页数据、课程封面、单用户表面数据（DEV-124） | 可用 | 新增 `course_shares` 表（schema v2）；`/shared/<code>` 页面与分享面板文案随 PR #107 |
+| M5 Web UI（DEV-125，PR #107） | **未合入** | 设置页「AI capabilities」块、能力未配置提示与「Try again」、分享面板、`/shared/<code>`、`/join/<code>`、`/app/class/<id>` 兜底页、照片课表导入 |
+| 长任务持久化（DEV-127，PR #110） | **未合入** | `jobs` 表（schema v3）与 `GET /api/jobs`；重启后的任务状态与重试入口 |
+
+PR #107 与 PR #110 合入后，本指南与 [CHANGELOG](../CHANGELOG.md) 会按合并后的 `main` 复验并更新本节。
 
 ## 前置条件
 
@@ -22,7 +38,7 @@
 另外需要：
 
 - 一个至少 12 位的登录密码，这是实例的唯一账号。
-- 一个 AI provider 的 API key：DeepSeek 或 OpenRouter。
+- 一个 AI 服务的 API key：DeepSeek、OpenRouter，或自定义的 OpenAI 兼容服务。
 - 本指南的命令都在仓库根目录执行。Windows 上请使用 Git Bash 或 WSL。
 
 ## 方式 A：用 Docker Compose 部署（推荐）
@@ -171,24 +187,186 @@ bilimind.example.com {
 
 `flush_interval -1` 让 `/api/companion/ask` 的 SSE 流式回答不被缓冲。不要直接对外暴露 3000 端口。Docker 部署的 `deploy/Caddyfile` 使用同样的 `reverse_proxy` 和 `flush_interval -1`，上游写成 `bilimind:3000`。
 
-## 配置 AI key（OpenRouter / DeepSeek）
+## 配置 AI key（OpenRouter / DeepSeek / 自定义服务）
 
 登录后进入 **Settings → AI key**：
 
 1. 点 **Paste your own key**。
-2. **Provider** 选 `DeepSeek` 或 `OpenRouter`。页面显示 **Sign in with OpenRouter** 按钮时，也可以点它。
-3. 填入 key（以 `sk-` 开头）和可选的标签，点 **Save key**。
+2. **Provider** 选 `DeepSeek`、`OpenRouter` 或自定义的 OpenAI 兼容服务。页面显示 **Sign in with OpenRouter** 按钮时，也可以点它。
+3. 填入 key（以 `sk-` 开头）和可选的标签，点 **Save key**。选自定义服务时，另填 Base URL 与 fast / smart 模型名。
 
 保存后列表只显示末四位，并给当前使用的 key 标上 **In use**。有多把 key 时用 **Use this key** 切换；用 **Key options → Remove key** 删除。
 
-- 每把 key 只用于对应的 provider：DeepSeek 预设调用 `https://api.deepseek.com`，OpenRouter 预设调用 `https://openrouter.ai/api/v1`。
+- 每把 key 只用于对应的 provider：DeepSeek 预设调用 `https://api.deepseek.com`，OpenRouter 预设调用 `https://openrouter.ai/api/v1`，自定义服务调用你填写的 Base URL。
 - key 保存在数据目录的 `keys.json`。默认用主密钥加密（启动日志显示 `vault: encrypted`）。没有配置主密钥时，文件以 `0600` 权限明文保存，Settings 会显示提示；设置 `BILIMIND_MASTER_KEY`，或把主密钥写入 `<数据目录>/master.key` 后重启即可启用加密。
 - 费用与上限在 **Settings → Spending**：默认每门课程 $1、每天 $2，可以修改。达到上限的调用会被阻止并提示。
 - 这个实例不会调用 `bilimind.com` 及其子域名，「BiliMind free」预设已禁用。如果日志里出现 `egress_blocked`（界面显示 Outbound request blocked），说明有请求试图访问这些域名，已被拦截。
 
+## AI 能力开关与 Q3 能力边界
+
+朗读（TTS）、转写（STT）、图像生成和读图（视觉）都复用当前生效的 OpenAI 兼容服务，不另存凭据。每项能力有独立开关，状态与原因由 `GET /api/capabilities` 返回，开关保存在数据目录的 `config/capabilities.json`。
+
+**Q3 能力边界（Operator 2026-12-25 确认）。** 当前配置的模型服务只有语言大模型和读图（视觉），没有 TTS、STT 和图像生成：
+
+- **读图（`vision`）真实可用。** 对话里的图片附件按模型是否支持读图工作；课表照片的读图接口已可用，照片选择入口随 PR #107 合入。文本模型会明确拒绝，并给出原因和设置入口。
+- **朗读、口语、转写、图像生成按「未配置 + 原因 + 可切换/重试」呈现。** 界面不生成假音频、假图片或假转写；课程也不会写入依赖这些能力的空块（`audio`、`speaking`、`dialogue` 只在对应能力就绪时生成）。
+- **真实能力记为 unknown。** 这些能力的真实输出要等你配置了提供 `/audio/speech`、`/audio/transcriptions`、`/images/generations` 的服务后再验证；在那之前只验证「未配置 → 原因」的状态路径。
+- **免费替代默认不启用。** Edge TTS（会把课文文本发到 Microsoft）和浏览器本地 Whisper（首次从 Hugging Face 下载模型）属于可选扩展，当前未启用；启用前需要你明示同意（见 [ADR-001](adrs/001-self-hosted-web-architecture.md) 决策 2；Q3 决议由 DEV-136 并行归档到 `docs/adrs/`）。
+- **外部研究恒不可用。** `research` 状态为 `unavailable`，`annotated_media`、`video`、`resource` 三类块不会生成。
+
+开关语义（实测，`main` `f538420`）：
+
+- **预置提供商**（DeepSeek、OpenRouter）按纯文本处理：TTS / STT / 图像生成即使打开开关也报 `not_configured`（`reason: "text_only_provider"`）；`vision` 默认 `not_configured`，需要手动打开并选择支持读图的模型。
+- **自定义 OpenAI 兼容服务**：`vision` 默认自动开启；TTS / STT / 图像生成默认关闭，打开开关即声明「此服务提供该端点」。调用失败时按上游错误如实返回，不会伪造输出。
+- 没有配置任何 AI key 时，包括 `vision` 在内的四项能力都是 `not_configured`（`reason: "no_provider"`）。
+
+查看当前状态（先登录拿会话 token）：
+
+```sh
+TOKEN=$(curl -sS -X POST https://<你的域名>/api/auth/login \
+  -H 'content-type: application/json' \
+  -d '{"password":"<你的密码>"}' | sed -n 's/.*"token":"\([0-9a-f]\{64\}\)".*/\1/p')
+
+curl -sS -H "Authorization: Bearer $TOKEN" https://<你的域名>/api/capabilities
+```
+
+自定义服务、开关保持默认时，`capabilities` 的关键字段如下（实测输出节选，省略 `config` 与 `voices` 列表）：
+
+```json
+{
+  "provider": { "active": "custom", "label": "Custom provider", "configured": true },
+  "capabilities": {
+    "vision": { "status": "ready", "enabled": true, "reason": null, "model": "vision-llm" },
+    "tts": { "status": "disabled", "enabled": false, "reason": "disabled", "message": "Speech synthesis (TTS) is turned off here. Turn it on in Settings to use it." },
+    "stt": { "status": "disabled", "enabled": false, "reason": "disabled", "message": "Speech transcription (STT) is turned off here. Turn it on in Settings to use it." },
+    "image_generation": { "status": "disabled", "enabled": false, "reason": "disabled", "message": "Image generation is turned off here. Turn it on in Settings to use it." },
+    "research": { "status": "unavailable", "enabled": false, "reason": "not_supported", "message": "This self-hosted build runs no external research stage, so annotated image, video and resource blocks are not generated." }
+  }
+}
+```
+
+切换开关（部分更新）。当前 `main` 还没有设置页上的能力开关界面（随 PR #107 合入）；合入后可在 **Settings → API keys → AI capabilities** 中切换：
+
+```sh
+curl -sS -X PUT -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"tts":{"enabled":true}}' https://<你的域名>/api/capabilities
+```
+
+每次 `PUT` 把配置写入 `<数据根>/config/capabilities.json`（权限 `0600`），重启后保留。
+
+## 只读分享页与课程封面（M5）
+
+**当前状态：** 服务端接口与数据表已在 `main`；创建/复制分享链接的面板和公开只读页 `/shared/<code>`、`/join/<code>` 随 PR #107 合入。合入前，用接口创建的链接能读到公开数据，但浏览器打开 `/shared/<code>` 会落在应用的 not-found 页——不要把链接发给别人。
+
+课程封面在课程外观里上传：PNG、JPEG 或 WebP，最大 2 MB。服务端按文件字节判断类型，SVG、GIF 等会被拒绝；文件存为 `<数据根>/files/logo-<28 位十六进制>.<png|jpg|webp>`，通过 `/api/companion-logos/<id>`（需登录）或公开分享的 `/api/public/shares/<code>/logo` 读取。
+
+只读分享的规则（接口全文见 [docs/api/m5-shares-and-single-user.md](api/m5-shares-and-single-user.md)）：
+
+- 每门课程同时只有一条有效链接；重复创建返回同一条。
+- 链接 token 是 32 位随机字符（192 位），默认 30 天过期；创建或换链接时可用 `expires_in_days` 指定 1–365 天，或设 `null` 永不过期。
+- 公开页 `GET /api/public/shares/<code>` 不需要登录，只读返回该课程的目录、课时（去掉答案）、日期、上课时间与文件元数据；不含其他课程、笔记、白板、闪卡、聊天或成绩。
+- 换新链接（rotate）或关闭分享（revoke）立即生效，旧链接马上失效；失效、过期、已撤销和不存在统一返回 `404`。
+- 公开读取有限速：每个客户端 IP 每 60 秒 60 次请求；短时间内大量无效 token 会让该客户端暂时被锁定（`429`，响应带 `retry-after`）。分享 token 不会写入日志。
+- 加入班级、成员关系、添加内容等多人动作返回 `403` 和 `code: "single_user"`，不写入任何数据。
+- 分享 token 存在数据库里，所以备份会包含仍然有效的链接。把备份交给别人之前，先关闭分享。
+
+创建链接、匿名读取、换链接与关闭分享（需会话 token，见上一节）：
+
+```sh
+# 为课程创建只读链接（重复调用返回同一条）
+curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"expires_in_days":30}' \
+  "https://<你的域名>/api/companion/subjects/<课程ID>/share"
+
+# 匿名读取公开数据（不需要 token）；失效链接返回 404
+curl -sS https://<你的域名>/api/public/shares/<code>
+
+# 换一条新链接（旧链接立即失效）
+curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"expires_in_days":30}' "https://<你的域名>/api/companion/shares/<share_id>/code"
+
+# 关闭分享
+curl -sS -X DELETE -H "Authorization: Bearer $TOKEN" \
+  "https://<你的域名>/api/companion/shares/<share_id>"
+```
+
+实测输出（本机 `http://127.0.0.1:39135` 上的空测试课；分享 token 以 `<32 位分享 token>` 代替，部署后 `url` 使用你的域名）：
+
+```json
+{
+  "data": {
+    "id": "911dc171-ce0f-4ecb-b096-b0e10c6e3342",
+    "code": "<32 位分享 token>",
+    "url": "http://127.0.0.1:39135/shared/<32 位分享 token>",
+    "title": "M5 docs probe",
+    "role": "owner",
+    "members_count": 1,
+    "read_only": true,
+    "single_user": true,
+    "created_at": "2026-12-25T08:17:06+00:00",
+    "expires_at": "2027-01-24T08:17:06+00:00"
+  }
+}
+```
+
+匿名 `GET /api/public/shares/<code>` 返回同一条链接的只读数据（实测节选）：
+
+```json
+{
+  "data": {
+    "code": "<32 位分享 token>",
+    "title": "M5 docs probe",
+    "course_code": "M5DOC",
+    "color": "c8",
+    "by": "Ada",
+    "topics": 0, "files": 0, "dates": 0, "members": 1,
+    "read_only": true,
+    "expires_at": "2027-01-24T08:17:06+00:00",
+    "logo_url": null,
+    "course": { "title": "M5 docs probe", "code": "M5DOC", "color": "c8", "icon": null, "lecturer": null, "format": "weeks", "updated_at": "2026-12-25T08:17:06+00:00", "topics": [], "deadlines": [], "sessions": [], "materials": [] }
+  }
+}
+```
+
+实测结果：重启宿主后同一链接继续可读；换新链接后旧 token 返回 `404`、新 token 返回 `200`；关闭分享返回 `204`，原 token 立即返回 `404`。
+
+## 单用户表面：Team、套餐与班级（M5）
+
+实例只有一个账号。相关页面显示真实单用户状态，不生成成员、订单、订阅或 credits：
+
+- **Settings → Team**：只列出唯一的 Operator 账号，没有邀请或添加成员按钮。
+- **Settings → Plan & billing / Usage**：显示 `Plan: Local (single user)`、`Payment: None — nothing is billed here.`、真实 AI 用量账本和自设上限；没有购买、升级、充值或结算控件。PR #107 合入后会补上订单、上限与「升级不适用于本实例」说明。
+- **Settings → Preferences / Account**：说明本实例没有班级、不共享任何数据；头像显示首字母，没有头像上传控件。
+- **接口**：`GET /api/companion/single-user` 返回 `classes: []`、`institutions: []`、`invites: []`，`capabilities` 全部为 `false`；`POST /api/billing/topup` 返回 `403 single_user`；billing、subscription、orders、invoices、credits 路由返回 `404`，不返回假成功。
+
+关于官方班级、教师端与机构页面：导出的官方 Web UI 不包含这些页面组件（见 [M5 设计基线](design/m5-hosted-surfaces-baseline.md) §1.4），本版本不新建虚构页面。直接打开 `/app/class/<id>` 在 PR #107 合入后显示「Classes are hosted」兜底页；合入前落 not-found。
+
+实测输出（`GET /api/companion/single-user`，节选）：
+
+```json
+{
+  "data": {
+    "single_user": true,
+    "organization": { "name": "This computer", "type": "individual", "role": "owner", "plan": "local", "members_count": 1 },
+    "team": { "members": [{ "name": "Ada", "role": "owner", "you": true, "initials": "A" }], "members_count": 1, "invites": [], "invite_enabled": false },
+    "classes": [],
+    "institutions": [],
+    "billing": { "enabled": false, "plan": "local", "orders": [], "invoices": [], "credits": 0, "packs": [] },
+    "capabilities": { "invite": false, "join_share": false, "collaborate": false, "purchase": false, "billing": false }
+  }
+}
+```
+
+## 长任务与重启（M5）
+
+- **当前 `main`**：备份、恢复、删除全部数据是异步任务，进度通过 `GET /api/data/jobs` 与 `GET /api/data/jobs/:id` 查询；这些任务只记在内存里，重启后历史消失（`GET /api/data/jobs` 返回 `{"data":[]}`，`GET /api/jobs` 尚未提供，返回 `404`）。课时生成、局部改写和文件夹建课在重启后不留失败原因或任务记录：未完成的课时回到可重试状态，已写出的内容保留，局部改写提示重新尝试。
+- **PR #110（DEV-127，未合入）**：新增 `jobs` 表（schema v3，仅新增表）与 `GET /api/jobs`，把课时生成/改写、文件夹建课和备份/恢复/删除任务写入 SQLite；重启时把仍在运行的任务标为 `failed`（`code: "interrupted"`，可重试），并给出原因和提示。界面上的重启提示不在该 PR 内。合入后这里会补上 `docs/api/jobs.md` 入口。
+
 ## 备份
 
 **默认备份不含密钥。** 归档包含 `companion.db` 的一致性快照、`files/`、`config/`、`logs/` 和 `manifest.json`，不包含 `auth.json`、`keys.json`、`master.key`。
+
+**M5 数据也在备份里。** `files/` 包含 TTS 缓存（`files/tts/`）、转写缓存（`files/transcripts/`）、生成的插图（`files/illustrations/`）和课程封面（`files/logo-*`）；`config/` 包含能力开关（`config/capabilities.json`）和费用账本；分享链接存在 `companion.db` 的 `course_shares` 表，所以备份会保留仍然有效的链接——把备份交给别人前先关闭分享。实测归档内容：`companion.db`、`config/capabilities.json`、`files/`、`logs/acceptance.jsonl`、`manifest.json`。
 
 Docker 部署：
 
@@ -263,6 +441,8 @@ BILIMIND_MAIN="$PWD/apps/web/dist/main.cjs" sh deploy/scripts/backup.sh --data-d
 - 日志持续报错
 - 关键数据不可见或数量异常
 
+**M5 数据库迁移（schema v2）。** 当前 `main` 的 schema 是 v2：v2 只新增 `course_shares` 表，不改写现有数据。升级到包含 v2 的版本时，宿主启动会先把数据库快照到 `backups/pre-migration-v1-<UTC>.db` 再执行迁移；迁移失败会回滚事务并拒绝启动，数据保持原样。升级前的全量备份仍是硬前提——自动快照只含 `companion.db`，不含 `files/` 与 `config/`。降级到不认识 v2 的旧版本前，旧版本会以 `schema_newer` 拒绝启动；按下一节用旧镜像加升级前备份恢复。PR #110 合入后 schema 会升到 v3（新增 `jobs` 表），届时本节会复验更新。
+
 ## 恢复与回滚
 
 ### 恢复备份（同一环境）
@@ -334,7 +514,13 @@ deploy/scripts/rollback.sh --to-image <旧版本tag> --restore /data/backups/<�
 | 备份失败 | 磁盘空间、`companion.db` 是否存在 | 用 `df -h` 查看空间；确认实例至少启动过一次；查看 `backup full error` 事件后重跑 |
 | 回滚脚本报镜像不存在 | 本地是否还有旧 tag（`docker image ls`） | 升级前用版本号做 tag，不要覆盖旧 tag |
 | `verify.sh` 报证书吊销状态未知（Windows） | 本地 CA 没有吊销列表 | 在 Git Bash 中脚本会自动处理；确认传了 `BILIMIND_CA_CERT`。仅本机调试可设 `BILIMIND_VERIFY_INSECURE=1` |
-| 菜单里 `Build from a folder` 不可用 | M1 尚未包含该功能 | 改用 **Upload files** 或直接粘贴文本 |
+| 菜单里 `Build from a folder` 选不了文件夹或报错 | 浏览器上传需要文件夹 `.zip`（≤50 MB、≤500 个文件、深度 ≤4）；选择服务端目录需要设置 `BILIMIND_IMPORT_ROOT` | 超出限制的 zip 先拆分；使用服务端目录时设置 `BILIMIND_IMPORT_ROOT` 并重启。详见 [docs/api/folder-import.md](api/folder-import.md) |
+| `Settings → API keys` 里没有能力开关，或 `/shared/<code>` 显示 `Nothing here.` | M5 Web UI（PR #107）尚未合入 `main` | 当前用 `/api/capabilities` 查看和切换开关；分享链接等 PR #107 合入、页面可用后再发给别人 |
+| 朗读、口语、转写或插图显示「未配置」或「turned off」 | `GET /api/capabilities` 的 `status` 与 `reason` | Q3 下当前服务没有 TTS / STT / 图像生成，这是正常状态。配置了提供 `/audio/speech`、`/audio/transcriptions`、`/images/generations` 的自定义服务并打开开关后再试；未明确同意前不要启用 Edge TTS 或本地 Whisper |
+| 分享链接返回 404 | 链接是否已过期（默认 30 天）、换过新链接或关闭过分享；`GET /api/companion/shares/<id>` 对已过期/已撤销返回 `410` | 重新创建或换新链接。对外部访问者，失效、过期、已撤销和不存在统一返回 404，不区分原因 |
+| 公开分享返回 429 | 同一 IP 访问过于频繁，或短时间内有大量无效 token | 按响应里的 `retry-after` 秒数等待后再试 |
+| 升级或降级后启动失败，日志为 `schema_newer` | 数据库的 schema 比当前版本新 | 换回匹配版本，或按「恢复与回滚」用旧镜像加升级前备份恢复；见「升级 → M5 数据库迁移」 |
+| 重启后备份/恢复/删除任务历史不见了，或课时生成没有失败原因 | 当前 `main` 的长任务只记在内存里（PR #110 未合入） | 重新发起备份或课时生成；PR #110 合入后任务历史与 `interrupted`（可重试）状态会保存到 SQLite |
 
 更多细节和日志字段说明见 [runbook](runbooks/self-hosted-web.md)。
 
@@ -345,6 +531,10 @@ deploy/scripts/rollback.sh --to-image <旧版本tag> --restore /data/backups/<�
 | 数据根 | `/data`（卷 `bilimind-data`） | `$BILIMIND_DATA_DIR`，默认 `./data` |
 | 数据库 | `/data/companion.db` | `<数据根>/companion.db` |
 | 上传文件 | `/data/files/` | `<数据根>/files/` |
+| 能力开关与费用账本 | `/data/config/`（`capabilities.json`、`ledger.jsonl`） | `<数据根>/config/` |
+| TTS / 转写缓存、生成的插图 | `/data/files/tts/`、`/data/files/transcripts/`、`/data/files/illustrations/` | `<数据根>/files/tts/` 等 |
+| 课程封面 | `/data/files/logo-<id>.<ext>` | `<数据根>/files/logo-<id>.<ext>` |
+| 分享链接 | `/data/companion.db` 的 `course_shares` 表 | 同左 |
 | AI key | `/data/keys.json` | `<数据根>/keys.json` |
 | 密码哈希文件 | `/data/auth.json` | `<数据根>/auth.json` |
 | 本地日志 | `/data/logs/acceptance.jsonl` | `<数据根>/logs/acceptance.jsonl` |
@@ -353,12 +543,13 @@ deploy/scripts/rollback.sh --to-image <旧版本tag> --restore /data/backups/<�
 | 配置 | `.env`（仓库根，git 忽略） | 进程环境变量 |
 | 反向代理配置 | `deploy/Caddyfile`（构建进 `caddy` 镜像） | 自备 |
 
-常用环境变量：`BILIMIND_DATA_DIR`、`BILIMIND_HOST`（默认 `127.0.0.1`）、`BILIMIND_PORT`（默认 `3000`）、`BILIMIND_PASSWORD_HASH`、`BILIMIND_PASSWORD`、`BILIMIND_MASTER_KEY`、`BILIMIND_TRUST_PROXY`、`BILIMIND_USER_NAME`、`BILIMIND_SPA_DIR`。完整列表和注释见 `deploy/.env.example`。
+常用环境变量：`BILIMIND_DATA_DIR`、`BILIMIND_HOST`（默认 `127.0.0.1`）、`BILIMIND_PORT`（默认 `3000`）、`BILIMIND_PASSWORD_HASH`、`BILIMIND_PASSWORD`、`BILIMIND_MASTER_KEY`、`BILIMIND_TRUST_PROXY`、`BILIMIND_USER_NAME`、`BILIMIND_SPA_DIR`、`BILIMIND_IMPORT_ROOT`（可选：服务端文件夹建课的只读目录）。完整列表和注释见 `deploy/.env.example`。
 
 ## 下一步
 
 - 运维细节与演练记录：[runbook](runbooks/self-hosted-web.md) · [2026-12-23 M1 部署演练](runbooks/drills/2026-12-23-m1-deploy-drill.md)
 - 产品范围与验收：[PRD](product/bilimind-self-hosted-web-prd.md) · [验收标准](product/bilimind-self-hosted-web-acceptance-criteria.md)
-- 架构与决策：[架构方案](architecture/self-hosted-web.md) · [ADR-001](adrs/001-self-hosted-web-architecture.md) · [RFC-0001](rfcs/0001-self-hosted-web-architecture.md)
+- M5 接口与设计：[分享与单用户契约](api/m5-shares-and-single-user.md) · [M5 设计基线](design/m5-hosted-surfaces-baseline.md) · [M5-A 验收报告](qa/m5a-acceptance-report.md) · [M5-B 验收报告](qa/m5b-acceptance-report.md)
+- 架构与决策：[架构方案](architecture/self-hosted-web.md) · [ADR-001](adrs/001-self-hosted-web-architecture.md) · [ADR 索引](adrs/README.md) · [RFC-0001](rfcs/0001-self-hosted-web-architecture.md)
 - 变更记录：[CHANGELOG](../CHANGELOG.md)
 - 遇到问题：收集 `docker compose logs bilimind` 与 **Settings → Local logs** 的记录（不要包含密码或密钥）后交给实例维护者。这套文档属于非官方自托管构建，不是 BiliMind 官方产品。
