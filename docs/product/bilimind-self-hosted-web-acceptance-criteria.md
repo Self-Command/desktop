@@ -2,8 +2,8 @@
 
 - **Status:** Draft（与 PRD 同步评审）
 - **Owner:** @wire
-- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76；2026-12-25：M4-A D-6 HTML 上传口径，R5，DEV-96；M4-B 页面 PDF 与自托管头像口径，R6，DEV-107；M4-A AC-SRC-10 自动同步口径，R8，DEV-137，见下）
-- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76 · M4-A D-6 口径裁定 DEV-96 · M4-B 口径裁定 DEV-107 · M4-A AC-SRC-10 口径裁定 DEV-137
+- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76；2026-12-25：M4-A D-6 HTML 上传口径，R5，DEV-96；M4-B 页面 PDF 与自托管头像口径，R6，DEV-107；M4-A AC-SRC-10 自动同步口径，R8，DEV-137，Operator 已批准（2026-12-25，DEV-86），见下）
+- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76 · M4-A D-6 口径裁定 DEV-96 · M4-B 口径裁定 DEV-107 · M4-A AC-SRC-10 口径裁定 DEV-137 · R8 批准记录 DEV-140
 - **配套 PRD:** [`bilimind-self-hosted-web-prd.md`](./bilimind-self-hosted-web-prd.md)
 
 ## 使用方式
@@ -241,13 +241,15 @@ M4-A 首轮验收（PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-1、§4 O-1�
 
 M4-A 终批复验（DEV-86，PR #115 `docs/qa/m4a-acceptance-report.md` §4 O-1）的 17 条 AC 中 16 条无缺口（通过 13 · unknown 3），唯一残余是 `AC-SRC-10` 的「按官方节奏自动同步（如 Moodle 定时拉取）」子项：连接状态词表与手动 `Sync now` 已通过，但本实例无后台调度器；Moodle 等 hosted-only 集成按设计不连接。
 
-裁定 R8：**收窄 `AC-SRC-10` 的 M4 判定口径为「连接状态词表 + 手动 Sync now（含失败态、重试与并发保护）」；「按官方节奏自动同步（后台定时拉取）」移入 v2（M4 之后，规格与启动条件见 R8.3）。** 本裁定不改产品代码、不改 M4 范围；M4-A 按 R8.2 把 `AC-SRC-10` 判「通过」（备注「R8 收窄；Operator 待确认」）。
+裁定 R8：**收窄 `AC-SRC-10` 的 M4 判定口径为「连接状态词表 + 手动 Sync now（含失败态、重试与并发保护）」；「按官方节奏自动同步（后台定时拉取）」移入 v2（M4 之后，规格与启动条件见 R8.3）。** 本裁定不改产品代码、不改 M4 范围；M4-A 按 R8.2 把 `AC-SRC-10` 判「通过」（备注「R8 收窄；Operator 已批准（2026-12-25，DEV-86）」）。
 
-裁定原则同 M3-A / M4-B：① 以 `exported/` 官方 Web UI 的实际能力为判定基准（PRD §7）；② AC 措辞不得高于 DEV-33 原文；③ 不新增非官方 UI（DEV-33 §2）；④ P0 只要求不依赖外部账号即可验证（本文「优先级」规则）。本裁定收窄一条 P0 AC 原文，单列 Operator 确认；改判则按 R8.3 回到 M4。
+裁定原则同 M3-A / M4-B：① 以 `exported/` 官方 Web UI 的实际能力为判定基准（PRD §7）；② AC 措辞不得高于 DEV-33 原文；③ 不新增非官方 UI（DEV-33 §2）；④ P0 只要求不依赖外部账号即可验证（本文「优先级」规则）。本裁定收窄一条 P0 AC 原文，已由 Operator 批准（2026-12-25，DEV-86）；改判则按 R8.3 回到 M4。
 
 | 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
 |---|---|---|---|---|---|
-| R8 | O-1 / `AC-SRC-10` 自动同步子项 | AC-SRC-10 | **收窄 AC 措辞**（M4 = 状态词表 + 手动 Sync now；自动同步 → v2；Operator 待确认） | 见 R8.1–R8.2 | 状态词表与手动 Sync now 已通过：按 R8.2 判「通过」（备注 Operator 待确认） |
+| R8 | O-1 / `AC-SRC-10` 自动同步子项 | AC-SRC-10 | **收窄 AC 措辞**（M4 = 状态词表 + 手动 Sync now；自动同步 → v2；Operator 已批准（2026-12-25，DEV-86）） | 见 R8.1–R8.2 | 状态词表与手动 Sync now 已通过：按 R8.2 判「通过」（备注 Operator 已批准（2026-12-25，DEV-86）） |
+
+**Operator 批准**：2026-12-25（DEV-86 线程，Operator 回复「1.按照你推荐的来」）。R8 生效；R3a / R3b / R4 / R6b 的「Operator 待确认」标注保持不变。
 
 **依据（verified，main `19bf1f8` / PR #115）**
 - **官方节奏是服务端周期拉取**：`exported/app/companion/imports/classroom.ts:4` — 「read again every hour (backend Imports\ClassroomImport)」（Classroom 每小时）；官方 Moodle 文案 `exported/i18n/locales/en/integrations.json:206` — 「New ones arrive by themselves from now on.」。前端 `exported/app/companion/store.ts:437` 的 60s 轮询是本实例自身数据的增量同步，不是第三方拉取。
@@ -271,7 +273,7 @@ M4-A 终批复验（DEV-86，PR #115 `docs/qa/m4a-acceptance-report.md` §4 O-1�
 | 不支持 / hosted-only 的分派 | `409 unsupported`（`ics` 走 ingest；`mcp`/`email`/`teams`/`notion` 无同步）或 `503 not_configured`（`moodle`，行 `stopped` + 可读原因），入口保留、不静默失败 | 通过 |
 | **不在 M4 判定范围** | 后台调度器、按小时自动拉取、失败退避、`last_synced_at` 自动刷新 | — |
 
-满足上表前 4 行即 `AC-SRC-10` 判「通过」（备注「R8 收窄；自动同步见 v2；Operator 待确认」）；报告终判由 @filter 更新。
+满足上表前 4 行即 `AC-SRC-10` 判「通过」（备注「R8 收窄；自动同步见 v2；Operator 已批准（2026-12-25，DEV-86）」）；报告终判由 @filter 更新。
 
 ### R8.3 「按官方节奏自动同步」v2 候选规格与启动条件
 
@@ -296,7 +298,7 @@ M4-A 终批复验（DEV-86，PR #115 `docs/qa/m4a-acceptance-report.md` §4 O-1�
 - **对既有守卫的影响**：无。`apps/web/test/m4a-acceptance.test.ts`、`apps/web/test/e2e-m4a.mjs`、`apps/web/test/e2e-m4-settings.mjs` 的 `AC-SRC-10` 断言（状态词表 + 手动 Sync now）保持不变；不得新增要求后台定时同步的断言。
 - **需 ADR（由 @index 编号留档）**：`AC-SRC-10` 的 M4 口径收窄与 v2 启动条件（可与 M4 收尾的其它裁定合并留档）。
 - **可逆性**：两向门。若 Operator 要求 M4 即实现，按 R8.3 规格增量落地（服务端调度器 + fake source/假时钟测试 + @filter 复验），现有状态词表与手动 Sync now 不受影响。
-- **Operator 待确认**：R8（把「按官方节奏自动同步」由 M4 移入 v2）。确认则 M4-A 按 R8.2 收口；改判则按 R8.3 另立实现单（@valve 实现 + @filter 复验）。
+- **Operator 已批准**：R8（把「按官方节奏自动同步」由 M4 移入 v2）——2026-12-25，DEV-86 线程。M4-A 按 R8.2 收口；如改判，按 R8.3 另立实现单（@valve 实现 + @filter 复验）。
 
 ## 追踪矩阵（DEV-33 → AC）
 

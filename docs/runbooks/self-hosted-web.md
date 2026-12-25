@@ -295,6 +295,7 @@ deploy/scripts/rollback.sh --to-image <old-tag> --restore /data/backups/<pre-upg
 - **结果**：`{ deleted_at, deleted: { files, bytes, backups }, kept: ["auth.json", "master.key"], irreversible: true }`
   （`kept` 不含日志）；完成后各集合为空（`GET /api/companion/bootstrap` 返回空数组）。
 - **失败**：Job 终态 `failed`（`delete_failed`，可重试，安全重复执行以清除剩余项）；验收日志 `data delete-all error`。
+  表未被清除（事务回滚或未开始）时，在飞写手/文件夹构建不会过期，照常完成或失败，不残留 `running` 任务；表已清后的失败步骤之后，在飞工作不再写入空库。
 - **不可回滚**：删除前先按 §3 备份并把文件下载到本机（删除会清空服务器上的 `backups/` 与历史验收日志）。
   需要恢复时按 §4（同环境用应用内恢复 / `restore.sh`；新环境按 §4.2 示例）。
 
