@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { requireSpace, spaceAt, StorageError } from '../../companion/merged/shell/src/api/storage.ts'
 import { userVersion, type Migration } from '../../companion/merged/shell/src/api/store.ts'
+import { JOB_KINDS, JOB_STATES, getJob, listJobs, type JobKind, type JobState } from '../../companion/merged/shell/src/api/jobs.ts'
 import { createBackup, envRestoreMaxBytes, listBackups } from './backup.ts'
 import { deleteAllData } from './delete.ts'
 import { errorBodyOf, HttpError } from './errors.ts'
@@ -25,6 +26,8 @@ const ok = (data: unknown, status = 200): Response => json({ data }, status)
 export interface DataFaults {
   /** Tests only: fail right after the restored data is installed but before the store reopens. */
   restoreInstall?: boolean
+  /** Tests only: fail right after delete-all's wipe has committed, before the job can report success. */
+  deleteAfterWipe?: boolean
 }
 
 export interface DataApiDeps {
@@ -42,6 +45,8 @@ export interface DataApiDeps {
   db(): DatabaseSync
   closeStore(): void
   openStore(options?: { seed?: boolean }): void
+  /** Make in-flight writer/folder work stale once a delete-all's wipe has committed (the store's epoch moves). */
+  invalidateStore?(): void
   sessionOf(token: string | null): { tokenHash: string; expiresAt: string } | null
 }
 
@@ -65,7 +70,7 @@ async function readJson(req: IncomingMessage): Promise<Record<string, any>> {
 }
 
 export function createDataApi(deps: DataApiDeps) {
-  const jobs = createJobCenter()
+  const jobs = createJobCenter(() => deps.db())
 
   const decodeParam = (value: string): string => {
     try { return decodeURIComponent(value) } catch { throw new HttpError(422, 'invalid_request', 'That request path is not valid.') }
@@ -143,7 +148,7 @@ export function createDataApi(deps: DataApiDeps) {
         deps.log.record({ kind: 'backup', action: 'full', outcome: 'error', message: body.message, code: body.code })
         throw error
       }
-    })
+    }, { include_secrets: includeSecrets })
     return json({ data: job }, 202)
   }
 
@@ -200,6 +205,7 @@ export function createDataApi(deps: DataApiDeps) {
             update({ phase: 'reopen', percent: 97 })
             deps.openStore({ seed: false })
             if (session) preserveSession(deps.db(), session)
+            jobs.reload()
           } catch (error) {
             let rollbackNote = ''
             if (snapshot && installed) {
@@ -238,7 +244,7 @@ export function createDataApi(deps: DataApiDeps) {
           cleanup?.()
           if (staged) { try { rmSync(staged.workDir, { recursive: true, force: true }) } catch { /* best effort */ } }
         }
-      })
+      }, { backup_id: backupId, source: backupId ? 'backup_id' : 'upload' })
     } catch (error) {
       cleanup?.()
       throw error
@@ -257,13 +263,22 @@ export function createDataApi(deps: DataApiDeps) {
       try {
         update({ phase: 'wipe', percent: 5 })
         await tick()
+        // Work that started earlier (a lesson write, a block rewrite, a folder build) must stop writing once the
+        // tables are gone: it must not bring a job row — or the deleted lesson's title — back after the wipe. Marking
+        // it stale only when the wipe commits keeps a failed delete from stranding that work mid-flight: the tables
+        // are intact, so it finishes normally.
         const result = deleteAllData({
           db: deps.db(),
           dataDir: deps.dataDir,
           configDir: deps.configDir,
           backupsDir: deps.backupsDir,
           keepSession: session,
+          onWiped: () => { deps.invalidateStore?.() },
         })
+        if (deps.faults?.deleteAfterWipe) {
+          throw new HttpError(500, 'delete_failed', 'Deleting all data did not finish: injected failure after the wipe.', { retryable: true })
+        }
+        jobs.reload()
         update({ phase: 'cleanup', percent: 95 })
         deps.log.record({ kind: 'data', action: 'delete-all', outcome: 'ok', files: result.deleted.files, bytes: result.deleted.bytes, backups: result.deleted.backups })
         return result
@@ -274,6 +289,40 @@ export function createDataApi(deps: DataApiDeps) {
       }
     })
     return json({ data: job }, 202)
+  }
+
+  /** The persisted job ledger: GET /api/jobs lists every job (lesson writing and folder builds too), newest first. */
+  function handleJobLedger(method: string, path: string, params: URLSearchParams): Response | null {
+    if (path === '/jobs') {
+      if (method !== 'GET' && method !== 'HEAD') throw new HttpError(405, 'invalid_request', 'Method not allowed.')
+      const kind = params.get('kind')
+      if (kind !== null && !(JOB_KINDS as readonly string[]).includes(kind)) {
+        throw new HttpError(422, 'invalid_request', `kind must be one of: ${JOB_KINDS.join(', ')}.`)
+      }
+      const state = params.get('state')
+      if (state !== null && !(JOB_STATES as readonly string[]).includes(state)) {
+        throw new HttpError(422, 'invalid_request', `state must be one of: ${JOB_STATES.join(', ')}.`)
+      }
+      const rawLimit = params.get('limit')
+      let limit: number | undefined
+      if (rawLimit !== null) {
+        limit = Number(rawLimit)
+        if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new HttpError(422, 'invalid_request', 'limit must be a whole number from 1 to 200.')
+      }
+      return ok(listJobs(deps.db(), {
+        ...(kind ? { kinds: [kind as JobKind] } : {}),
+        ...(state ? { state: state as JobState } : {}),
+        ...(limit ? { limit } : {}),
+      }))
+    }
+    const match = path.match(/^\/jobs\/([^/]+)$/)
+    if (match) {
+      if (method !== 'GET' && method !== 'HEAD') throw new HttpError(405, 'invalid_request', 'Method not allowed.')
+      const job = getJob(deps.db(), decodeParam(match[1]!))
+      if (!job) throw new HttpError(404, 'job_not_found', 'That job was not found.')
+      return ok(job)
+    }
+    return null
   }
 
   function status(): Record<string, unknown> {
@@ -333,7 +382,7 @@ export function createDataApi(deps: DataApiDeps) {
     if (jobMatch) {
       if (method !== 'GET' && method !== 'HEAD') throw new HttpError(405, 'invalid_request', 'Method not allowed.')
       const job = jobs.get(decodeParam(jobMatch[1]!))
-      if (!job) throw new HttpError(404, 'job_not_found', 'That job was not found. Jobs are kept in memory and do not survive a server restart.')
+      if (!job) throw new HttpError(404, 'job_not_found', 'That job was not found.')
       return ok(job)
     }
     if (path === '/data/backups') {
@@ -360,5 +409,5 @@ export function createDataApi(deps: DataApiDeps) {
     throw new HttpError(404, 'invalid_request', 'Not found.')
   }
 
-  return { handle, jobs }
+  return { handle, jobs, handleJobLedger }
 }

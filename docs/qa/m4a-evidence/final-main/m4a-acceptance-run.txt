@@ -1,0 +1,22 @@
+
+ RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-86-6f23e16ea3f1/workdir/desktop/apps/web
+
+ ✓ test/m4a-acceptance.test.ts > M4-A global search (AC-SRC-01/02/03, AC-HOST-02) > AC-SRC-01 + AC-HOST-02: GET /api/search answers the palette contract with grouped hits and their targets 394ms
+ ✓ test/m4a-acceptance.test.ts > M4-A global search (AC-SRC-01/02/03, AC-HOST-02) > AC-SRC-03: a course-scoped search narrows to that course and an unmatched query answers empty groups, not groups: [] 308ms
+ ✓ test/m4a-acceptance.test.ts > M4-A material uploads and imports (AC-SRC-04/05/06) > AC-SRC-04: PDF, PowerPoint, Excel, text, image, audio and video upload, download back, and unknown types are refused with a reason 369ms
+ ✓ test/m4a-acceptance.test.ts > M4-A material uploads and imports (AC-SRC-04/05/06) > AC-SRC-04: HTML materials upload as extracted plain text, never as stored or served markup; SVG, script-only and empty pages are refused 422ms
+ ✓ test/m4a-acceptance.test.ts > M4-A material uploads and imports (AC-SRC-04/05/06) > AC-SRC-05: POST /companion/links/unfurl exists and refuses private/local addresses per the SSRF rule 1256ms
+ ✓ test/m4a-acceptance.test.ts > M4-A material uploads and imports (AC-SRC-04/05/06) > AC-SRC-05 partial: a link saved as an item keeps its URL and title across a restart 363ms
+ ✓ test/m4a-acceptance.test.ts > M4-A material uploads and imports (AC-SRC-04/05/06) > AC-SRC-06: several materials uploaded together all file under the chosen course, traced by title and stored path 276ms
+ ✓ test/m4a-acceptance.test.ts > M4-A material uploads and imports (AC-SRC-04/05/06) > AC-CRT-04: the folder pick route offers a configured server-side folder (BILIMIND_IMPORT_ROOT) 266ms
+ ✓ test/m4a-acceptance.test.ts > M4-A integrations and settings (AC-SRC-07/09/10/11/12, AC-SET-05) > AC-SRC-09 partial: an integration with no server credentials says so with 503 and keeps the working import door 234ms
+ ✓ test/m4a-acceptance.test.ts > M4-A integrations and settings (AC-SRC-07/09/10/11/12, AC-SET-05) > AC-SRC-11 partial: a repeated Notion export import keeps its source marker and adds nothing the second time 267ms
+ ✓ test/m4a-acceptance.test.ts > M4-A integrations and settings (AC-SRC-07/09/10/11/12, AC-SET-05) > AC-SRC-10/12 partial: a connection keeps its status and can be removed while imported data stays 281ms
+ ✓ test/m4a-acceptance.test.ts > M4-A integrations and settings (AC-SRC-07/09/10/11/12, AC-SET-05) > AC-SRC-07 + AC-SET-05: the integration routes the exported UI calls are served (Classroom status, MCP connections) 218ms
+ ✓ test/m4a-acceptance.test.ts > M4-A integrations and settings (AC-SRC-07/09/10/11/12, AC-SET-05) > AC-SRC-09: a failed Classroom connect answers a clear, retryable error instead of 404 Not found 247ms
+
+ Test Files  1 passed (1)
+      Tests  13 passed (13)
+   Start at  08:31:33
+   Duration  9.63s (tests 52%, import 28%, transform 20%)
+

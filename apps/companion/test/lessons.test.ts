@@ -546,6 +546,24 @@ describe('the sample course', () => {
   })
 })
 
+describe('job records on the desktop path (no web data job center)', () => {
+  it('records a lesson write and trims the jobs table to the 50 newest finished rows', async () => {
+    const { t } = await setup()
+    const insert = t.store.db.prepare(`INSERT INTO jobs (id, kind, state, phase, progress, started_at, finished_at, result, error, detail) VALUES (?, 'lesson.generate', 'done', 'done', NULL, ?, ?, NULL, NULL, NULL)`)
+    for (let i = 0; i < 60; i += 1) {
+      const stamp = String(i % 60).padStart(2, '0')
+      insert.run(crypto.randomUUID(), `2026-01-01T00:00:${stamp}.000Z`, `2026-01-01T00:01:${stamp}.000Z`)
+    }
+    expect((t.store.db.prepare('SELECT count(*) AS n FROM jobs').get() as { n: number }).n).toBe(60)
+
+    const written = await writtenLesson(t)
+    expect((t.store.db.prepare('SELECT count(*) AS n FROM jobs').get() as { n: number }).n).toBe(50)
+    const newest = t.store.db.prepare('SELECT kind, state, phase, result FROM jobs ORDER BY started_at DESC, id DESC LIMIT 1').get() as { kind: string; state: string; phase: string; result: string }
+    expect(newest).toMatchObject({ kind: 'lesson.generate', state: 'done', phase: 'done' })
+    expect(JSON.parse(newest.result)).toMatchObject({ node_id: written.nodeId, course_id: written.courseId })
+  }, 20_000)
+})
+
 describe('building from a folder', () => {
   const showcase = join(__dirname, '../../../showcase/courses/ds-final')
 
@@ -571,7 +589,7 @@ describe('building from a folder', () => {
 
   it('lands as an ordinary course, with what was checked kept and its lessons markable', async () => {
     const lines: string[] = []
-    const { call, ask, provider } = await withFolders({ build: async ({ progress, sentence }) => { progress('Reading your files…'); lines.push(sentence); return { course: showcase } } })
+    const { api, call, ask, provider } = await withFolders({ build: async ({ progress, sentence }) => { progress('Reading your files…'); lines.push(sentence); return { course: showcase } } })
     const picked = (await call('POST', '/companion/folders/pick')).data
     expect(picked.id).toMatch(/^folder:/)
     expect(picked.title).toBe('ds-final')
@@ -610,7 +628,47 @@ describe('building from a folder', () => {
     expect(report.title).toContain('What was checked')
     const shown = await call('GET', `/companion/items/${report.id}`)
     expect(shown.data.meta.mime).toBe('text/markdown')
+
+    // The build is recorded as a job with the course it made.
+    const jobs = api.store.db.prepare("SELECT state, phase, detail, result FROM jobs WHERE kind = 'folder.build'").all() as { state: string; phase: string; detail: string; result: string }[]
+    expect(jobs).toHaveLength(1)
+    expect(jobs[0]).toMatchObject({ state: 'done', phase: 'done' })
+    expect(JSON.parse(jobs[0]!.detail)).toMatchObject({ title: 'ds-final', origin: 'desktop' })
+    expect(JSON.parse(jobs[0]!.result)).toMatchObject({ course_id: subject.generated_course_id, subject_id: subject.id })
   })
+
+  it('a build that finishes after the data was wiped imports nothing and does not update its job', async () => {
+    let release: (() => void) | null = null
+    const { api, call, ask } = await withFolders({
+      build: async () => {
+        await new Promise<void>((resolve) => { release = resolve })
+        return { course: showcase }
+      },
+    })
+    const picked = (await call('POST', '/companion/folders/pick')).data
+    const pending = ask('Get me ready', [{ kind: 'moodle', label: picked.title, subject_id: picked.id }])
+    let running: { state: string; detail: string }[] = []
+    for (let i = 0; i < 200 && !running.length; i += 1) {
+      running = api.store.db.prepare("SELECT state, detail FROM jobs WHERE kind = 'folder.build'").all() as { state: string; detail: string }[]
+      if (!running.length) await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    expect(running).toHaveLength(1)
+    expect(running[0]!.state).toBe('running')
+    expect(JSON.parse(running[0]!.detail)).toMatchObject({ title: 'ds-final' })
+    expect(release).toBeTruthy()
+
+    // A wipe moves the store's epoch (delete-all does this once its wipe commits); the build finishes afterwards.
+    api.store.invalidate()
+    release!()
+    const events = await pending
+    expect(events.find((e) => e.event === 'done')!.data.message.text).toContain('cleared or restored')
+    expect(api.store.recs('course')).toEqual([])
+    expect(api.store.live('subjects')).toEqual([])
+    expect((api.store.db.prepare('SELECT count(*) AS n FROM records').get() as { n: number }).n).toBe(0)
+    // It did not finish the job: a stale build writes nothing.
+    expect(api.store.db.prepare("SELECT state, phase FROM jobs WHERE kind = 'folder.build'").all()).toEqual([{ state: 'running', phase: 'building' }])
+  })
+
 
   it('says what went wrong, and needs the folder picked in this sitting', async () => {
     const { call, ask } = await withFolders({ build: async () => { throw new BilimindError('The build was stopped before it finished.') } })

@@ -470,6 +470,20 @@ try {
         check('AC-SRC-01 a query that matches nothing shows the empty state with nothing-to-search guidance',
           /zzzznothingmatches/.test(emptyText) && /Lessons nobody has written yet have nothing to search\./.test(emptyText), emptyText.replace(/\s+/g, ' ').slice(0, 120))
 
+        // --- failed state and retry (R7.2): a failed request shows the reason and Try again, and retry re-runs it ---
+        await page.route('**/api/search**', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Search is down for this check.' }) }))
+        await combo.fill('photo')
+        await dialog.getByRole('button', { name: 'Try again' }).waitFor({ state: 'visible', timeout: 8000 })
+        const failedText = await dialog.innerText()
+        check('AC-SRC-01 a failed search shows the failure reason and a Try again control',
+          /Search is down for this check\./.test(failedText) && /Try again/.test(failedText), failedText.replace(/\s+/g, ' ').slice(0, 120))
+        await page.unroute('**/api/search**')
+        await dialog.getByRole('button', { name: 'Try again' }).click()
+        await dialog.getByRole('option', { name: /Photosynthesis notes/ }).first().waitFor({ state: 'visible', timeout: 8000 })
+        check('AC-SRC-01 Try again re-runs the failed search and shows its results', (await dialog.getByRole('option').count()) > 0)
+        // The Try again button unmounts once results arrive, so focus goes back to the field before Escape closes the palette.
+        await combo.focus()
+
         // The API locator the palette navigates by: highlights use private-use marks and a block carries its anchor.
         const shellSearch = await fetch(`${base}/api/search?q=granumstack`, { headers: { authorization: `Bearer ${token}` } })
         const shellData = shellSearch.status === 200 ? (await shellSearch.json()).data : null

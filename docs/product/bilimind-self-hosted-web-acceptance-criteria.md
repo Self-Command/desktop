@@ -2,8 +2,8 @@
 
 - **Status:** Draft（与 PRD 同步评审）
 - **Owner:** @wire
-- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76；2026-12-25：M4-A D-6 HTML 上传口径，R5，DEV-96；M4-B 页面 PDF 与自托管头像口径，R6，DEV-107，见下）
-- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76 · M4-A D-6 口径裁定 DEV-96 · M4-B 口径裁定 DEV-107
+- **Date:** 2026-12-23（修订 2026-12-24：M3-A 验收口径裁定，DEV-68；AC-DATA-03 并发口径，DEV-76；2026-12-25：M4-A D-6 HTML 上传口径，R5，DEV-96；M4-B 页面 PDF 与自托管头像口径，R6，DEV-107；M4-A AC-SRC-10 自动同步口径，R8，DEV-137，Operator 已批准（2026-12-25，DEV-86），见下）
+- **Issue:** DEV-35 · 父 issue DEV-33 · 架构与差距矩阵 DEV-34 · 切片对齐 DEV-37（RFC-0001 Q6）· M3-A 口径裁定 DEV-68 · AC-DATA-03 口径裁定 DEV-76 · M4-A D-6 口径裁定 DEV-96 · M4-B 口径裁定 DEV-107 · M4-A AC-SRC-10 口径裁定 DEV-137 · R8 批准记录 DEV-140
 - **配套 PRD:** [`bilimind-self-hosted-web-prd.md`](./bilimind-self-hosted-web-prd.md)
 
 ## 使用方式
@@ -237,6 +237,69 @@ M4-A 首轮验收（PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-1、§4 O-1�
 - **非目标（v2 候选）**：页面正文全文检索；跨刷新最近搜索；组/类型过滤控件；录音时间点/幻灯片页码定位；服务端本地化分组名。
 - **可逆性**：入口与热键归属为双向门，按本裁定实现后如需改判（例如回到 `CompanionPalette` 为 ⌘K），改动面为 `overlay/app/app.vue`、`overlay/app/composables/useSearch.ts`、`overlay/app/layouts/companion.vue` 与课程页 `setScope` 接线。
 
+## M4-A AC-SRC-10 自动同步口径裁定（DEV-137 · R8 · 2026-12-25）
+
+M4-A 终批复验（DEV-86，PR #115 `docs/qa/m4a-acceptance-report.md` §4 O-1）的 17 条 AC 中 16 条无缺口（通过 13 · unknown 3），唯一残余是 `AC-SRC-10` 的「按官方节奏自动同步（如 Moodle 定时拉取）」子项：连接状态词表与手动 `Sync now` 已通过，但本实例无后台调度器；Moodle 等 hosted-only 集成按设计不连接。
+
+裁定 R8：**收窄 `AC-SRC-10` 的 M4 判定口径为「连接状态词表 + 手动 Sync now（含失败态、重试与并发保护）」；「按官方节奏自动同步（后台定时拉取）」移入 v2（M4 之后，规格与启动条件见 R8.3）。** 本裁定不改产品代码、不改 M4 范围；M4-A 按 R8.2 把 `AC-SRC-10` 判「通过」（备注「R8 收窄；Operator 已批准（2026-12-25，DEV-86）」）。
+
+裁定原则同 M3-A / M4-B：① 以 `exported/` 官方 Web UI 的实际能力为判定基准（PRD §7）；② AC 措辞不得高于 DEV-33 原文；③ 不新增非官方 UI（DEV-33 §2）；④ P0 只要求不依赖外部账号即可验证（本文「优先级」规则）。本裁定收窄一条 P0 AC 原文，已由 Operator 批准（2026-12-25，DEV-86）；改判则按 R8.3 回到 M4。
+
+| 编号 | 项 | AC | 裁定 | 判定口径（@filter 复核） | 状态 |
+|---|---|---|---|---|---|
+| R8 | O-1 / `AC-SRC-10` 自动同步子项 | AC-SRC-10 | **收窄 AC 措辞**（M4 = 状态词表 + 手动 Sync now；自动同步 → v2；Operator 已批准（2026-12-25，DEV-86）） | 见 R8.1–R8.2 | 状态词表与手动 Sync now 已通过：按 R8.2 判「通过」（备注 Operator 已批准（2026-12-25，DEV-86）） |
+
+**Operator 批准**：2026-12-25（DEV-86 线程，Operator 回复「1.按照你推荐的来」）。R8 生效；R3a / R3b / R4 / R6b 的「Operator 待确认」标注保持不变。
+
+**依据（verified，main `19bf1f8` / PR #115）**
+- **官方节奏是服务端周期拉取**：`exported/app/companion/imports/classroom.ts:4` — 「read again every hour (backend Imports\ClassroomImport)」（Classroom 每小时）；官方 Moodle 文案 `exported/i18n/locales/en/integrations.json:206` — 「New ones arrive by themselves from now on.」。前端 `exported/app/companion/store.ts:437` 的 60s 轮询是本实例自身数据的增量同步，不是第三方拉取。
+- **本构建无任何可真实拉取的同步源**：唯一可同步的 kind `classroom` 未实现真实 OAuth source，生产 `GET /api/companion/imports/classroom` 返回 `available:false`、`connect`/`sync` 返回 `503 not_configured`（DEV-94 契约；`docs/architecture/m4-third-party-integrations.md`）；`moodle` 为 hosted-only（`README.md:53`「Not here」；`overlay/app/companion/integrations/catalog.ts:55` `tier:'hosted'`；`Sync now` → `503 not_configured` 且行置 `stopped`，`docs/architecture/m4-third-party-integrations.md:35`）；MCP 本实例不运行服务端；Notion / Obsidian / YouTube / 链接 / Quizlet 均为用户动作触发的一次性导入，无周期拉取语义。
+- **结论（inferred）**：此刻实现调度器，在任何真实部署上都没有连接行可拉取——用户零行为变化，只为满足措辞；且该子项本身依赖外部账号，按本文「优先级」规则其真实验证对应 P1 unknown（`AC-SRC-08`、`AC-HOST-05`），与 P0「不依赖外部账号即可验证」冲突。
+- **未改动的既有能力**：出站日历订阅（`GET /api/companion/feed/<token>.ics`，`overlay/shell/src/api/calendar.ts:637`）由用户自己的日历客户端按各自节奏拉取，与「从第三方入站自动同步」方向相反，不属本裁定范围，保持现有行为。
+
+### R8.1 M4 口径的用户结果
+
+- 连接行如实显示状态：未连接 / 已连接 / 等待首次检查 / 工作中（仅请求在途）/ 已检查时间 / 停止工作（含可读原因）/ 未设置 / Link made；词表对齐官方 `integrations.json`，不伪造「已同步」。
+- 已连接行提供手动 `Sync now`：点击后在途态（禁用重复点击）、成功更新「已检查时间」并提示；失败转「停止工作」+ 可读原因、保留入口、再次点击即重试。
+- hosted-only 集成（Moodle 等）如实显示不可用与说明（`howItWorks`），不提供假连接或假同步。
+
+### R8.2 AC-SRC-10 通过标准（@filter 复核）
+
+| 判定面 | 通过标准 | 现状（PR #115） |
+|---|---|---|
+| 连接状态词表 | `notConnected` / `connected` / `linkMade` / `workingChecked` / `waiting` / `stopped` / `notSetUp` 与官方 key 一致；`working` / `checking` 仅请求在途的 UI 态、不落库；已检查时间取 `last_synced_at`；映射按 `docs/architecture/m4-third-party-integrations.md:58`「Connection state vocabulary」 | 通过 |
+| 手动 `Sync now`（Timetable link） | 点击 `integrations.syncNow` 重新调用 `POST /api/companion/ingest/ics`（`overlay/app/components/companion/settings/Integrations.vue:371-378`）；成功 → `workingChecked` + 新 `last_synced_at` + 成功提示；失败 → `stopped` + 可读原因 + 入口保留可重试 | 通过 |
+| 手动 `Sync now`（Classroom，配置 source 时） | `POST /api/companion/imports/classroom/sync` 或 `POST /api/companion/connections/:id/sync`：成功 → `workingChecked` + `last_synced_at`；失败 → `stopped` + `error`，保留 `last_synced_at` 与入口；并发 → `409 sync_in_progress`，不重复调用上游；未配置 source → `503 not_configured` + `required_config`，行 `stopped`（诚实，不伪造成功） | 通过（fake source） |
+| 不支持 / hosted-only 的分派 | `409 unsupported`（`ics` 走 ingest；`mcp`/`email`/`teams`/`notion` 无同步）或 `503 not_configured`（`moodle`，行 `stopped` + 可读原因），入口保留、不静默失败 | 通过 |
+| **不在 M4 判定范围** | 后台调度器、按小时自动拉取、失败退避、`last_synced_at` 自动刷新 | — |
+
+满足上表前 4 行即 `AC-SRC-10` 判「通过」（备注「R8 收窄；自动同步见 v2；Operator 已批准（2026-12-25，DEV-86）」）；报告终判由 @filter 更新。
+
+### R8.3 「按官方节奏自动同步」v2 候选规格与启动条件
+
+**启动条件（任一满足即从 v2 候选提升为可排期工作；否则不做）**：① Classroom 真实 OAuth 源落地，自托管实例可以真正连接并拉取；② 其他可拉取的同步源（Moodle 等）进入自托管范围；③ Operator 明示要求提前实现。
+
+**v2 验收标准（若启动）**：
+
+- **调度**：单一 Node 进程内的服务端调度器（自托管单进程，不做多实例选主/分布式锁）；对每个可同步且已连接的连接行按官方节奏周期执行，默认 60 分钟（依据官方 Classroom「every hour」，`exported/app/companion/imports/classroom.ts:4`）；周期可配置（环境变量，`0` = 关闭）。
+- **复用同步路径**：每周期走与手动 `Sync now` 相同的同步实现（同 `source_ref` 去重与原地更新、同单事务原子写入、同状态转换）；同一连接在途时跳过本次；断开后不再调度。
+- **失败**：行转 `stopped` + 可读 `error`，保留 `last_synced_at` 与已导入数据，不删除入口；下一周期按退避重试（如 1h → 2h → 4h，封顶 24h），成功后清零并回 `workingChecked`。
+- **成功**：`status:'ok'`、清 `error`、写 `last_synced_at`；前端刷新后显示新的「已检查时间」，无需用户操作。
+- **遥测**：复用 `integrations` 观测（`connections.sync` 增加 `trigger:'schedule'|'manual'`），不记录 URL/token/key。
+- **非目标（v2 同样不做）**：实时推送/Webhook；小于 1 小时的周期；多实例 HA 调度；对 Notion / YouTube / 链接 / Quizlet / MCP 等非周期型集成做后台拉取；为 hosted-only 的 Moodle 自建爬虫或 OAuth 客户端（除非范围变更）。
+
+**成功指标与守卫**：指标 = 远端可用时，可同步的已连接行中 `last_synced_at` 距当前 ≤ 2× 周期的行占比 ≥ 99%（按天采样）；**守卫** = ① 每周期同一连接的上游调用 ≤ 1 次（去重/并发保护不退化）；② 失败不被吞成成功（`stopped` 与 `error` 可见）；③ 调度器只做同步，不改变同步外的行（`moved` 计数与手动一致，不删除已导入数据）。
+
+**Kill 条件**：启动条件均未满足 → 不实现、不排期；实现后 7 天内没有任何真实连接行被调度 → 回退为配置项默认关闭并记录原因。
+
+### R8.4 非目标、影响与留档
+
+- **非目标**：本裁定不改产品代码、不改路由/数据模型/UI，不新增定时同步断言。
+- **对既有守卫的影响**：无。`apps/web/test/m4a-acceptance.test.ts`、`apps/web/test/e2e-m4a.mjs`、`apps/web/test/e2e-m4-settings.mjs` 的 `AC-SRC-10` 断言（状态词表 + 手动 Sync now）保持不变；不得新增要求后台定时同步的断言。
+- **需 ADR（由 @index 编号留档）**：`AC-SRC-10` 的 M4 口径收窄与 v2 启动条件（可与 M4 收尾的其它裁定合并留档）。
+- **可逆性**：两向门。若 Operator 要求 M4 即实现，按 R8.3 规格增量落地（服务端调度器 + fake source/假时钟测试 + @filter 复验），现有状态词表与手动 Sync now 不受影响。
+- **Operator 已批准**：R8（把「按官方节奏自动同步」由 M4 移入 v2）——2026-12-25，DEV-86 线程。M4-A 按 R8.2 收口；如改判，按 R8.3 另立实现单（@valve 实现 + @filter 复验）。
+
 ## 追踪矩阵（DEV-33 → AC）
 
 | DEV-33 章节 | 覆盖 AC 系列 |
@@ -457,7 +520,7 @@ M4-A 首轮验收（PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-1、§4 O-1�
 | M4 | AC-SRC-07 | P0 | 打开 Integrations 设置页：按官方分组与清单显示全部集成的入口、名称与说明（Moodle、Google Classroom、Timetable link、Google Calendar/Drive/Docs、Notion、Obsidian、Dropbox、YouTube、Khan Academy、Coursera、Quizlet、ChatGPT/Claude、OpenRouter/自有 key、Telegram、WhatsApp、Gmail 等，以 `integrations.json` 为准）；无缺失条目 | 代码对照 + 走查 | `exported/i18n/locales/en/integrations.json`、`components/companion/settings/*` |
 | M4 | AC-SRC-08 | P1 | 使用 Operator 本人账号/授权逐一连接官方集成并执行核心动作（OAuth、粘贴链接、粘贴导出文本、导入 zip、提供 Moodle key/SSO 等）：成功连接后真实导入/同步/导出对应数据（Moodle 课程/文件/截止/成绩；Classroom 课程与作业；Drive 选定文件；Calendar 订阅；Notion 页面/截止；Quizlet 卡片等） | 实网 + 走查 | `companion/google/*`、`companion/imports/{classroom,links,notion,quizlet}.ts`、`components/companion/create/{MoodlePick,IcsForm,ForwardAddress}.vue` |
 | M4 | AC-SRC-09 | P0 | 对任一集成模拟未授权、认证失败、令牌过期、服务不可用、网络失败：显示清楚的错误提示，保留入口，可重新连接/重试；不删除入口、不静默失败、不伪造成功 | E2E（mock 外部失败） | DEV-33 §5.9；`integrations.json` 错误文案 |
-| M4 | AC-SRC-10 | P0 | 查看集成连接状态（未连接、已连接、工作中、已检查时间、等待首次检查、停止工作等）并可手动 "Sync now"；按官方节奏自动同步（如 Moodle 定时拉取） | E2E + 走查 | `integrations.json` 状态与 `hub` 文案；`/features` |
+| M4 | AC-SRC-10 | P0 | 查看集成连接状态（未连接、已连接、工作中、已检查时间、等待首次检查、停止工作等）并可手动 "Sync now"；按官方节奏自动同步（如 Moodle 定时拉取）（口径见 R8：M4 判定 = 连接状态词表 + 手动 Sync now，含失败态与重试；「按官方节奏自动同步」属 v2/后续，规格见 R8.3） | E2E + 走查 | `integrations.json` 状态与 `hub` 文案；`/features` |
 | M4 | AC-SRC-11 | P0 | 导入数据带来源标记；重复导入同一来源不产生重复课程/文件/截止日期，按官方规则更新已有对象 | E2E | `integrations.json` `imp` 文案；`companion/imports/*` |
 | M4 | AC-SRC-12 | P0 | 断开集成/撤销授权后停止继续访问与同步；已导入到本地的数据按官方行为保留或明确说明处理结果 | E2E（mock） | `Assistants.vue`、`integrations.json`；§5.9 |
 | M4 | AC-SRC-13 | P1 | 邮件转发/粘贴邮件提取日期、Telegram 提醒等官方消息类集成按官方行为可用：给出真实结果；需要外部账号/服务的步骤有明确说明与失败提示 | 实网 + 走查 | `components/companion/create/ForwardAddress.vue`、`integrations.json` `tg`/`gmail` |

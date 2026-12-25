@@ -57,6 +57,7 @@ import { onCheckPage } from '~/companion/checks'
 import { isWorkspace, startNewChat, useSidebar } from '~/companion/sidebar'
 import { useAi } from '~/companion/ai/state'
 import { setMode } from '~/institution/place'
+import { useCapabilities } from '~/companion/capabilities'
 
 const c = useCompanion()
 const capture = useCapture()
@@ -71,6 +72,10 @@ usePlatformHooks()
 
 // ShellFrame used to do this; the frame is drawn here now (see the template).
 useAppTheme()
+
+// Read the model service's optional abilities once at startup so lesson blocks do not flash an
+// official control before their capability gate has an answer (M5).
+if (import.meta.client) void useCapabilities().ensure()
 
 useHead({
   title: 'BiliMind',
