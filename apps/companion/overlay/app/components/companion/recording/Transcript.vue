@@ -10,9 +10,11 @@
  * to write it down; with one, writing shows an honest "working" state (the endpoint answers once
  * when done, so no invented percentage), a failure shows the server's reason and a retry, and a
  * finished transcript is saved on the item (`meta.transcript` + `preview`) so search and reopening
- * keep it.
+ * keep it. A web transcript can also be edited in place: the same items PATCH writes the full
+ * `meta` (each line keeps its start/end) and a fresh `preview`.
  */
 import type { Item, TranscriptLine } from '~/companion/types'
+import { toApiError } from '~/composables/useApi'
 import { useCompanion } from '~/companion/store'
 import { isDesktopApp, usePlatform } from '~/companion/platform'
 import { agreed, checkSpeech, jobs, modelMb, speech, stopTranscript, transcribeItem } from '~/companion/transcribe'
@@ -72,6 +74,11 @@ function start(): void {
 const web = computed(() => !desktop && !props.item.meta.on_device)
 const webBusy = ref(false)
 const webFailure = ref<CapabilityFailure | null>(null)
+const editing = ref(false)
+const saving = ref(false)
+const saveFailure = ref<string | null>(null)
+const savedNote = ref(false)
+const draft = ref<TranscriptLine[]>([])
 
 const sttBlocked = computed(() => {
   const gate = caps.gate('stt')
@@ -91,7 +98,7 @@ const notice = computed(() => {
 
 /** A transcript already on the item and STT ready: writing it again is one press away (AC-AI-15). */
 const canTranscribeAgain = computed(
-  () => web.value && !sttBlocked.value && !webBusy.value && !webFailure.value && lines.value.length > 0,
+  () => web.value && !sttBlocked.value && !webBusy.value && !webFailure.value && !editing.value && lines.value.length > 0,
 )
 
 async function audioUrl(): Promise<string | null> {
@@ -102,9 +109,10 @@ async function audioUrl(): Promise<string | null> {
 }
 
 async function transcribeOnServer(): Promise<void> {
-  if (webBusy.value) return
+  if (webBusy.value || editing.value) return
   webBusy.value = true
   webFailure.value = null
+  savedNote.value = false
   try {
     const url = await audioUrl()
     if (!url) throw new Error('The recording has no file to read.')
@@ -149,6 +157,80 @@ async function transcribeOnServer(): Promise<void> {
   }
 }
 
+/* -- Web: editing the transcript (AC-AI-15 "the result can be edited") ------- */
+
+/** Same gate as re-transcribing: a web recording with lines on an instance whose STT is ready. */
+const canEditTranscript = computed(
+  () => web.value && !sttBlocked.value && !webBusy.value && !editing.value && lines.value.length > 0,
+)
+
+const draftBlank = computed(() => draft.value.every((line) => !line.text.trim()))
+const draftChanged = computed(
+  () =>
+    draft.value.length !== lines.value.length
+    || draft.value.some((line, i) => line.text.trim() !== (lines.value[i]?.text ?? '').trim()),
+)
+
+const editBtn = useTemplateRef<{ $el?: HTMLElement } | null>('editBtn')
+const firstField = ref<{ focus?: () => void } | null>(null)
+
+function captureFirstField(i: number, el: unknown): void {
+  if (i !== 0) return
+  firstField.value = (el as { focus?: () => void } | null) ?? null
+}
+
+function lineRows(text: string): number {
+  return Math.min(14, Math.max(2, Math.ceil(text.length / 64)))
+}
+
+async function startEditing(): Promise<void> {
+  if (!canEditTranscript.value) return
+  webFailure.value = null
+  savedNote.value = false
+  saveFailure.value = null
+  draft.value = lines.value.map((line) => ({ ...line }))
+  editing.value = true
+  await nextTick()
+  firstField.value?.focus?.()
+}
+
+function cancelEditing(): void {
+  if (saving.value) return
+  editing.value = false
+  saveFailure.value = null
+  draft.value = []
+  void nextTick(() => editBtn.value?.$el?.focus())
+}
+
+async function saveTranscript(): Promise<void> {
+  if (saving.value || !editing.value || draftBlank.value || !draftChanged.value) return
+  saving.value = true
+  saveFailure.value = null
+  try {
+    const written = draft.value
+      .map((line) => ({ ...line, text: line.text.trim() }))
+      .filter((line) => line.text)
+    await store.upsert<Item>('items', {
+      id: props.item.id,
+      meta: {
+        ...props.item.meta,
+        transcript: written,
+      },
+      preview: transcriptPreview(written),
+    })
+    editing.value = false
+    draft.value = []
+    savedNote.value = true
+    await nextTick()
+    editBtn.value?.$el?.focus()
+  } catch (raw) {
+    const reason = toApiError(raw).message.trim()
+    saveFailure.value = reason && !/^not found\.?$/i.test(reason) ? reason : t('selfhosted.m5.voice.transcriptSaveFailed')
+  } finally {
+    saving.value = false
+  }
+}
+
 onMounted(() => {
   if (desktop) {
     if (here.value && !finished.value) void checkSpeech()
@@ -171,16 +253,41 @@ onMounted(() => {
       >
         Transcript
       </h2>
-      <UiBtn
-        v-if="canTranscribeAgain"
-        size="sm"
-        variant="secondary"
-        class="max-sm:min-h-11"
-        @click="transcribeOnServer"
-      >
-        {{ t('selfhosted.m5.voice.transcribeAgain') }}
-      </UiBtn>
+      <div class="flex flex-wrap items-center gap-2">
+        <UiBtn
+          v-if="canEditTranscript"
+          ref="editBtn"
+          size="sm"
+          variant="secondary"
+          icon="pencil"
+          class="max-sm:min-h-11"
+          @click="startEditing"
+        >
+          {{ t('selfhosted.m5.voice.editTranscript') }}
+        </UiBtn>
+        <UiBtn
+          v-if="canTranscribeAgain"
+          size="sm"
+          variant="secondary"
+          class="max-sm:min-h-11"
+          @click="transcribeOnServer"
+        >
+          {{ t('selfhosted.m5.voice.transcribeAgain') }}
+        </UiBtn>
+      </div>
     </div>
+
+    <p
+      v-if="web && savedNote && !editing"
+      role="status"
+      class="flex items-center gap-1.5 text-[13.5px] text-text-muted"
+    >
+      <UiIcon
+        name="check"
+        :size="14"
+      />
+      {{ t('selfhosted.m5.voice.transcriptSaved') }}
+    </p>
 
     <!-- Web: no STT service — say why, keep the recording playable. -->
     <CompanionCapabilityNotice
@@ -331,9 +438,86 @@ onMounted(() => {
       </UiBtn>
     </div>
 
+    <!-- Web: fix the words in place. Each line keeps its timecode; blank lines drop on save. -->
+    <form
+      v-if="web && editing"
+      class="grid gap-3"
+      novalidate
+      @submit.prevent="saveTranscript"
+    >
+      <p class="max-w-[60ch] text-[13.5px] leading-relaxed text-text-muted">
+        {{ t('selfhosted.m5.voice.editHint') }}
+      </p>
+      <ol class="grid gap-3">
+        <li
+          v-for="(line, i) in draft"
+          :key="i"
+          class="grid grid-cols-[52px_1fr] items-start gap-3"
+        >
+          <span
+            class="pt-3 text-[13px] text-text-muted tabular-nums"
+            aria-hidden="true"
+          >{{ timecode(line.start) }}</span>
+          <UiTextField
+            :ref="(el) => captureFirstField(i, el)"
+            v-model="line.text"
+            multiline
+            :rows="lineRows(line.text)"
+            :disabled="saving"
+            :aria-label="t('selfhosted.m5.voice.transcriptLineLabel', { time: timecode(line.start) })"
+          />
+        </li>
+      </ol>
+      <p
+        v-if="draftBlank"
+        id="rec-transcript-empty"
+        class="text-[13.5px] leading-relaxed text-danger-text"
+      >
+        {{ t('selfhosted.m5.voice.transcriptEmpty') }}
+      </p>
+      <div
+        v-if="saveFailure"
+        role="alert"
+        class="grid justify-items-start gap-2"
+      >
+        <p class="text-[14.5px] leading-relaxed text-danger-text">
+          {{ saveFailure }}
+        </p>
+        <UiBtn
+          size="sm"
+          class="max-sm:min-h-11"
+          @click="saveTranscript"
+        >
+          {{ t('common.retry') }}
+        </UiBtn>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <UiBtn
+          type="submit"
+          size="sm"
+          variant="primary"
+          class="max-sm:min-h-11"
+          :loading="saving"
+          :disabled="saving || draftBlank || !draftChanged"
+          :aria-describedby="draftBlank ? 'rec-transcript-empty' : undefined"
+        >
+          {{ t('common.saveChanges') }}
+        </UiBtn>
+        <UiBtn
+          size="sm"
+          variant="ghost"
+          class="max-sm:min-h-11"
+          :disabled="saving"
+          @click="cancelEditing"
+        >
+          {{ t('common.cancel') }}
+        </UiBtn>
+      </div>
+    </form>
+
     <!-- What was said, by the minute it was said. -->
     <ol
-      v-if="lines.length"
+      v-if="lines.length && !editing"
       class="grid gap-2.5"
     >
       <li
