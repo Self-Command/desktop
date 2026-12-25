@@ -6,7 +6,8 @@
 
 - `Dockerfile`、`deploy/Dockerfile.caddy`、`.dockerignore`、`docker-compose.yml`、`deploy/Caddyfile`、`deploy/.env.example`
 - `deploy/scripts/{backup,restore,rollback,verify}.sh`、`sqlite-tool.mjs`、`hash-password.mjs`
-- 本次演练记录：`docs/runbooks/drills/2026-12-23-m1-deploy-drill.md`
+- 演练记录：`docs/runbooks/drills/2026-12-23-m1-deploy-drill.md`（M1，Docker 路径）、
+  `docs/runbooks/drills/2026-12-25-final-delivery-drill.md`（最终交付：Node 路径 + 升级 v2→v3 + 回滚）
 
 ## 0. 拓扑与边界
 
@@ -203,8 +204,8 @@ deploy/scripts/verify.sh https://<domain>
   docker volume create bilimind-restore
   docker create --name bilimind-restore-apply --entrypoint /app/ops/restore.sh \
     -v bilimind-restore:/data bilimind-web:1.1.0 /tmp/backup.tar.gz
-  docker cp ./billimind-backup-<ts>.tar.gz       bilimind-restore-apply:/tmp/backup.tar.gz
-  docker cp ./billimind-backup-<ts>.tar.gz.sha256 bilimind-restore-apply:/tmp/backup.tar.gz.sha256
+  docker cp ./bilimind-backup-<ts>.tar.gz       bilimind-restore-apply:/tmp/backup.tar.gz
+  docker cp ./bilimind-backup-<ts>.tar.gz.sha256 bilimind-restore-apply:/tmp/backup.tar.gz.sha256
   docker start -a bilimind-restore-apply && docker rm bilimind-restore-apply
   docker run -d --name bilimind-restore -v bilimind-restore:/data -p 127.0.0.1:3001:3000 \
     -e BILIMIND_HOST=0.0.0.0 -e BILIMIND_DATA_DIR=/data -e BILIMIND_SPA_DIR=/app/spa \
@@ -250,8 +251,8 @@ docker compose logs --tail 100 bilimind
 
 **启动迁移与自动快照**（M4 起）：
 
-- 宿主启动读取 `PRAGMA user_version`；本版 `schema_version = 1`（基线：现有 schema + 历史 `finish_kind` 归一化）。旧数据根
-  `user_version = 0` 也走同一路径迁移到 1。
+- 宿主启动读取 `PRAGMA user_version`；当前 `schema_version = 3`（v1 基线：现有 schema + 历史 `finish_kind` 归一化；
+  v2 `course-shares`：只读分享表 `course_shares`；v3 `jobs`：长任务表 `jobs`）。旧数据根 `user_version` 0/1/2 均按连续版本迁移到 3。
 - `user_version < 当前`：先 `VACUUM INTO` 写 `backups/pre-migration-v<from>-<UTC>.db`（**仅数据库**，验收事件
   `backup pre-migration ok`；同秒重名追加 `-2`…），再按顺序迁移；每个迁移单独事务，成功后记 `migration schema ok`。
   自动快照写不出则记 `backup pre-migration error`、拒绝迁移、启动失败（`storage_*`），数据不动。
@@ -359,3 +360,7 @@ companion API 记 `storage api error`（kind `storage`，带 `code`、`path`）�
 
 `docs/runbooks/drills/2026-12-23-m1-deploy-drill.md`：本机 `docker compose up` + Caddy HTTPS、经反代登录与 SPA 加载、
 备份 → 恢复（同环境 + 新环境）→ 升级/回滚，含命令与输出摘录。
+
+`docs/runbooks/drills/2026-12-25-final-delivery-drill.md`：最终交付演练（Node 24 源码路径，因本机 Docker daemon 不可用）——
+干净部署与浏览器登录、备份 → 同环境/全新环境恢复（含 `--include-secrets` 带回 `auth.json`）、旧版 schema v2 → 当前 v3 升级迁移、
+`schema_newer` 拒绝与旧版恢复备份回滚；Docker 项标 `unknown` 并列获取方式。
