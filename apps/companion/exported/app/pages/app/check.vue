@@ -33,7 +33,7 @@ import type { Check, CheckConfidence, CheckPurpose, CheckSitting, Readiness, Top
 import { useCompanion } from '~/companion/store'
 import { useAiContext } from '~/companion/ai/state'
 import { newChatLink } from '~/companion/ai/routes'
-import { dueTopics, nextCheckOpens, sittingSize, startCheckOnce } from '~/companion/checks'
+import { dueTopics, nextCheckOpens, sittingSize } from '~/companion/checks'
 import { opensAt as opensFor, scopeOf } from '~/companion/readiness'
 import { readyWords } from '~/companion/words'
 import { dayKey, dayLabel, daysBetween } from '~/companion/time'
@@ -212,12 +212,8 @@ function failure(error: unknown): string {
 }
 
 let ticket = 0
-/** The address this instance last arrived at; a second signal for it is the same arrival. */
-let arrivedPath = ''
 
 async function arrive(): Promise<void> {
-  if (route.fullPath === arrivedPath) return
-  arrivedPath = route.fullPath
   const mine = ++ticket
   await c.load()
   if (mine !== ticket) return
@@ -238,7 +234,7 @@ async function arrive(): Promise<void> {
   } else phase.value = 'intro'
 
   try {
-    const got = await startCheckOnce(route.fullPath, () => c.startCheck(body()))
+    const got = await c.startCheck(body())
     if (mine !== ticket) return
     receive(got)
   } catch (error) {
