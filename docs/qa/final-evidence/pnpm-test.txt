@@ -1,0 +1,117 @@
+
+> bilimind-desktop@1.1.0 test C:\Users\BY9700\multica_workspaces\by9700-80b16ecd9b61\dev-145-154689b79146\workdir\desktop
+> pnpm -r --if-present test
+
+Scope: 6 of 7 workspace projects
+packages/core test$ vitest run
+packages/core test:  RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-145-154689b79146/workdir/desktop/packages/core
+packages/core test:  Test Files  5 passed (5)
+packages/core test:       Tests  58 passed (58)
+packages/core test:    Start at  12:12:33
+packages/core test:    Duration  6.72s (import 90%, transform 5%, tests 4%, worker 1%)
+packages/core test: Done
+packages/engine test$ vitest run
+packages/player test$ vitest run --passWithNoTests
+packages/engine test:  RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-145-154689b79146/workdir/desktop/packages/engine
+packages/player test:  RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-145-154689b79146/workdir/desktop/packages/player
+packages/player test:  Test Files  3 passed (3)
+packages/player test:       Tests  73 passed (73)
+packages/player test:    Start at  12:12:45
+packages/player test:    Duration  1.09s (transform 49%, import 43%, tests 7%)
+packages/player test: Done
+packages/engine test:  Test Files  19 passed (19)
+packages/engine test:       Tests  224 passed | 3 skipped (227)
+packages/engine test:    Start at  12:12:40
+packages/engine test:    Duration  30.63s (import 68%, tests 25%, transform 8%)
+packages/engine test: Done
+apps/cli test$ vitest run
+apps/companion test$ node scripts/merge.mjs && vitest run
+apps/cli test:  RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-145-154689b79146/workdir/desktop/apps/cli
+apps/cli test: stdout | test/run-e2e.test.ts > run against a mock model > goes init -> goal -> ingest -> outline -> plan -> draft/check -> code-test -> evidence -> export -> build
+apps/cli test: run (mock model): ok · 15 model calls
+apps/cli test:   ok     Lead                         goal       exam 2027-10-14T09:00:00+08:00, 45 min/day, student, 1 assumption
+apps/cli test:   ok     Lead                         ingest     3 files, 14 chunks, thin: sample-quiz-1-past-paper.md
+apps/cli test:   ok     Lead                         outline    11 topics, with code: tree_terminology_and_basics, tree_traversals, binary_search_tree_operations, bst_deletion, bst_performance_and_balance, avl_trees_and_rotations, binary_heap_properties, heap_insert_and_extract, heapsort, priority_queue_applications, capstone_mock_exam_problems
+apps/cli test:   ok     Lead                         note       Kept tree_terminology_and_basics, tree_traversals (by marks per minute, heaviest deck first); cut binary_search_tree_operations, bst_deletion, bst_performance_and_balance, avl_trees_and_rotations, binary_heap_properties, heap_insert_and_extract, heapsort, priority_queue_applications, capstone_mock_exam_problems.
+apps/cli test:   ok     Lead                         plan       2 lessons, 40/13185 min, 8 reviews, 3 warnings
+apps/cli test:   ok     Writer · Tree terminology and basic properties draft      5 blocks, 3 questions, 2 citations
+apps/cli test:   ok     Writer · Tree terminology and basic properties check      18/23 checks, failed: Q1 formats, Q14 citations, Q14b item citations
+apps/cli test:   ok     Writer · Tree traversals: preorder, inorder, postorder, level-order draft      5 blocks, 3 questions, 1 citation
+apps/cli test:   ok     Writer · Tree traversals: preorder, inorder, postorder, level-order check      18/23 checks, failed: Q1 formats, Q14 citations, Q14b item citations, 1 auto-fixed
+apps/cli test:   FAILED Checker                      fact-check The model answered in a shape BiliMind could not use. Trying again almost always fixes it. (fact_check: $: missing required key "errors")
+apps/cli test:   ok     Checker                      check      18/23 checks, failed: Q1 formats, Q14 citations, Q14b item citations
+apps/cli test:   FAILED Checker                      verdict    The model answered in a shape BiliMind could not use. Trying again almost always fixes it. (auto_check: $: missing required key "items")
+apps/cli test:   ok     Checker                      evidence   3 items -> crew/evidence/tree_terminology_and_basics.md
+apps/cli test:   FAILED Checker                      fact-check The model answered in a shape BiliMind could not use. Trying again almost always fixes it. (fact_check: $: missing required key "errors")
+apps/cli test:   ok     Checker                      check      18/23 checks, failed: Q1 formats, Q14 citations, Q14b item citations
+apps/cli test:   FAILED Checker                      verdict    The model answered in a shape BiliMind could not use. Trying again almost always fixes it. (auto_check: $: missing required key "items")
+apps/cli test:   ok     Checker                      evidence   3 items -> crew/evidence/tree_traversals.md
+apps/cli test:   ok     Lead                         export     6 files
+apps/cli test:   ok     Lead                         build      index.html 915 KB, 2 lessons
+apps/companion test:  RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-145-154689b79146/workdir/desktop/apps/companion
+apps/cli test: stdout | test/contract.test.ts
+apps/cli test: CLI contract report (source): 43 calls
+apps/cli test: error            (no command)                          984 ms  No command given.
+apps/cli test: error            unknown command                       605 ms  unknown command 'frobnicate'
+apps/cli test: error            draft without --lesson                580 ms  required option '--lesson <key>' not specified
+apps/cli test: error            status without a course               579 ms  No course under bilimind-out/
+apps/cli test: error            code-test two modes                   712 ms  Pick one of --dump, --apply, --disable (got dump, apply)
+apps/cli test: error            plan --start bad                      559 ms  --start must be YYYY-MM-DD, got monday
+apps/cli test: error            --max-usd bad                         548 ms  --max-usd must be a number >= 0, got lots
+apps/cli test: error            doctor                                538 ms  No API key found for DeepSeek or OpenRouter.
+apps/cli test: ok               init                                  667 ms  
+apps/cli test: ok               init again                            688 ms  
+apps/cli test: ok               goal                                  548 ms  
+apps/cli test: error            goal bad minutes                      546 ms  --minutes-per-day must be a whole number 5-720, got 2
+apps/cli test: error            goal bad date                         548 ms  --deadline is not an ISO date: next tuesday
+apps/cli test: ok               ingest                                569 ms  
+apps/cli test: error            ingest bad role                       535 ms  Unknown role "homework" for x.pdf
+apps/cli test: error            outline (offline)                     561 ms  No DeepSeek API key found.
+apps/cli test: ok               status                                533 ms  
+apps/cli test: ok               status (seeded)                       576 ms  
+apps/cli test: ok               note                                  576 ms  
+apps/cli test: error            exam-map                             1171 ms  Found no "Question N" / "(a)" / "[N marks]" structure in sample-quiz-1-past-paper.md.
+apps/cli test: ok               plan                                 1187 ms  
+apps/cli test: error            draft (offline)                       928 ms  No DeepSeek API key found.
+apps/cli test: ok               check hash_tables                     779 ms  
+apps/cli test: ok               check binary_heaps                    630 ms  
+apps/cli test: ok               code-test run                         606 ms  
+apps/cli test: ok               code-test --dump                      926 ms  
+apps/cli test: ok               code-test --apply                     769 ms  
+apps/cli test: ok               code-test --disable                   572 ms  
+apps/cli test: ok               evidence                              583 ms  
+apps/cli test: ok               verdict --item                        629 ms  
+apps/cli test: ok               verdict --file                        586 ms  
+apps/cli test: error            verdict bad kind                      522 ms  q2: verdict must be supported | contradicted | not_covered, got "maybe"
+apps/cli test: error            rewrite-item (offline)                578 ms  q5 was already rewritten as q7
+apps/cli test: error            narrate (offline)                    5135 ms  Edge TTS failed for every clip (hash_tables: Edge TTS WebSocket error: network disabled in
+apps/cli test: ok               export                                663 ms  
+apps/cli test: ok               build                                7948 ms  
+apps/cli test: error            build bad template                    626 ms  Template not found: nope.html
+apps/cli test: ok               due                                   606 ms  
+apps/cli test: ok               grade                                 608 ms  
+apps/cli test: ok               plant                                 591 ms  
+apps/cli test: ok               plant-score                           577 ms  
+apps/cli test: ok               options before command                544 ms  
+apps/cli test: error            run (offline)                         636 ms  No DeepSeek API key found.
+apps/cli test: ok:              init, goal, ingest, status, note, plan, check, code-test, evidence, verdict, export, build, due, grade, plant, plant-score
+apps/cli test: not implemented: 
+apps/cli test: error:           (no command), frobnicate, draft, status, code-test, plan, doctor, goal, ingest, outline, exam-map, verdict, rewrite-item, narrate, build, run
+apps/cli test: BROKEN contract: none
+apps/cli test:  Test Files  3 passed (3)
+apps/cli test:       Tests  12 passed (12)
+apps/cli test:    Start at  12:13:11
+apps/cli test:    Duration  40.79s (tests 92%, import 4%, transform 4%)
+apps/cli test: Done
+apps/companion test:  Test Files  22 passed (22)
+apps/companion test:       Tests  327 passed (327)
+apps/companion test:    Start at  12:13:24
+apps/companion test:    Duration  69.84s (tests 72%, transform 15%, import 13%)
+apps/companion test: Done
+apps/web test$ node scripts/ensure-merged.mjs && vitest run
+apps/web test:  RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-145-154689b79146/workdir/desktop/apps/web
+apps/web test:  Test Files  21 passed (21)
+apps/web test:       Tests  319 passed (319)
+apps/web test:    Start at  12:14:38
+apps/web test:    Duration  54.51s (tests 76%, import 13%, transform 11%)
+apps/web test: Done

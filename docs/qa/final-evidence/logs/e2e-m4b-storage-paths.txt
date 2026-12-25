@@ -1,0 +1,27 @@
+PASS API key save shows the storage message and hint  There is no space left on the server to write this. Nothing was saved. Free disk space on the server, then try again.
+PASS API key save leaves the list unchanged
+PASS API key activate shows the storage message and hint
+PASS API key activate does not switch the active key
+PASS API key activate keeps the fallback copy for a plain 500  shown=true hintStill=false
+PASS API key remove shows the storage message and hint  shown=true
+PASS API key remove keeps both keys
+PASS page autosave storage failure shows Not saved with the server message and hint  attempts=1 status=Not saved
+PASS page autosave storage failure never claims offline or saved
+PASS page autosave retries a retryable storage failure and recovers  attempts=1
+PASS page autosave keeps the offline copy for a plain 500
+PASS corrupt storage failure shows Not saved with the recovery hint
+PASS storage_corrupt stops retrying writes (no loop, no further pushes)  attempts=1
+PASS whiteboard autosave storage failure shows Not saved with the server message and hint  attempts=1 status=Not saved
+PASS whiteboard autosave storage failure never claims saved on this device
+PASS whiteboard autosave recovers when the storage works again  attempts=1
+PASS chat attachment upload shows the storage message and hint  chip=There is no space left on the server to write this. Nothing was saved. Free disk space on the server, then try again.
+PASS chat attachment chip title carries the message and hint
+PASS chat attachment upload creates no item row
+PASS language switch shows the storage message and hint
+PASS language switch keeps the account locale unchanged on failure
+PASS language switch restores the English interface after the failure
+PASS non-English locale shows the translated page status and failure toast  status=true toast=true
+PASS Account name save shows the storage message and hint
+PASS Account name stays unchanged after the refused save  Operator
+PASS no uncaught page errors during the run
+e2e-m4b-storage-paths: all checks passed

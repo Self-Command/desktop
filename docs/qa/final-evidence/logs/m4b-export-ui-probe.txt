@@ -1,0 +1,78 @@
+PASS setup: seeded deadline, tasks, second course and empty course through the real API
+PASS setup: browser signed in and holds the bearer cookie  cookie=present
+PASS course page menu offers offline page and calendar (.ics) beside the course zip  Quiz me on this unit | Practice | Revision whiteboard | A page from a template | Icon and colour… | Download this course | Download offline course page | Download calendar (.ics) | Archive
+PASS course menu order follows the official course export section (zip → offline → calendar → Archive)
+PASS AC-EXP-03 offline course page downloads from the course menu as a real file  Learning how to learn – offline.html 1386423B
+PASS offline download is fetch -> Blob -> save (blob: URL, <a download>, size matches)  url=blob:http://127.0.0.1:59080/f503 blobs=[1386423,"Learning how to learn – offline.html"]
+PASS offline request uses the Bearer header (not the cookie) to the DEV-104 route  auth=Bearer 2d8c6e0…
+PASS offline response headers match the contract and its body is complete (Content-Length == bytes == download)  ct=text/html; charset=utf-8 len=1386423 bytes=1386423
+PASS offline page embeds the live course title, lessons and blocks (no template placeholder left)  lessons=2/2 bytes=1386257
+PASS offline page lesson blocks and quiz prompts match /api/nodes row for row
+PASS offline page card receipt matches the live cards for the course  10/10
+PASS offline page inlines every obj-*.webp as a data URI with identical bytes  9 assets
+PASS offline page has no external script/link/img reference
+PASS AC-EXP-01/02 course menu downloads one course's calendar as a real .ics file  Learning how to learn – calendar.ics 1413B
+PASS calendar download is fetch -> Blob -> save and sends the Bearer header with subject_id
+PASS calendar response headers match the contract and its body is complete  disp=attachment; filename="Learning how to learn - calendar.ics"; filename*=UTF-8''Learning%20how%20to%20learn%20%E2%80%93%20calendar.ics
+PASS course .ics: VALID CRLF and ≤75-octet folding  crlf=true maxLine=59
+PASS course .ics: VCALENDAR header matches the DEV-105 contract  calname=Learning how to learn version=2.0
+PASS course .ics: every VEVENT carries UID/DTSTAMP/DTSTART/SUMMARY in the @bilimind form  4 events
+PASS course .ics: UIDs are unique
+PASS course .ics: events equal the live data in scope (Class/Deadline/Plan)  expected=4 got=4 missing=0 extra=0
+PASS course .ics: every event's SUMMARY and CATEGORIES match the live row
+PASS the deadlines view shows the deadline that the exported .ics carries
+PASS deadlines footer keeps Spreadsheet and CSV and adds Calendar (.ics) after them  Download these dates and grades: Spreadsheet CSV Calendar (.ics)
+PASS deadlines footer Calendar (.ics) requests the same course scope with Bearer and downloads the course calendar
+PASS deadlines footer .ics carries the same events as the course menu .ics  4 events
+PASS tasks view shows the seeded task and keeps Spreadsheet and CSV beside Calendar (.ics)  Spreadsheet | CSV | Calendar (.ics)
+PASS tasks view Calendar (.ics) downloads the all-courses file with no subject scope and Bearer  BiliMind – calendar.ics 1995B
+PASS all-courses .ics: VALID CRLF and ≤75-octet folding  crlf=true maxLine=59
+PASS all-courses .ics: VCALENDAR header matches the DEV-105 contract  calname=BiliMind version=2.0
+PASS all-courses .ics: every VEVENT carries UID/DTSTAMP/DTSTART/SUMMARY in the @bilimind form  6 events
+PASS all-courses .ics: UIDs are unique
+PASS all-courses .ics: events equal the live data in scope (Class/Deadline/Plan)  expected=6 got=6 missing=0 extra=0
+PASS all-courses .ics: every event's SUMMARY and CATEGORIES match the live row
+PASS all-courses .ics includes the unfiled task and the second course, which the course scope leaves out
+PASS shelf card menu offers the offline page and calendar (.ics)  Rename | Icon and colour… | Move to group… | Ask about this course | Invite coursemates | Make me try first | Download this course | Download offline course page | Download calendar (.ics) | Archive | Delete course…
+PASS shelf card menu downloads the course calendar
+PASS shelf list row menu offers the offline page and calendar (.ics)  Rename | Icon and colour… | Move to group… | Ask about this course | Invite coursemates | Make me try first | Download this course | Download offline course page | Download calendar (.ics) | Archive | Delete course…
+PASS filename* wins over the ASCII filename and the SPA fallback name  Custom – calendar.ics
+PASS a malformed filename* falls back to the ASCII filename  Fallback Name.ics
+PASS path separators in filename* are cleaned out of the saved name  anchor=..-..-evil.html saved=-..-evil.html
+PASS export endpoints answer 401 without a valid Bearer
+PASS the session cookie alone is refused on the export route (Bearer required)
+PASS a slow host export shows the "Getting … ready" progress toast and dismisses it on success  seen=true gone=true toast=Getting Learning how to learn – offline.html ready…
+PASS AC-EXP-08 a real 422 course_empty shows the host message and hint, and leaves no file  Couldn't make Empty Course – offline.html This course has no written lessons to export yet. Write or generate at least one lesson in this co
+PASS AC-EXP-08 a real 404 course_not_found shows the host message, and leaves no file  Couldn't make Empty Course – offline.html Course not found.
+PASS the DEV-104 endpoint refuses missing / mismatched subject ids with 422 invalid_request
+PASS AC-EXP-08 a 422 invalid_request shows the host message and the export can be retried to success  toast=Couldn't make Learning how to learn – offline.html subject_id is required. retried=Learning how to learn – offline.html
+PASS AC-EXP-08 a real 503 export_unavailable shows the host message and hint, and leaves no file  Getting Learning how to learn – offline.html ready… Couldn't make Learning how to learn – offline.html The offline course player is not installed on this server
+PASS on the same 503 host the calendar export still downloads (template failure is offline-only)
+PASS desktop: course menu exposes offline page and calendar (.ics)  [true,true]
+PASS desktop: deadlines footer shows Spreadsheet, CSV and Calendar (.ics) without overflowing  buttons=Spreadsheet|CSV|Calendar (.ics) footerOverflow=false pageOverflow=false
+PASS desktop: tasks footer shows Spreadsheet, CSV and Calendar (.ics) without overflowing  buttons=Spreadsheet|CSV|Calendar (.ics) footerOverflow=false pageOverflow=false
+PASS desktop: course page has no horizontal overflow
+PASS AC-EXP-09 phone browser downloads the offline course page from the course sheet  Learning how to learn – offline.html 1386423B
+PASS phone: course menu exposes offline page and calendar (.ics)  [true,true]
+PASS phone: deadlines footer shows Spreadsheet, CSV and Calendar (.ics) without overflowing  buttons=Spreadsheet|CSV|Calendar (.ics) footerOverflow=false pageOverflow=false
+PASS phone: tasks footer shows Spreadsheet, CSV and Calendar (.ics) without overflowing  buttons=Spreadsheet|CSV|Calendar (.ics) footerOverflow=false pageOverflow=false
+PASS phone: course page has no horizontal overflow
+PASS phone: no uncaught page errors
+PASS tablet: course menu exposes offline page and calendar (.ics)  [true,true]
+PASS tablet: deadlines footer shows Spreadsheet, CSV and Calendar (.ics) without overflowing  buttons=Spreadsheet|CSV|Calendar (.ics) footerOverflow=false pageOverflow=false
+PASS tablet: tasks footer shows Spreadsheet, CSV and Calendar (.ics) without overflowing  buttons=Spreadsheet|CSV|Calendar (.ics) footerOverflow=false pageOverflow=false
+PASS tablet: course page has no horizontal overflow
+PASS setup: the test session was revoked server-side
+PASS AC-EXP-08 a 401 on the export clears the session, redirects to /login with next, and leaves no file  /login?next=/app/courses/9d13bd79-aa24-4220-a775-31de8cd5032e export401=1 download=false
+PASS no external requests were made during the UI probe
+PASS no uncaught page errors during the UI probe
+PASS the self-hosted server is stopped before opening the offline file
+PASS AC-EXP-03 the offline page downloaded through the UI opens from file:// with the host stopped and shows the course title  LEARNING HOW TO LEARN
+PASS AC-EXP-03 the path renders and navigates, and the inlined hero image loads  2 topics
+PASS AC-EXP-03 the lesson opens inside the file and its blocks render  HOW MEMORY WORKS blocks=7
+PASS AC-EXP-03 a diagram without a pre-rendered SVG shows the offline text version  Text version
+PASS AC-EXP-03 a quiz item grades Correct offline, and progress is kept in localStorage  Correct
+PASS AC-EXP-03 progress survives a reload of the offline file
+PASS AC-EXP-03 zero network requests from the offline file
+PASS AC-EXP-03 no console or page errors from the offline file
+m4b-export-ui-probe: all checks passed

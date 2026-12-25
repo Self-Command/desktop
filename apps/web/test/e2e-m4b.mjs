@@ -290,9 +290,14 @@ try {
       await pageA.goto(`${base}/app/settings?section=plan`)
       await pageA.getByText('This instance is self-hosted for one user.').waitFor({ timeout: 20_000 })
       const planText = await pageA.locator('main').innerText()
+      const planControls = await pageA.locator('main a, main button').allInnerTexts().catch(() => [])
+      // The self-hosted page names the hosted "Upgrades and credit packs" section in prose; what must be absent is a
+      // purchase/checkout control or a price. Check the controls themselves, not the explanatory copy.
       check('AC-SET-08 Plan & billing states the honest single-user state with no fake plan or price',
         planText.includes('There is no plan, subscription, billing or credits here.') && planText.includes('Local (single user)') && planText.includes('None — nothing is billed here.')
-        && !/Upgrade|Buy credits|Checkout|\$\d+(\.\d+)?\s*\/\s*(month|mo|year)/i.test(planText))
+        && planText.includes('Upgrades and credit packs')
+        && !planControls.some((t) => /upgrade|buy|purchase|checkout|subscribe|add credits|top up|pay\b/i.test(t))
+        && !/\$\d+(\.\d+)?\s*\/\s*(month|mo|year)/i.test(planText))
       await pageA.goto(`${base}/app/settings?section=team`)
       await pageA.getByText('This instance has one account.').waitFor({ timeout: 20_000 })
       const teamText = await pageA.locator('main').innerText()

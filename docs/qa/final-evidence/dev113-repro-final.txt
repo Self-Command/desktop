@@ -1,0 +1,7 @@
+== DEV-113 repro on the built web host ==
+unclosed-svg upload: 201 {"mime":"text/plain","title":"unclosed-svg.html"}
+unclosed-svg saved text: "Visible"
+F-1 LEAKED: no (fixed)
+utf16-html upload: 201 {"mime":"text/plain","title":"utf16.html"}
+normal-html upload: 201 {"mime":"text/plain"}
+normal-html saved text: "Normal body" content-type= text/plain

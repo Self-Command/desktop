@@ -1,0 +1,193 @@
+PASS setup: signed in and configured a local test provider key
+PASS setup: course, topics and a weighted deadline are ready  Learning how to learn topics=6
+PASS AC-NOTE-01/03 notes home groups notes (Recent, Pinned, My notes, course folder) and offers start tiles
+SHOT 01-notes-home.png
+PASS AC-NOTE-01 sidebar note search filters to the matching note
+SHOT 02-notes-search.png
+PASS AC-NOTE-01 note search with no match says nothing was found
+PASS AC-NOTE-03 a note from the Lecture notes template is a real, seeded page  heading,bulletList,listItem,paragraph,heading,paragraph
+PASS AC-NOTE-01 renaming a note updates its row
+SHOT 03-template-note.png
+PASS AC-NOTE-03/04 a blank page edited by hand autosaves its title and body
+SHOT 04-manual-note.png
+PASS AC-NOTE-01 moving a note to a course files it there
+PASS AC-NOTE-01 pinning a note persists on the server
+SHOT 05-note-filed-and-pinned.png
+PASS AC-NOTE-01 a page added inside another is nested (parent_id set)
+PASS AC-NOTE-01 deleting a note offers Undo and Undo keeps it
+PASS AC-NOTE-01 a deleted note is removed and does not come back after a reload
+PASS AC-NOTE-01 after deleting, the notes list no longer shows the note
+SHOT 06-notes-after-delete.png
+PASS AC-NOTE-02 a link is applied to the selection from the bubble toolbar
+PASS AC-NOTE-02 Make a card inserts a flashcard block and a card row with both sides  Mitochondria / power house of the cell
+PASS AC-NOTE-02/05 Page block creates a nested page and links to it
+PASS AC-NOTE-05 an @mention of a course topic is offered and inserted  options=9
+PASS AC-NOTE-02 every official block type is stored in the page document  missing=
+SHOT 10-node-lab.png
+PASS AC-NOTE-02 all inserted blocks render again after reopening the page  dom={"h1":1,"ul":1,"ol":1,"task":1,"quote":1,"callout":1,"card":1,"question":1,"math":1,"code":1,"image":1,"file":1,"pagelink":1,"mention":1,"table":1,"link":1} missing=
+SHOT 11-node-lab-reopened.png
+PASS AC-NOTE-02/11 an uploaded image becomes a file item and an image block on the page  photos=1
+PASS AC-NOTE-02/11 an uploaded document becomes a file item and a file block on the page
+PASS AC-NOTE-11 a 600-paragraph (60k-character) note opens, scrolls, edits and reopens without losing content  open=728ms paragraphs=600
+SHOT 12-long-document.png
+PASS AC-NOTE-04 an edit is saved automatically without pressing Save
+PASS AC-NOTE-04 a failed save shows a visible warning instead of silently losing the text  blocked=1
+SHOT 20-save-failed-offline-warning.png
+PASS AC-NOTE-04 once saving works again the queued edit lands and the status returns to Saved
+PASS AC-NOTE-04/08 after reload the full note is still there
+SHOT 21-save-retried-after-reload.png
+PASS AC-NOTE-04 the note is identical after signing in again on another device
+PASS AC-NOTE-04/08 the note survives a restart of the self-hosted service
+PASS AC-NOTE-05 a topic mention navigates to its topic in the course  http://127.0.0.1:50581/app/courses/042d6d99-1dc6-400e-9fe2-9817184e5a2d?tab=topics
+PASS AC-NOTE-05 a PageLink opens the nested page
+PASS AC-NOTE-05 a note whose linked page was deleted still opens without crashing
+PASS AC-NOTE-05 opening a deleted linked page shows the official missing state  http://127.0.0.1:50581/app/notes/295d4283-9845-4ba6-9ecc-9ca6cbbeeda1
+SHOT 30-missing-linked-page.png
+PASS setup: class session and material uploaded
+PASS AC-NOTE-07/AI-09 comparing notes lists the gap the material has and the notes lack, with its source
+PASS AC-NOTE-07/AI-09 a gap whose quote is not in the material is discarded  What did I miss? | Lecture 1 · Photosynthesis | Your notes, compared with photosynthesis.md. | Calvin cycle | Add | photosynthesis.md · in the reading, not in y
+SHOT 40-gap-panel.png
+PASS AC-NOTE-07 adding a gap inserts a callout with its citation in the note
+PASS AC-NOTE-07 the added callout and source survive a reload
+SHOT 41-gap-callout-reloaded.png
+PASS AC-NOTE-07/AI-09 with no material the panel says so and no model call is made
+SHOT 42-gap-no-material.png
+PASS AC-NOTE-08 the note assistant offers to turn the page into flashcards
+PASS AC-NOTE-08 accepting the flashcards creates 4 card rows in review  cards=4
+SHOT 50-note-ai-flashcards.png
+PASS AC-NOTE-08 Make whiteboard creates a real whiteboard from the note's mind map
+PASS AC-NOTE-08 a mind map made from the note is created as a whiteboard with editable mind nodes  mind=5
+PASS AC-NOTE-08 the created mind-map whiteboard opens in the browser
+SHOT 51-note-ai-mind-map-board.png
+PASS AC-NOTE-08 the quiz marks are saved on the server message  {"got":3,"total":3}
+PASS AC-NOTE-08 a quiz generated from the note renders, is answerable and keeps its marks after reload
+SHOT 52-note-ai-quiz.png
+PASS AC-NOTE-06/03 an AI-drafted note is saved as a new page
+PASS AC-NOTE-06 the saved AI note contains the model's words and can be edited  Photosynthesis | Light energy becomes chemical energy. | Light reactions | Calvin cycle | Chlorophyll | 
+PASS AC-NOTE-06 the saved AI note is editable and saves changes
+SHOT 53-note-ai-saved-note.png
+PASS AC-NOTE-06 (R2 补全) Continue writing calls the model and saves the continuation as a new page
+PASS AC-NOTE-06 (R2 补全) the saved continuation is an independent page that reopens with the model's words  f3c65edb-3d68-4ad4-8fcf-b8402af0cd65
+PASS AC-NOTE-06 (R2 补全) the continuation page saves edits
+PASS AC-NOTE-06 (R2 改写) a rewrite request calls the configured model  rewriteCalls=1
+PASS AC-NOTE-06 (R2 再生成) Ask again re-runs the model and renders a fresh answer  rewriteCalls=2
+PASS AC-NOTE-06 (R2 改写) the rewritten answer saves as an independent editable page
+PASS AC-NOTE-06 (R2 改写) the rewritten page reopens with the model's words  Photosynthesis (rewritten) | Light energy is captured and stored as chemical bonds. | Chlorophyll ca
+SHOT 54-note-ai-r2-continue-rewrite.png
+PASS AC-NOTE-09 the note menu offers Word, Markdown, plain text and print/PDF  Rename | F2 | Pin to the top | Move to… | In My notes | Copy link | Add a link | Download as Word | Download as Markdown | Download as plain text | Print or save as PDF | Delete
+PASS AC-NOTE-09 Download as Word produces a .docx that opens and carries the page text  Export note.docx 9647B
+PASS AC-NOTE-09 Download as Markdown produces a file matching the page  Export note.md
+PASS AC-NOTE-09 Download as plain text produces a file matching the page  Export note.txt
+PASS AC-NOTE-09 Print or save as PDF opens the print dialog with the page set out on its own
+SHOT 60-export-page.png
+PASS AC-NOTE-09 Notes "From Notion" opens the real import screen, not the not-found fallback  http://127.0.0.1:50581/app/notion
+PASS AC-NOTE-10 on a phone the note menu still offers the downloads and print
+PASS AC-NOTE-10 on a phone Download as Markdown downloads the page
+PASS AC-NOTE-10 on a phone Print or save as PDF triggers the browser print flow with the page set out
+SHOT 61-phone-export.png
+PASS AC-CRS-03 the course page shows its official views (Path, Grades, Notes, Materials, Practice)  Path,Grades,Practice,Path,Grades,Notes,Materials,Practice
+SHOT 70-course-home.png
+PASS AC-CRS-03 the Path view opens a lesson in the course workspace tab strip  tabs=2
+PASS AC-CRS-03 marking a lesson complete from Path writes real progress shown on the course home
+PASS AC-CRS-03 the Grades view reads the recorded grade and weight
+SHOT 71-course-grades.png
+PASS AC-CRS-03 the Notes view creates a page filed under the course
+PASS AC-CRS-03 the page tab in the course workspace saves its text
+PASS AC-CRS-03 a whiteboard created in the course opens as a board in the workspace
+PASS AC-CRS-03 the course Notes view lists the page and whiteboard after a refresh
+SHOT 72-course-notes-view.png
+PASS AC-CRS-03 uploading from the course workspace files a material under the course
+PASS AC-CRS-03 the uploaded material is listed in Materials after a refresh
+SHOT 73-course-materials.png
+PASS AC-CRS-03 the Practice view reflects the real due-card count  due=9
+SHOT 74-course-practice.png
+PASS AC-CRS-03 document tabs (note/board/lesson) open in the course strip and switch back to the course home
+SHOT 75-course-tabs.png
+PASS AC-BRD-01 the toolbar exposes the official board tools  select,sticky,shape,connector,line,pen,highlighter,text,frame,page,mind,image,ai
+PASS AC-BRD-01 (R1) the desktop toolbar offers the official eleven tools plus highlighter and line  select,sticky,shape,connector,line,pen,highlighter,text,frame,page,mind,image,ai
+PASS AC-BRD-01 (R1) the official eleven tools keep their labels, shortcuts and relative order; the new labels are translated  official=select,sticky,shape,connector,pen,text,frame,page,mind,image,ai labels=true new=Highlighter (H)/Line
+PASS AC-BRD-01 (R1) the official shortcut keys still pick their tools and H picks the highlighter  {"v":"true","s":"true","r":"true","l":"true","p":"true","t":"true","f":"true","m":"true","i":"true","h":"true"}
+PASS AC-BRD-01 shape tool offers the official shapes (box, circle, diamond)  Make a box,Make a circle,Make a diamond
+PASS AC-BRD-01 every tool produced a real object or stroke on the board  kinds=sticky,shape,connector,text,frame,mind,page,image strokes=2 erased=1
+PASS AC-BRD-01 the eraser removes part of the ink (stroke tombstoned)
+PASS AC-BRD-01/06 an uploaded board image is stored in the document with its file item  963ade74-8a3d-4717-afc6-fe8b90ac329b
+SHOT 80-board-built.png
+PASS AC-BRD-02 clicking an object selects it and shows the selection bar
+PASS AC-BRD-02 dragging an object moves it and the new position is saved  x 40->100
+PASS AC-BRD-02 resizing a shape with its handle changes its size and saves it  100x80 -> 160x140
+PASS AC-BRD-02 duplicate copies the selected object  objects=9->10
+PASS AC-BRD-02 Delete removes the selected object
+PASS AC-BRD-02 editing an object's text updates the sticky
+PASS AC-BRD-02 a colour change applies to the selected sticky
+PASS AC-BRD-02 Shift-click selects several objects and batch Delete removes them as one undoable step  single="Edit|Ask about this" multi="Ask about this" count 9->6->9 removed=0mjemb134:sticky,25ayz5izt:connector,wx1lcx6qd:text
+SHOT 81-board-objects.png
+PASS AC-BRD-03 space-drag pans the canvas (the view moves)  367px 417.5px -> 447px 467.5px
+PASS AC-BRD-03 zooming changes the view scale  100% -> 125%
+PASS AC-BRD-03 clicking the minimap moves the view to that part of the board  447px 467.5px -> 1047.62px 834.875px
+PASS AC-BRD-03 panning, zooming and the minimap never move or lose objects
+SHOT 82-board-camera.png
+PASS AC-BRD-04 undo removes the last edit and redo brings it back  9->10->9(2u)->10(1r)
+PASS AC-BRD-08 after a reload the board has the same objects, positions, sizes, colours and ink
+SHOT 83-board-reloaded.png
+PASS AC-BRD-10 the board shows one real single user (self) and no fabricated peers or cursors  avatars=O
+PASS AC-BRD-10 no invite/member-management UI pretends to have other people on a single-user board  O | Present | Share
+PASS AC-BRD-09 the whiteboard menu offers PNG and PDF downloads
+PASS AC-BRD-09 Download as PNG produces a real PNG picture of the board  Untitled board.png 97853B
+PASS AC-BRD-09 Download as PDF produces a real PDF of the board  Untitled board.pdf 63863B
+PASS AC-BRD-05 the Mind map start creates a board with a ready mind root
+PASS AC-BRD-05 the Concept map template creates linked shapes that can be edited
+SHOT 84-board-concept-template.png
+PASS AC-BRD-05 the Whiteboard menu lists the official templates (Mind map, Concept map, Revision map, Kanban)  Page | Type it up: notes, a plan, a summary | P | Lecture | Cornell | Reading | Vocabulary | Lab | Whiteboard | Draw it out, stick notes, connect ideas | W | Mi
+PASS AC-BRD-05 the Kanban template creates frames and sticky notes ready to edit  frames=3
+PASS AC-BRD-07 the board AI writes the course map as editable mind nodes and saves them  mind=8 mapCalls=1 texts=Learning how to learn|How memory works|Working memory limits|Retrieval practice|Spacing your practice|Interleaving|Explaining it in your own words|Focus, breaks and getting started roots=1
+SHOT 85-board-ai-map.png
+PASS AC-BRD-07 a failed board AI call states the reason
+SHOT 86-board-ai-error.png
+PASS AC-BRD-07 Try again in the failed popover maps the topics in place and keeps one tree  retryButtons=1 retried=true roots=1
+SHOT 88-board-ai-retried.png
+PASS AC-BRD-07 retrying after the failure maps the topics
+PASS AC-BRD-09 a board opened from a page is filed as that page's whiteboard and reachable again
+SHOT 87-board-from-page.png
+PASS AC-BRD-01 (R1) at 1280x800 the same official eleven tools plus highlighter and line are shown with the same labels  select,sticky,shape,connector,line,pen,highlighter,text,frame,page,mind,image,ai labels={"select":"Select (V)","sticky":"Sticky note (S)","shape":"Shape (R)","connector":"Arrow (L)","line":"Line","pen":"Pen (P)","highlighter":"Highlighter (H)","text":"Text (T)","frame":"Frame (F)","page":"Page","mind":"Mind map (M)","image":"Image (I)","ai":"Map the topics"}
+PASS AC-BRD-01 (R1) the highlighter draws a wide translucent yellow stroke on the strokes layer  stroke=highlight=true color=#ffd447 size=18 pixel=255,211,70,87 alpha=0.34 width=12 clearBefore=0
+PASS AC-BRD-01 (R1) one Undo removes the highlighter stroke and Redo restores the same stroke  undo->0 redo->1 sameId=true
+PASS AC-BRD-01 (R1) the highlighter is a fixed wide nib: about 2.6x the Pen Marker in stored size and rendered width  stored size ratio=2.57 (18/7) rendered width 12/4=3.00
+PASS AC-BRD-01 (R1) the eraser clears a highlighter stroke (tombstone; stroke list unchanged)  erased=1 strokes=2 pixelAlpha=0
+PASS AC-BRD-01 (R1) a highlighter stroke can be selected by click and by marquee  click=true marquee=true pixel=255,211,70,87
+PASS AC-BRD-01 (R1) the highlighter stroke can be moved and keeps its translucency  moved dx=60 dy=30 pixel=255,211,70,87
+PASS AC-BRD-01 (R1) a line dragged between two objects snaps to both ends and is stored as a no-arrow connector  from=L to=R noArrow=true
+PASS AC-BRD-01 (R1) moving an object bends the attached line with it (still no-arrow)  moved=-260,220->-220,240 wire=from=true to=true noArrow=true linePixelAlpha=255
+PASS AC-BRD-01 (R1) a line drawn from blank space is a straight segment with no arrowhead; an arrow still draws one  line=noArrow lineTip={"covered":2,"alpha":2} arrowTip={"covered":10,"alpha":8.5}
+PASS AC-BRD-01 (R1) a line can be selected and duplicated; the copy stays arrowless  selected=true connectors=3->4 noArrow=3
+PASS AC-BRD-01 (R1) deleting a line copy and undoing/redoing the delete works  delete=3 undo=4 redo=3
+PASS AC-BRD-01 (R1) deleting a line removes it and Undo brings it back  gone=true restored=true
+PASS AC-BRD-01 (R1) PNG and PDF exports include the highlighter stroke and the added lines  png={"sameSize":true,"w":1040,"h":1163,"yellowA":12911,"yellowB":12911,"diff":4951,"diffBox":[186,554,604,111]} pdf={"sameSize":true,"w":1040,"h":1163,"yellowA":12839,"yellowB":12839,"diff":4951,"diffBox":[186,554,604,111]}
+SHOT 99-r1-highlighter-line-board.png
+PASS AC-BRD-01 (R1) after a reload the highlighter stroke, its move and the lines are restored  hl=highlight=true size=18 alpha=87 moved={"dx":60,"dy":30} erased=1 connectors=3
+PASS AC-BRD-01 (R1) a fresh sign-in on another device shows the highlighter stroke and the lines  hlAlpha=87 strokes=3 connectors=3
+PASS AC-BRD-01 (R1) after a restart of the self-hosted service the highlighter stroke and lines are still there  hl=highlight=true color=#ffd447 size=18 moved={"dx":60,"dy":30} connectors=3 erased=1
+SHOT 100-r1-after-restart.png
+PASS AC-BRD-01 (R1) a pre-existing board document without the new fields is stored as-is (no migration)  status=201
+PASS AC-BRD-01 (R1) an old board document opens with opaque ink and an arrow, and exports without error  strokePixel=31,28,23,255 arrowTipWidth=9 png=3125B highlightField=absent noArrowField=absent
+PASS AC-DATA-03 concurrent edits to the same note from two devices merge: neither edit is lost  Beta typed on device B.  | Alpha typed on device A. 
+PASS AC-DATA-03 both devices show the same merged note after reload without a duplicate note
+SHOT 90-two-device-note-A.png
+PASS AC-DATA-03 concurrent edits to the same whiteboard from two devices merge: both stickies survive  objects=4
+PASS AC-DATA-03 both devices recover the same merged whiteboard after reload
+SHOT 92-two-device-board.png
+PASS AC-DATA-03 a stale device's row-menu move keeps the pin the other device just set  subject_id=true pinned=true
+SHOT 93-two-device-row-patch.png
+PASS viewports: notes home on a 390px phone has no horizontal overflow
+SHOT 95-phone-notes.png
+PASS viewports: the phone whiteboard keeps its bottom tool bar and More sheet  select,sticky,pen,text,mind,ai,more
+PASS viewports: the phone can place and save a sticky on a whiteboard
+SHOT 96-phone-board.png
+PASS viewports: the phone bottom bar keeps the official five tools in order; highlighter and line stay in More  select,sticky,pen,text,mind,ai,more
+PASS viewports: the phone More sheet offers the highlighter and line tools  shape,connector,line,highlighter,frame,page,image
+PASS viewports: on a phone both tools can be chosen from More and draw real highlighter ink and a line  closed=true stroke=#ffd447/18 line=noArrow=true
+SHOT 98-phone-highlighter-line.png
+PASS viewports: notes home on a 768px tablet has no horizontal overflow
+PASS viewports: the whiteboard opens on the tablet with the board visible
+SHOT 97-tablet-board.png
+PASS no page made a request to any host other than the self-hosted instance
+e2e-m3a: all checks passed

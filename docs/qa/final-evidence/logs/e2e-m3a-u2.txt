@@ -1,0 +1,13 @@
+PASS U-2 paste link: a pasted URL becomes a link in the note  method=clipboard
+PASS U-2 paste link: the link survives save + reload
+INFO paste clipboard image: official behavior  method=clipboard img={"complete":true,"naturalWidth":120,"src":"data:image/png;base64,iVBORw0KGgoAAAANSU"} newPhotoItems=0 (embedded as a data URL, not uploaded as an item)
+PASS U-2 paste clipboard image: the pasted image renders in the note  {"complete":true,"naturalWidth":120,"src":"data:image/png;base64,iVBORw0KGgoAAAANSU"}
+PASS U-2 paste clipboard image: the image survives save + reload  {"complete":true,"naturalWidth":120,"src":"data:image/png;base64,iVBORw0KGgoAAAANSU"}
+PASS U-2 drag image onto the note page: uploaded as a photo item in My notes on the instance origin  item=5941b3cf-8d68-46f4-90df-fc15ec4309ff file_url=http://127.0.0.1:60860/api/companion-files/5941b3cf-8d68-46f4-90df-fc15ec4309ff toast="Saved to My notes"
+INFO drag image onto the note page: landing point  not embedded in the open note (blocks 1->1); saved to My notes and reopenable
+PASS U-2 dropped image is reopenable: the photo note renders the same-origin image and the session fetches the bytes  img={"complete":true,"naturalWidth":120} fetch=200/225B
+PASS U-2 drag document onto the window: uploaded as a file item in My notes on the instance origin  item=40b01593-82f2-4ed2-bf5e-289d4939e8f2 file_url=http://127.0.0.1:60860/api/companion-files/40b01593-82f2-4ed2-bf5e-289d4939e8f2 toast="Saved to My notes"
+PASS U-2 dropped document is reopenable: Download link is same-origin and the session fetches the text  download=http://127.0.0.1:60860/api/companion-files/40b01593-82f2-4ed2-bf5e-289d4939e8f2 fetch=200
+PASS U-2 drag link into the note editor: the dropped link becomes an anchor
+PASS U-2 drag link into the note editor: the anchor survives save + reload
+e2e-m3a-u2: all checks PASS
