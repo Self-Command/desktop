@@ -7,6 +7,8 @@
 // Round 2 (DEV-121 on main a7f6c57, after DEV-123): the nine `it.fails` guards from round 1 are promoted to plain
 // `it` against the DEV-123 contract v1 — capability switches, /api/audio/*, /api/speech/*, /api/blocks/:id/illustration,
 // vision reads, and exam + illustration enabled at runtime by the web host. No `it.fails` guards remain here.
+// Round 3 / final (main 50f28c2b, after DEV-124 + DEV-125): adds the AC-AI-15 transcript persistence/search/re-transcribe
+// chain and the AC-HOST-11 share-link lifecycle (public card, rotate, revoke, single-user join refusal).
 import { createRequire } from 'node:module'
 import { existsSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -387,6 +389,48 @@ describe('AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech a
     const empty = new FormData()
     empty.set('audio', new File([], 'empty.webm', { type: 'audio/webm' }))
     expect((await call(h.base, 'POST', '/api/speech/transcribe', { token, body: empty })).status).toBe(422)
+
+    // ---- AC-AI-15 on the web: the transcript is saved on the recording item, searchable, and re-transcribable ----
+    // A web recording is an uploaded audio file turned into a recording item; its transcript lives in
+    // `meta.transcript` and its text in `preview` (what search indexes).
+    const upload = await api(h, token, 'POST', '/api/companion/items/upload', uploadForm('lecture.wav', WAV, 'audio/wav'))
+    expect(upload.status, upload.text).toBe(201)
+    const recId = upload.json.data.id as string
+    const oldText = 'Old transcript: chlorophyll absorbs light in the thylakoid membrane.'
+    const saved = await api(h, token, 'PATCH', `/api/companion/items/${recId}`, {
+      kind: 'recording', title: 'Biology lecture recording',
+      meta: { ...upload.json.data.meta, duration_s: 42, transcribed_s: 42, transcript: [{ start: 0, end: 42, text: oldText }] },
+      preview: oldText,
+    })
+    expect(saved.status, saved.text).toBe(200)
+    expect(saved.json.data).toMatchObject({ kind: 'recording', preview: oldText, meta: { transcript: [{ text: oldText }] } })
+    // Reopening the item shows the saved transcript.
+    const reopened = await api(h, token, 'GET', `/api/companion/items/${recId}`)
+    expect(reopened.json.data.meta.transcript[0].text).toBe(oldText)
+    // Search finds the phrase that exists only in the transcript preview.
+    const hitOld = await api(h, token, 'GET', '/api/search?q=thylakoid')
+    expect(hitOld.status).toBe(200)
+    expect(JSON.stringify(hitOld.json.data.groups)).toContain('Biology lecture recording')
+
+    // Re-transcribe a changed recording: different audio bytes miss the content cache and produce a new transcript;
+    // replacing meta.transcript + preview makes the new text searchable and the old phrase stop matching.
+    const WAV_2 = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE'), Buffer.from('second recording body, different bytes')])
+    const again = await api(h, token, 'POST', '/api/speech/transcribe', uploadForm('lecture-2.wav', WAV_2, 'audio/wav', 'audio'))
+    expect(again.status, again.text).toBe(200)
+    expect(again.json.data).toMatchObject({ text: `heard lecture-2.wav (${WAV_2.length} bytes) in auto`, cached: false })
+    const againText = again.json.data.text as string
+    const replaced = await api(h, token, 'PATCH', `/api/companion/items/${recId}`, {
+      meta: { ...reopened.json.data.meta, duration_s: 42, transcribed_s: 42, transcript: [{ start: 0, end: 42, text: againText }] },
+      preview: againText,
+    })
+    expect(replaced.status, replaced.text).toBe(200)
+    const after = (await api(h, token, 'GET', `/api/companion/items/${recId}`)).json.data
+    expect(after.meta.transcript).toEqual([{ start: 0, end: 42, text: againText }])
+    expect(after.preview).toBe(againText)
+    const hitNew = await api(h, token, 'GET', '/api/search?q=auto')
+    expect(JSON.stringify(hitNew.json.data.groups)).toContain('Biology lecture recording')
+    const hitOldGone = await api(h, token, 'GET', '/api/search?q=thylakoid')
+    expect(JSON.stringify(hitOldGone.json.data.groups)).not.toContain('Biology lecture recording')
   })
 
   it('AC-AI-14 (DEV-123 promoted): coach and role-play dialogue use the configured text model and return their shapes', async () => {
@@ -820,6 +864,25 @@ describe('AC-HOST-11 README "Not here" checklist probes on current main', () => 
     for (const path of ['/api/companion/classes', '/api/companion/orgs', '/api/companion/teams']) {
       expect((await api(h, token, 'GET', path)).status, path).toBe(404)
     }
+
+    // Share-link lifecycle (DEV-124): public read-only card without a session; joining is refused; rotate kills the
+    // old code; revoke kills the new one.
+    const code = share.json.data.code as string
+    const sharedId = share.json.data.id as string
+    const publicCard = await call(h.base, 'GET', `/api/public/shares/${code}`)
+    expect(publicCard.status, publicCard.text).toBe(200)
+    expect(publicCard.json.data).toMatchObject({ code, read_only: true, members: 1 })
+    expect(publicCard.json.data.course.title).toBe('M5 Course')
+    const join = await api(h, token, 'POST', `/api/companion/shares/join/${code}`, {})
+    expect(join.status).toBe(403)
+    expect(join.json).toMatchObject({ code: 'single_user' })
+    const rotated = await api(h, token, 'POST', `/api/companion/shares/${sharedId}/code`, {})
+    expect(rotated.status, rotated.text).toBe(200)
+    expect(rotated.json.data.code).not.toBe(code)
+    expect((await call(h.base, 'GET', `/api/public/shares/${code}`)).status).toBe(404)
+    expect((await call(h.base, 'GET', `/api/public/shares/${rotated.json.data.code}`)).status).toBe(200)
+    expect((await api(h, token, 'DELETE', `/api/companion/shares/${sharedId}`)).status).toBe(204)
+    expect((await call(h.base, 'GET', `/api/public/shares/${rotated.json.data.code}`)).status).toBe(404)
   })
 })
 
