@@ -1,0 +1,53 @@
+--- authenticated ---
+GET /auth/me -> 200 {"user":{"id":1,"name":"Operator","email":"","has_password":false,"locale":"en","avatar_url":null,"preferences":{},"current_organization_id":1},"organization":{"id":1,"name":"This 
+GET /companion/usage -> 200 {"data":{"plan":"local","plan_ai":true,"own_key":true,"self_hosted":true,"session_hours":24,"session":{"percent":0,"resets_at":"2026-12-26T00:00:00.000Z"},"week":{"percent":0,"rese
+GET /allowance -> 200 {"data":{"lessons":{"meter":"node_expansion","metered":false,"plan_limit":null,"plan_used":0,"plan_remaining":0,"topup_remaining":0,"remaining":null,"percent_used":0,"unmetered":tr
+GET /notifications -> 200 {"data":[{"id":2,"type":"reviews.due","title":"Flashcards are due today","body":"5 cards to review · about 4 min","payload":{"date":"2026-12-25","cards":5,"minutes":4,"href":"/app/
+GET /companion/spending -> 200 {"data":{"today_usd":0,"caps":{"run_usd":1,"day_usd":2},"day_resets":"midnight UTC","courses":[],"recent":[],"building_from_folder":false}}
+GET /companion/bootstrap -> 200 {"data":{"goals":[{"title":"Learning how to learn","kind":"self","starts_on":"2026-12-25","ends_on":"2027-01-07","weeks":null,"breaks":null,"exam_period":null,"finish_kind":"date",
+GET /companion/subjects/e6ccfb42-c011-42aa-b7fc-478b26545c65 -> 200 {"data":{"goal_id":null,"title":"M5 probe course","code":null,"color":"c8","icon":null,"lecturer":null,"source":"manual","source_ref":null,"source_url":null,"format":"path","genera
+POST /companion/subjects/e6ccfb42-c011-42aa-b7fc-478b26545c65/share -> 404 {"message":"Not found."}
+GET /companion/subjects/e6ccfb42-c011-42aa-b7fc-478b26545c65/share -> 404 {"message":"Not found."}
+POST /companion/subjects/e6ccfb42-c011-42aa-b7fc-478b26545c65/logo -> 404 {"message":"Not found."}
+GET /companion/subjects/e6ccfb42-c011-42aa-b7fc-478b26545c65/logo -> 404 {"message":"Not found."}
+GET /companion/shares/00000000-0000-4000-8000-000000000001 -> 404 {"message":"Not found."}
+POST /companion/shares/00000000-0000-4000-8000-000000000001/code -> 404 {"message":"Not found."}
+POST /companion/shares/join/abc123 -> 404 {"message":"Not found."}
+DELETE /companion/shares/00000000-0000-4000-8000-000000000001/membership -> 404 {"message":"Not found."}
+POST /companion/shares/00000000-0000-4000-8000-000000000001/items -> 404 {"message":"Not found."}
+POST /companion/shares/00000000-0000-4000-8000-000000000001/cards -> 404 {"message":"Not found."}
+GET /companion/orgs -> 404 {"message":"Not found."}
+GET /organizations -> 404 {"message":"Not found."}
+GET /companion/organizations -> 404 {"message":"Not found."}
+GET /companion/classes -> 404 {"message":"Not found."}
+GET /companion/teams -> 404 {"message":"Not found."}
+GET /companion/plan -> 404 {"message":"Not found."}
+GET /companion/billing -> 404 {"message":"Not found."}
+GET /companion/credits -> 404 {"message":"Not found."}
+GET /companion/subscription -> 404 {"message":"Not found."}
+GET /companion/orders -> 404 {"message":"Not found."}
+GET /companion/invoices -> 404 {"message":"Not found."}
+POST /companion/checkout -> 404 {"message":"Not found."}
+POST /notifications/1/read -> 200 {"data":{"id":1,"type":"plan.ready","title":"Today's plan is ready","body":"2 tasks · about 19 min","payload":{"date":"2026-12-25","tasks":2,"minutes":19,"href":"/app"},"read_at":"
+--- signed out ---
+GET /public/shares/abc123 -> 401 {"message":"Sign in to continue."}
+GET /public/shares/00000000-0000-4000-8000-000000000001 -> 401 {"message":"Sign in to continue."}
+GET /companion/shares/00000000-0000-4000-8000-000000000001 -> 401 {"message":"Sign in to continue."}
+POST /companion/shares/join/abc123 -> 401 {"message":"Sign in to continue."}
+GET /companion/items/00000000-0000-4000-8000-000000000002 -> 401 {"message":"Sign in to continue."}
+GET /companion/subjects/e6ccfb42-c011-42aa-b7fc-478b26545c65 -> 401 {"message":"Sign in to continue."}
+--- spa page routes (HTTP status only; SPA fallback) ---
+GET /shared/abc123 (anon) -> 200 text/html; charset=utf-8
+GET /shared/abc123 (authed) -> 200 text/html; charset=utf-8
+GET /join/abc123 (anon) -> 200 text/html; charset=utf-8
+GET /join/abc123 (authed) -> 200 text/html; charset=utf-8
+GET /app/class/00000000-0000-4000-8000-000000000001 (anon) -> 200 text/html; charset=utf-8
+GET /app/class/00000000-0000-4000-8000-000000000001 (authed) -> 200 text/html; charset=utf-8
+GET /app/settings?section=team (anon) -> 200 text/html; charset=utf-8
+GET /app/settings?section=team (authed) -> 200 text/html; charset=utf-8
+GET /app/settings?section=plan (anon) -> 200 text/html; charset=utf-8
+GET /app/settings?section=plan (authed) -> 200 text/html; charset=utf-8
+GET /p/operator/m5-probe-course (anon) -> 200 text/html; charset=utf-8
+GET /p/operator/m5-probe-course (authed) -> 200 text/html; charset=utf-8
+GET /app/p/00000000-0000-4000-8000-000000000002 (anon) -> 200 text/html; charset=utf-8
+GET /app/p/00000000-0000-4000-8000-000000000002 (authed) -> 200 text/html; charset=utf-8
