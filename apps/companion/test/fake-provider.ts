@@ -12,7 +12,7 @@ export interface FakeReply {
   status?: number
   /** Sent as the error body's `error.message` (default "fake failure"). */
   error?: string
-  /** Waits between pieces, to leave time to stop it or see `making`. */
+  /** Waits before a non-streamed answer, or between streamed pieces, to leave time to see or interrupt it. */
   delayMs?: number
   /** Sent first, as a reasoning model's thinking. */
   thinking?: string[]
@@ -103,6 +103,7 @@ export async function fakeProvider(reply: (body: any) => FakeReply, routes: Fake
       const out = reply(body)
       if (out.status) return sendError(out.status, out.error ?? 'fake failure')
       if (!body.stream) {
+        if (out.delayMs) await new Promise((r) => setTimeout(r, out.delayMs))
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ choices: [{ message: { content: (out.pieces ?? []).join('') }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 8 } }))
         return
