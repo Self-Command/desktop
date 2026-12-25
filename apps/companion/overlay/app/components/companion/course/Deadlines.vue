@@ -25,7 +25,7 @@ import { runningGrade } from '~/companion/grades'
  *    the heading, because "how am I doing in this course" is the question.
  *    A grade that readiness predicted says what it predicted beside it.
  *  - At the foot, one quiet line to take the same rows away, as a
- *    spreadsheet or a CSV.
+ *    spreadsheet, a CSV or a calendar file.
  *
  * Nothing here is new data; it is the deadline rows, said plainly. Empty, it
  * says where dates come from and offers the one way to add one by hand:
@@ -329,7 +329,7 @@ function actionsFor(d: Deadline): MenuAction[] {
       </ul>
     </section>
 
-    <!-- Exports: the same rows, for a spreadsheet of the learner's own. -->
+    <!-- Exports: the same rows, for a spreadsheet or calendar of the learner's own. -->
     <p
       v-if="deadlines.length"
       class="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[14px] text-text-muted"
@@ -348,6 +348,13 @@ function actionsFor(d: Deadline): MenuAction[] {
         @click="exp.deadlinesCsv(subject.id)"
       >
         CSV
+      </button>
+      <button
+        type="button"
+        class="cursor-pointer font-medium text-text-soft hover:text-text hover:underline"
+        @click="exp.calendar(subject.id)"
+      >
+        {{ t('selfhosted.m4.export.calendarShort') }}
       </button>
     </p>
 

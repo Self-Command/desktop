@@ -1,29 +1,29 @@
 
- RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-87-4e8f03347a3e/workdir/desktop/apps/web
+ RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-106-7262365e19f8/workdir/desktop/apps/web
 
- ✓ test/m4b-acceptance.test.ts > AC-SET-12 settings → Usage shows the real ledger > usage reports the ledger spend that Spending already shows 463ms
- ✓ test/m4b-acceptance.test.ts > AC-SET-11 custom OpenAI-compatible provider > refuses the official bilimind provider and never echoes a full key 419ms
- ✓ test/m4b-acceptance.test.ts > AC-SET-11 custom OpenAI-compatible provider > accepts a custom base URL, fast/smart models and routes later requests to that endpoint 479ms
- ✓ test/m4b-acceptance.test.ts > AC-HOST-04 calendar subscription feed > a feed link can be made, returns valid ICS with courses/deadlines/plan, reflects changes, and rotates to invalidate the old link 440ms
- ✓ test/m4b-acceptance.test.ts > AC-EXP-07 / AC-DATA-10 / AC-SET-09 in-app delete-all and /api/data/* rules > validates the delete confirmation, reports /api/data/status and refuses a concurrent data operation with 409 1513ms
- ✓ test/m4b-acceptance.test.ts > AC-EXP-07 / AC-DATA-10 / AC-SET-09 in-app delete-all and /api/data/* rules > delete-all removes business data, files, settings, keys and server backups with no leftovers and keeps sign-in 1161ms
- ✓ test/m4b-acceptance.test.ts > AC-DATA-04 uploaded files persist across reload, re-login, restart and storage move > keeps uploads downloadable with Range support after a host restart and after copying the data root 859ms
- ✓ test/m4b-acceptance.test.ts > AC-DATA-06 / AC-HOST-03 / AC-EXP-06 server backup and restore > same environment: backup -> mutate -> restore brings back rows, files, settings, prefs, keys and caps 2972ms
- ✓ test/m4b-acceptance.test.ts > AC-DATA-06 / AC-HOST-03 / AC-EXP-06 server backup and restore > fresh environment: an --include-secrets backup restores into a new data root with the same state 3487ms
- ✓ test/m4b-acceptance.test.ts > AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and restore (/api/data/*) > settings full backup: POST /api/data/backup → 202 job → download zip with manifest, DB, files and config; no secrets by default 1115ms
- ✓ test/m4b-acceptance.test.ts > AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and restore (/api/data/*) > include_secrets adds auth.json and keys.json but never master.key 1338ms
- ✓ test/m4b-acceptance.test.ts > AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and restore (/api/data/*) > restores by backup_id in the same environment and by raw zip in a fresh environment, keeping the session 2623ms
- ✓ test/m4b-acceptance.test.ts > AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and restore (/api/data/*) > rejects a non-zip and a hash-mismatched archive as failed jobs without touching live data 806ms
- ✓ test/m4b-acceptance.test.ts > AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and restore (/api/data/*) > a backup that cannot write returns a storage_* envelope, leaves no partial archive, and retries cleanly 775ms
- ✓ test/m4b-acceptance.test.ts > AC-DATA-08 storage write failure > a failed file write returns an error (not success), leaves no row behind, and a retry succeeds 487ms
- ✓ test/m4b-acceptance.test.ts > AC-SET-01 profile and preferences > saves name, locale, companion preferences, timezone/date format and reading settings across a restart 613ms
- ✓ test/m4b-acceptance.test.ts > AC-SET-01 profile and preferences > ignores avatar_url and keeps the initials-only profile (DEV-107 R6b) 341ms
- ✓ test/m4b-acceptance.test.ts > AC-SET-10 preference switches change behaviour > "Make me try first" changes the assistant grounding and "Share my results" sends nothing anywhere 514ms
- ✓ test/m4b-acceptance.test.ts > AC-DATA-07 upgrade path > reopens the database on restart, runs the legacy goal normalisation, and keeps the documented rollback scripts 682ms
- ✓ test/m4b-acceptance.test.ts > AC-DATA-07 upgrade path > migrates an unversioned data root to schema v1 with a pre-migration snapshot, and rolls back a failed v2 migration 1098ms
+ ✓ test/m4b-acceptance.test.ts > AC-SET-12 settings → Usage shows the real ledger > usage reports the ledger spend that Spending already shows 369ms
+ ✓ test/m4b-acceptance.test.ts > AC-SET-11 custom OpenAI-compatible provider > refuses the official bilimind provider and never echoes a full key 298ms
+ ✓ test/m4b-acceptance.test.ts > AC-SET-11 custom OpenAI-compatible provider > accepts a custom base URL, fast/smart models and routes later requests to that endpoint 329ms
+ ✓ test/m4b-acceptance.test.ts > AC-HOST-04 calendar subscription feed > a feed link can be made, returns valid ICS with courses/deadlines/plan, reflects changes, and rotates to invalidate the old link 314ms
+ ✓ test/m4b-acceptance.test.ts > AC-EXP-07 / AC-DATA-10 / AC-SET-09 in-app delete-all and /api/data/* rules > validates the delete confirmation, reports /api/data/status and refuses a concurrent data operation with 409 1169ms
+ ✓ test/m4b-acceptance.test.ts > AC-EXP-07 / AC-DATA-10 / AC-SET-09 in-app delete-all and /api/data/* rules > delete-all removes business data, files, settings, keys and server backups with no leftovers and keeps sign-in 587ms
+ ✓ test/m4b-acceptance.test.ts > AC-DATA-04 uploaded files persist across reload, re-login, restart and storage move > keeps uploads downloadable with Range support after a host restart and after copying the data root 992ms
+ ✓ test/m4b-acceptance.test.ts > AC-DATA-06 / AC-HOST-03 / AC-EXP-06 server backup and restore > same environment: backup -> mutate -> restore brings back rows, files, settings, prefs, keys and caps 3795ms
+ ✓ test/m4b-acceptance.test.ts > AC-DATA-06 / AC-HOST-03 / AC-EXP-06 server backup and restore > fresh environment: an --include-secrets backup restores into a new data root with the same state 4018ms
+ ✓ test/m4b-acceptance.test.ts > AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and restore (/api/data/*) > settings full backup: POST /api/data/backup → 202 job → download zip with manifest, DB, files and config; no secrets by default 987ms
+ ✓ test/m4b-acceptance.test.ts > AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and restore (/api/data/*) > include_secrets adds auth.json and keys.json but never master.key 1067ms
+ ✓ test/m4b-acceptance.test.ts > AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and restore (/api/data/*) > restores by backup_id in the same environment and by raw zip in a fresh environment, keeping the session 2061ms
+ ✓ test/m4b-acceptance.test.ts > AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and restore (/api/data/*) > rejects a non-zip and a hash-mismatched archive as failed jobs without touching live data 1009ms
+ ✓ test/m4b-acceptance.test.ts > AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and restore (/api/data/*) > a backup that cannot write returns a storage_* envelope, leaves no partial archive, and retries cleanly 618ms
+ ✓ test/m4b-acceptance.test.ts > AC-DATA-08 storage write failure > a failed file write returns an error (not success), leaves no row behind, and a retry succeeds 682ms
+ ✓ test/m4b-acceptance.test.ts > AC-SET-01 profile and preferences > saves name, locale, companion preferences, timezone/date format and reading settings across a restart 709ms
+ ✓ test/m4b-acceptance.test.ts > AC-SET-01 profile and preferences > refuses a non-null avatar_url with 422 and keeps the initials-only profile (DEV-107 R6b/R6c) 374ms
+ ✓ test/m4b-acceptance.test.ts > AC-SET-10 preference switches change behaviour > "Make me try first" changes the assistant grounding and "Share my results" sends nothing anywhere 569ms
+ ✓ test/m4b-acceptance.test.ts > AC-DATA-07 upgrade path > reopens the database on restart, runs the legacy goal normalisation, and keeps the documented rollback scripts 719ms
+ ✓ test/m4b-acceptance.test.ts > AC-DATA-07 upgrade path > migrates an unversioned data root to schema v1 with a pre-migration snapshot, and rolls back a failed v2 migration 1086ms
 
  Test Files  1 passed (1)
       Tests  20 passed (20)
-   Start at  05:25:23
-   Duration  27.26s (tests 82%, transform 10%, import 9%)
+   Start at  08:28:08
+   Duration  26.28s (tests 83%, import 11%, transform 5%)
 
