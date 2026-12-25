@@ -1,0 +1,12 @@
+date: 2026-12-25T01:26:18Z
+branch: agent/filter/9db168775a08
+head: fd57b85ce16ee4363f15d3c271ded065042cf805
+origin/main: fd57b85ce16ee4363f15d3c271ded065042cf805
+node: v24.22.2
+pnpm: 10.18.1
+dist/main.cjs: 5228948 bytes
+dist/folder-worker.cjs: 5593044 bytes
+spa: apps/companion/spa/200.html
+fd57b85 test(qa): flip M4-A search guards to the official global search (DEV-99) (#99)
+6ba6549 feat(companion): add offline course page and calendar .ics export entries (DEV-106) (#98)
+53723f9 test(qa): M3-B final verification report, timezone-safe date helper and D-15 guard (DEV-80) (#58)
