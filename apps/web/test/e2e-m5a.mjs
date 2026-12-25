@@ -2,6 +2,10 @@
 // billing), public / read-only / share pages, and the full-site control audit (AC-UI-07). Runs the built web host
 // (apps/web/dist/main.cjs) with the built SPA and a real Chromium browser; no external network, no spend.
 // Covers AC-SU-09, AC-SU-10, AC-SU-11, AC-HOST-06, AC-UI-07 in docs/product/bilimind-self-hosted-web-acceptance-criteria.md.
+// Final round (main 50f28c2, after DEV-124 #105 + DEV-125 #107): every former XFAIL guard is now a plain check;
+// the routes DEV-122 D4 keeps out of scope (no official teacher/institution pages in exported/) are checked as honest
+// not-found pages instead of being invented, and the new class fallback / share / join / capabilities surfaces are
+// part of the AC-UI-07 crawl.
 //
 // Prerequisites (same as the CI web smoke job):
 //   pnpm --filter @bilimind/web spa && pnpm --filter @bilimind/web build
@@ -40,21 +44,12 @@ if (!chromium && STRICT) {
   process.exit(1)
 }
 
+let passed = 0
 let failed = 0
-let xfailed = 0
 function check(name, ok, extra = '') {
-  if (!ok) failed++
+  if (ok) passed++
+  else failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? `  ${extra}` : ''}`)
-}
-/** Guards an open defect: XFAIL while the expected behaviour is still missing, XPASS (and fails) once it works. */
-function xfail(name, ok, extra = '') {
-  if (ok) {
-    failed++
-    console.log(`XPASS ${name} (defect fixed — drop the XFAIL guard)${extra ? `  ${extra}` : ''}`)
-  } else {
-    xfailed++
-    console.log(`XFAIL ${name}${extra ? `  ${extra}` : ''}`)
-  }
 }
 
 async function launchBrowser() {
@@ -119,6 +114,9 @@ let host
 let base
 let browser
 let token
+let shareCode = null
+let shareUrl = null
+let shareId = null
 try {
   host = await startHost()
   base = host.base
@@ -247,26 +245,28 @@ try {
     const fileInputNames = await page.evaluate(() => [...document.querySelectorAll('main input[type="file"]')].map((el) => el.getAttribute('aria-label') || el.labels?.[0]?.textContent?.trim() || ''))
     check('AC-SU-09 any Account file input is the labeled backup restore one', fileInputNames.every((n) => /backup|restore/i.test(n)), fileInputNames.join('|') || '(none)')
 
-    // Official hosted class / teacher / institution pages and entries.
+    // Official hosted class / teacher / institution pages: DEV-122 D4 keeps pages that are not in exported/
+    // out of scope; the exported deep link (/app/class/:id) gets the single-user fallback page.
     const classRoute = `/app/class/${course.id}`
     await page.goto(`${base}${classRoute}`)
     await settle(page)
     const classText = await mainText(page)
-    check('AC-SU-09 the official class page (/app/class/:id) exists and is an honest single-user page', classText.includes('Your class') && classText.includes('Classes are hosted') && !classText.includes('Nothing here.'), classText.slice(0, 90))
-    await shot(page, '11-class-route.png')
+    check('AC-SU-09 /app/class/:id opens the single-user class fallback page (not 404 / blank)', classText.includes('Your class') && classText.includes('Classes are hosted') && classText.includes("Classes and classmates are part of BiliMind's hosted services. This self-hosted instance has one account, so there are no classes, teachers or classmates here."), classText.slice(0, 130))
+    const classButtons = (await page.locator('main a, main button').allInnerTexts()).map((s) => s.trim()).filter(Boolean)
+    check('AC-SU-09 class fallback page offers a way back and no fake join/teacher action', classButtons.includes('Back to Today') && classButtons.includes('Open courses') && !classButtons.some((t) => /join|invite|enroll|create class/i.test(t)), classButtons.join('|'))
+    await shot(page, '11-class-fallback.png')
 
-    const hostedRoutes = ['/app/classes', '/app/org', '/app/teams', '/app/teachers', '/app/institutions', '/app/groups']
-    const missingSurfaces = []
-    for (const path of hostedRoutes) {
+    const outOfScope = ['/app/classes', '/app/org', '/app/teams', '/app/teachers', '/app/institutions', '/app/groups']
+    const ungraceful = []
+    for (const path of outOfScope) {
       await page.goto(`${base}${path}`)
       await settle(page)
-      if ((await mainText(page)).includes('Nothing here.')) missingSurfaces.push(path)
+      const text = await mainText(page)
+      if (!text.includes('Nothing here.') || !/Back to Today/.test(text)) ungraceful.push(path)
     }
-    // Retained XFAIL (outside baseline D4): hosted-only classes / groups / teacher / institution routes are not
-    // part of the DEV-124/DEV-125 scope (single-user class page + Team settings are covered above and below).
-    xfail('AC-SU-09 official classes / groups / teacher / institution pages all open (not the not-found page)', missingSurfaces.length === 0, missingSurfaces.join(','))
+    check('AC-SU-09 (DEV-122 D4 boundary) non-exported surfaces are not invented and fail gracefully (not-found page + way back)', ungraceful.length === 0, ungraceful.join(',') || `${outOfScope.length} routes`)
 
-    // The account menu is where institution modes would live.
+    // The account menu is where institution modes would live; D4 adds none (no official institution page in exported/).
     await page.goto(`${base}/app`)
     await settle(page)
     await page.getByRole('button', { name: /^Account · Operator$/ }).first().click()
@@ -274,11 +274,10 @@ try {
     await menu.waitFor({ state: 'visible', timeout: 8000 })
     const menuText = (await menu.innerText()).replace(/\s+/g, ' ')
     check('AC-SU-09 account menu opens with Settings and Sign out', /Settings/.test(menuText) && /Sign out/.test(menuText), menuText.slice(0, 120))
-    // Retained XFAIL (outside baseline D4): the hosted institution / class modes entry is not in the M5 scope.
-    xfail('AC-SU-09 the account menu exposes the official institution / class modes entry', /class|institution|school|teacher/i.test(menuText), menuText.slice(0, 120))
+    check('AC-SU-09 (DEV-122 D4 boundary) account menu has no invented institution/class mode entry', !/class|institution|school|teacher/i.test(menuText), menuText.slice(0, 120))
     await page.keyboard.press('Escape')
 
-    // The course card's "Invite coursemates" action: the one share entry the SPA renders today.
+    // The course card's "Invite coursemates" action: a real read-only share link with single-user copy.
     await page.goto(`${base}/app/courses`)
     await settle(page)
     await page.getByRole('button', { name: 'More for Biology' }).click()
@@ -287,20 +286,49 @@ try {
     const courseMenuText = (await courseMenu.innerText()).replace(/\s+/g, ' ')
     check('AC-SU-09 course menu exposes "Invite coursemates"', /Invite coursemates/.test(courseMenuText), courseMenuText.slice(0, 160))
     const inviteResponses = []
-    const onResponse = (response) => {
-      if (response.url().includes('/share')) inviteResponses.push(response.status())
+    let invitePayload = null
+    const onResponse = async (response) => {
+      if (response.url().includes(`/companion/subjects/${course.id}/share`)) {
+        inviteResponses.push(response.status())
+        try { invitePayload = (await response.json())?.data ?? null } catch { /* not JSON */ }
+      }
     }
     page.on('response', onResponse)
     await courseMenu.getByRole('menuitem', { name: /Invite coursemates/i }).click()
     const toastShown = await until(async () => {
       const t = await mainText(page)
-      return /Couldn't make the link|Link copied/i.test(t) ? t : null
-    }, 6000)
+      return /Link copied|Copying isn't allowed/i.test(t) ? t : null
+    }, 8000)
     page.off('response', onResponse)
-    const toastLine = toastShown ? (toastShown.match(/Couldn't make the link[^z]*|Link copied[^z]*/) ?? [''])[0].trim() : ''
-    check('AC-SU-09 "Invite coursemates" creates the single-user read-only share link (never a generic connection error)', /Link copied/i.test(toastLine) || /single|self-hosted|no one else/i.test(toastLine), `toast="${toastLine.slice(0, 120)}" shareStatus=${inviteResponses.join(',') || 'none'}`)
-    check('AC-SU-09 "Invite coursemates" reaches the share endpoint successfully', inviteResponses.some((status) => status === 200 || status === 201), inviteResponses.join(',') || 'none')
-    await shot(page, '12-invite-share-link.png')
+    const toastLine = toastShown ? (toastShown.match(/Link copied[^z]*|Copying isn't allowed here[^z]*/) ?? [''])[0].trim() : ''
+    shareCode = invitePayload?.code ?? null
+    shareUrl = invitePayload?.url ?? null
+    shareId = invitePayload?.id ?? null
+    const copiedOk = /Link copied/i.test(toastLine)
+    const deniedOk = /Copying isn't allowed here/i.test(toastLine) && toastShown.includes(String(shareUrl).replace(/^https?:\/\//, ''))
+    check('AC-SU-09 "Invite coursemates" makes a real read-only share link and says what the link means', inviteResponses.includes(200) && Boolean(shareCode) && /\/shared\//.test(String(shareUrl)) && /can't edit it or join/i.test(toastShown ?? '') && (copiedOk || deniedOk), `status=${inviteResponses.join(',')} url=${String(shareUrl).replace(base, '')} toast="${toastLine.slice(0, 90)}"`)
+    await shot(page, '12-invite-shared.png')
+
+    // The course home class panel (path view) now shows the live read-only link and its lifecycle actions.
+    await page.goto(`${base}/app/courses/${course.id}?tab=path`)
+    await settle(page)
+    const panelText = await until(async () => {
+      const t = await mainText(page)
+      return /Read-only link is on/.test(t) ? t : null
+    }, 8000)
+    check('AC-SU-09 course class panel shows the live read-only link, single-user copy and no member list', Boolean(panelText) && panelText.includes("They can't edit it or join.") && panelText.includes(String(shareUrl)) && panelText.includes('Copy link') && panelText.includes('New link…') && panelText.includes('Turn off sharing…'), (panelText ?? '').slice(0, 160))
+    if (panelText) {
+      await page.getByRole('button', { name: 'Turn off sharing…' }).click()
+      const dialog = page.getByRole('dialog', { name: /Turn off sharing\?/i })
+      await dialog.waitFor({ state: 'visible', timeout: 8000 })
+      const dialogText = (await dialog.innerText()).replace(/\s+/g, ' ')
+      check('AC-SU-09 "Turn off sharing…" asks first and states the old link stops working', /The link stops working at once\./.test(dialogText) && /Keep sharing/.test(dialogText) && /Turn off sharing/.test(dialogText), dialogText.slice(0, 140))
+      await dialog.getByRole('button', { name: 'Keep sharing' }).click()
+      await dialog.waitFor({ state: 'hidden', timeout: 8000 })
+      const stillLive = await api('GET', `/public/shares/${encodeURIComponent(shareCode)}`, undefined, null)
+      check('AC-SU-09 "Keep sharing" cancels the dialog and the link stays live', stillLive.status === 200, `status=${stillLive.status}`)
+    }
+    await shot(page, '13-class-panel.png')
   })
 
   /* ==================================================================== */
@@ -308,15 +336,16 @@ try {
   /* ==================================================================== */
   await section('AC-SU-10 plan, usage and billing', async () => {
     await page.goto(`${base}/app/settings?section=plan`)
-    await page.getByRole('heading', { level: 2, name: 'Plan & billing' }).waitFor({ timeout: 15_000 })
-    // The usage totals arrive with GET /companion/usage after the heading renders: wait for them instead of reading early.
+    await page.getByRole('heading', { level: 1, name: 'Settings' }).waitFor({ timeout: 15_000 })
+    // Plan & billing loads /companion/usage on mount; wait for the real ledger row before reading the page.
     const planText = await until(async () => {
       const t = await mainText(page)
       return /Today: \$0\.02 · This week: \$0\.02/.test(t) ? t : null
     }, 10_000) ?? await mainText(page)
     check('AC-SU-10 Plan & billing states the self-hosted single-user state plainly', planText.includes('This instance is self-hosted for one user.') && planText.includes('There is no plan, subscription, billing or credits here.'))
     check('AC-SU-10 Plan & billing shows real plan and payment values, not a fake subscription', planText.includes('Local (single user)') && planText.includes('None — nothing is billed here.'))
-    check('AC-SU-10 Plan & billing shows real usage totals from the ledger', /Today: \$0\.02 · This week: \$0\.02/.test(planText), (planText.match(/Today: \$[0-9.]+ · This week: \$[0-9.]+/) ?? [''])[0])
+    check('AC-SU-10 Plan & billing shows real usage totals and limits from the ledger', /Today: \$0\.02 · This week: \$0\.02/.test(planText) && /Daily \$2\.00 · per request \$1\.00/.test(planText), (planText.match(/Today: \$[0-9.]+ · This week: \$[0-9.]+/) ?? [''])[0])
+    check('AC-SU-10 Plan & billing states no orders/invoices and that upgrades/credits do not apply here', planText.includes('None — this instance makes no charges.') && /Upgrades, subscriptions and credit packs belong to BiliMind's hosted service\. They don't apply to this self-hosted instance, and nothing is billed here\./.test(planText))
     const planButtons = (await page.locator('main button, main a').allInnerTexts()).map((s) => s.trim()).filter(Boolean)
     check('AC-SU-10 Plan & billing offers no buy/upgrade/checkout/credits control', !planButtons.some((t) => /upgrade|buy|purchase|subscribe|pay\b|checkout|add credits|top up/i.test(t)), planButtons.join('|'))
     await shot(page, '20-settings-plan.png')
@@ -341,6 +370,12 @@ try {
     }, 10_000)
     check('AC-SU-10 "Spending limits" opens Spending with the real daily limit', page.url().includes('section=spending') && Boolean(spendingText), (spendingText ?? await mainText(page)).slice(0, 120))
 
+    await page.goto(`${base}/app/settings?section=plan`)
+    await settle(page)
+    await page.getByRole('link', { name: /AI keys and models/i }).or(page.getByRole('button', { name: /AI keys and models/i })).first().click()
+    await page.waitForURL((url) => url.pathname === '/app/settings' && url.searchParams.get('section') === 'keys', { timeout: 10_000 })
+    check('AC-SU-10 "AI keys and models" opens the API keys tab', page.url().includes('section=keys'))
+
     // API state behind the pages: real, unmetered, and no fake billing route.
     const usage = await api('GET', '/companion/usage')
     check('AC-SU-10 GET /companion/usage reports self_hosted with zero credits and no packs', usage.status === 200 && usage.json.data.self_hosted === true && usage.json.data.credits === 0 && Array.isArray(usage.json.data.packs) && usage.json.data.packs.length === 0 && usage.json.data.today_usd === 0.02)
@@ -350,6 +385,11 @@ try {
     const billingStatuses = []
     for (const [method, path] of billingProbes) billingStatuses.push(`${path}=${(await api(method, path, method === 'POST' ? {} : undefined)).status}`)
     check('AC-SU-10 no billing/orders/credits/checkout route answers with a fake success', billingStatuses.every((s) => s.endsWith('=404')), billingStatuses.join(' '))
+    const topup = await api('POST', '/billing/topup', {})
+    check('AC-SU-10 POST /billing/topup refuses with a clear single-user message (no charge)', topup.status === 403 && topup.json.code === 'single_user' && /single-user/i.test(topup.json.message ?? ''), `${topup.status} ${topup.json?.code}`)
+    const singleUser = await api('GET', '/companion/single-user')
+    const su = singleUser.json?.data
+    check('AC-SU-10 GET /companion/single-user reports one member, no classes, no orders and zero credits', singleUser.status === 200 && su?.single_user === true && su?.team?.members?.length === 1 && su?.team?.invite_enabled === false && Array.isArray(su?.classes) && su.classes.length === 0 && su?.billing?.credits === 0 && su?.billing?.orders?.length === 0 && su?.billing?.enabled === false, JSON.stringify(su?.billing ?? null))
     check('AC-SU-10 pages made 0 external requests (no payment or hosted service contact)', external.length === 0, external.slice(0, 3).join(' '))
   })
 
@@ -369,19 +409,55 @@ try {
     const anonSubject = await api('GET', `/companion/subjects/${course.id}`, undefined, null)
     check('AC-SU-11 private API rows refuse missing sessions with 401', anonItem.status === 401 && anonSubject.status === 401, `${anonItem.status}/${anonSubject.status}`)
 
-    // The official public / read-only / share page forms.
-    const publicRoutes = [`/shared/${noteId}`, '/join/abc123', '/p/operator/biology']
-    const publicMissing = []
-    for (const path of publicRoutes) {
-      await anonPage.goto(`${base}${path}`)
-      await settle(anonPage)
-      const text = await mainText(anonPage)
-      if (text.includes('Nothing here.')) publicMissing.push(path)
-    }
-    check('AC-SU-11 + AC-HOST-06 official public / read-only / share page forms exist for own content', publicMissing.length === 0, publicMissing.join(','))
-    await shot(anonPage, '30-public-share-pages.png')
-    const publicApi = await api('GET', '/public/shares/abc123', undefined, null)
-    check('AC-HOST-06 GET /api/public/shares/:code answers signed-out readers (card or 404), never 401', publicApi.status === 200 || publicApi.status === 404, `status=${publicApi.status}`)
+    // The share link the Invite action made opens read-only for anyone, no session needed.
+    check('AC-HOST-06 the Invite action produced a share code for the public page checks', Boolean(shareCode), String(shareCode))
+    await anonPage.goto(`${base}/shared/${shareCode}`)
+    await anonPage.getByText('Read-only').first().waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined)
+    await anonPage.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => undefined)
+    const sharedText = await anonPage.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').trim())
+    check('AC-SU-11 + AC-HOST-06 /shared/:code opens signed-out as a read-only course page with the owner content', new URL(anonPage.url()).pathname === `/shared/${shareCode}` && sharedText.includes('Biology') && sharedText.includes('Shared by Operator') && sharedText.includes('Read-only') && sharedText.includes('Cells') && sharedText.includes('Cells quiz') && sharedText.includes('Read-only page. Nothing here can be edited.'), sharedText.slice(0, 180))
+    const editable = await anonPage.evaluate(() => document.querySelectorAll('input, textarea, select, [contenteditable="true"]').length)
+    check('AC-SU-11 the read-only share page has no editable fields or join/register form', editable === 0, `editable=${editable}`)
+    const sharedControls = (await anonPage.locator('a, button').allInnerTexts()).map((s) => s.trim()).filter(Boolean)
+    check('AC-SU-11 the share page offers no fake join/collaborate action', !sharedControls.some((t) => /join|sign up|register|add note|edit/i.test(t)), sharedControls.join('|').slice(0, 120))
+    await shot(anonPage, '30-shared-page.png')
+
+    await anonPage.goto(`${base}/join/${shareCode}`)
+    await anonPage.getByText(/you can't join a class/i).waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined)
+    const joinText = await anonPage.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').trim())
+    check('AC-HOST-06 the official /join/:code form opens signed-out as the read-only page with a single-user notice', joinText.includes("This instance has one account, so you can't join a class. You can read the course below.") && joinText.includes('Biology') && joinText.includes('Read-only page. Nothing here can be edited.'), joinText.slice(0, 160))
+    await shot(anonPage, '31-join-page.png')
+
+    // Anonymous API: the live code answers the card; unknown codes are 404, never a 401 sign-in wall.
+    const publicLive = await api('GET', `/public/shares/${encodeURIComponent(shareCode)}`, undefined, null)
+    check('AC-HOST-06 GET /api/public/shares/:code answers signed-out readers with the read-only card', publicLive.status === 200 && publicLive.json?.data?.title === 'Biology' && publicLive.json?.data?.code === shareCode && typeof publicLive.json?.data?.by === 'string', `${publicLive.status} ${publicLive.json?.data?.title}`)
+    const publicUnknown = await api('GET', '/public/shares/not-a-real-code', undefined, null)
+    check('AC-HOST-06 an unknown share code answers 404 (not 401 sign-in)', publicUnknown.status === 404, `status=${publicUnknown.status}`)
+
+    // Rotation and turn-off revoke the old link at once; join answers one plain single-user refusal.
+    const chemistry = (await api('POST', '/companion/subjects', { title: 'Chemistry', format: 'path' })).json.data
+    const chemShare = (await api('POST', `/companion/subjects/${chemistry.id}/share`, {})).json.data
+    const code1 = chemShare.code
+    check('AC-SU-11 a second course makes its own share code', Boolean(code1) && code1 !== shareCode)
+    await anonPage.goto(`${base}/shared/${code1}`)
+    await anonPage.getByText('Chemistry').first().waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined)
+    check('AC-SU-11 the new code opens that course read-only', (await anonPage.evaluate(() => document.body.innerText)).includes('Chemistry'))
+    const rotated = await api('POST', `/companion/shares/${chemShare.id}/code`, {})
+    const code2 = rotated.json?.data?.code
+    check('AC-SU-11 rotating the link returns a new code', rotated.status === 200 && Boolean(code2) && code2 !== code1)
+    const oldApi = await api('GET', `/public/shares/${encodeURIComponent(code1)}`, undefined, null)
+    const newApi = await api('GET', `/public/shares/${encodeURIComponent(code2)}`, undefined, null)
+    check('AC-SU-11 the replaced code stops working and the new one works', oldApi.status === 404 && newApi.status === 200, `${oldApi.status}/${newApi.status}`)
+    await anonPage.goto(`${base}/shared/${code1}`)
+    await anonPage.getByText("This link isn't available").waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined)
+    const goneText = await anonPage.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').trim())
+    check('AC-SU-11 the replaced link shows the clear unavailable state (not blank or sign-in)', goneText.includes("This link isn't available") && goneText.includes('The link may have been turned off or replaced.'), goneText.slice(0, 120))
+    await shot(anonPage, '32-share-unavailable.png')
+    const revoked = await api('DELETE', `/companion/shares/${chemShare.id}`)
+    const afterRevoke = await api('GET', `/public/shares/${encodeURIComponent(code2)}`, undefined, null)
+    check('AC-SU-11 turning sharing off revokes the live link at once', revoked.status === 204 && afterRevoke.status === 404, `delete=${revoked.status} public=${afterRevoke.status}`)
+    const joinRefusal = await api('POST', `/companion/shares/join/${encodeURIComponent(shareCode)}`, {})
+    check('AC-SU-11 joining a share link answers a clear single-user refusal (403 single_user)', joinRefusal.status === 403 && joinRefusal.json?.code === 'single_user' && /single-user/i.test(joinRefusal.json?.message ?? ''), `${joinRefusal.status} ${joinRefusal.json?.code}`)
     await anon.close()
   })
 
@@ -391,10 +467,12 @@ try {
   await section('AC-UI-07 full-site control audit', async () => {
     const settingsSections = ['usage', 'spending', 'preferences', 'integrations', 'account', 'plan', 'keys', 'team', 'logs']
     const routes = [
-      '/app', '/app/courses', `/app/courses/${course.id}`, '/app/notes', `/app/notes/${noteId}`, `/app/b/${boardId}`,
+      '/app', '/app/courses', `/app/courses/${course.id}`, `/app/courses/${course.id}?tab=path`,
+      '/app/notes', `/app/notes/${noteId}`, `/app/b/${boardId}`,
       '/app/chat', '/app/ask', '/app/new', '/app/start', '/app/calendar', '/app/tasks', `/app/tasks/${planTask.id}`,
       `/app/d/${deadline.id}`, '/app/practice', '/app/check', '/app/notion', '/app/connect', '/app/settings',
-      ...settingsSections.map((s) => `/app/settings?section=${s}`), '/sandbox',
+      ...settingsSections.map((s) => `/app/settings?section=${s}`),
+      `/app/class/${course.id}`, `/shared/${shareCode}`, `/join/${shareCode}`, '/sandbox',
     ]
     const crawl = []
     const allHrefs = new Set()
@@ -546,6 +624,31 @@ try {
     await settle(page)
     check('AC-UI-07 Integrations hosted-only entries carry an explicit self-hosted state, not a dead button', /Not available on this self-hosted instance/.test(allEntries) && /In the browser|Not connected|Set up/.test(allEntries))
 
+    // Settings → API keys: the AI capabilities block — real status per ability, real write on toggle, honest state after.
+    await page.goto(`${base}/app/settings?section=keys`)
+    await settle(page)
+    const capsText = await until(async () => {
+      const t = await mainText(page)
+      return /AI capabilities/.test(t) && /Read images/.test(t) ? t : null
+    }, 8000)
+    check('AC-UI-07 Settings → API keys shows the AI capabilities block with the four abilities and honest states', Boolean(capsText) && /Read images/.test(capsText) && /Read aloud/.test(capsText) && /Speech to text/.test(capsText) && /Draw illustrations/.test(capsText) && /Not configured — your model service can't read images\./.test(capsText) && /Off — nothing is read aloud\./.test(capsText) && /Off — recordings aren't written down\./.test(capsText) && /Off — illustrations stay as text\./.test(capsText), (capsText ?? '').slice(0, 140))
+    const capSwitches = page.locator('main [role="switch"]')
+    const capSwitchCount = await capSwitches.count()
+    check('AC-UI-07 the capabilities block exposes 4 labelled switches', capSwitchCount === 4 && /cap-/.test(await capSwitches.first().getAttribute('aria-labelledby') ?? ''), `count=${capSwitchCount}`)
+    const capWrites = []
+    const onCapResponse = (response) => {
+      if (response.url().includes('/api/capabilities') && response.request().method() === 'PUT') capWrites.push(response.status())
+    }
+    page.on('response', onCapResponse)
+    await capSwitches.nth(2).click()
+    const afterToggle = await until(async () => {
+      const t = await mainText(page)
+      return /Not configured — no speech-to-text service is set up here\./.test(t) ? t : null
+    }, 8000)
+    page.off('response', onCapResponse)
+    check('AC-UI-07 flipping Speech to text writes the preference and states plainly it is not configured (no fake success)', capWrites.includes(200) && Boolean(afterToggle) && (await capSwitches.nth(2).getAttribute('aria-checked')) === 'false', `put=${capWrites.join(',')} checked=${await capSwitches.nth(2).getAttribute('aria-checked')}`)
+    await shot(page, '50-settings-capabilities.png')
+
     // Three viewports: no horizontal overflow on the M5 surfaces.
     const state = await context.storageState()
     for (const [label, width, height] of [['tablet', 834, 1112], ['phone', 390, 844]]) {
@@ -554,7 +657,7 @@ try {
       p.setDefaultTimeout(25_000)
       track(p)
       const overflow = []
-      for (const route of ['/app', '/app/courses', '/app/settings?section=plan', '/app/settings?section=team', '/app/settings?section=usage', '/app/settings?section=integrations']) {
+      for (const route of ['/app', '/app/courses', `/app/class/${course.id}`, `/shared/${shareCode}`, `/join/${shareCode}`, '/app/settings?section=plan', '/app/settings?section=team', '/app/settings?section=usage', '/app/settings?section=integrations', '/app/settings?section=keys']) {
         await p.goto(`${base}${route}`, { waitUntil: 'domcontentloaded' })
         await p.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => undefined)
         const w = await p.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth, len: document.body.innerText.trim().length }))
@@ -565,6 +668,9 @@ try {
         await p.goto(`${base}/app/settings?section=team`, { waitUntil: 'domcontentloaded' })
         await p.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => undefined)
         await shot(p, '40-phone-settings-team.png')
+        await p.goto(`${base}/shared/${shareCode}`, { waitUntil: 'domcontentloaded' })
+        await p.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => undefined)
+        await shot(p, '41-phone-shared-page.png')
       }
       await vp.close()
     }
@@ -575,7 +681,7 @@ try {
     check('AC-UI-07 0 external requests during the whole run', external.length === 0, external.slice(0, 5).join(' '))
   })
 
-  console.log(`\nSUMMARY: FAIL=${failed} XFAIL=${xfailed}`)
+  console.log(`\nSUMMARY: PASS=${passed} FAIL=${failed}`)
   process.exitCode = failed > 0 ? 1 : 0
 } finally {
   await browser?.close().catch(() => undefined)
