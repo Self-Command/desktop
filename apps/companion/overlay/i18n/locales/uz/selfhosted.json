@@ -79,6 +79,13 @@
   "error": {
     "body": "Nothing you were working on is lost: it is all on this instance."
   },
+  "save": {
+    "pageFailed": "Bu sahifa saqlanmadi",
+    "boardFailed": "Bu doska saqlanmadi",
+    "boardOpenFailed": "Bu doska ochilmadi",
+    "notSaved": "Saqlanmadi",
+    "notSavedYet": "Oʻzgarishlar hali saqlanmadi."
+  },
   "reminders": {
     "title": "Reminders",
     "hint": "Worked out on this server from your plan, deadlines and flashcards. They show in Activity.",

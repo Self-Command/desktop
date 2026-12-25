@@ -82,6 +82,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ open: [item: { id: string; kind: 'page' | 'board' }] }>()
 
+const { t } = useI18n()
 const repo = usePagesRepo()
 const store = useCompanion()
 const toast = useToast()
@@ -308,19 +309,19 @@ watch(quiet, (on) => {
 const saveFailure = computed(() => saveFailureOf(props.page.id))
 const saveFailureTitle = computed(() => {
   const failure = saveFailure.value
-  return failure ? `${failure.message} ${failure.hint}` : 'Changes are not saved yet.'
+  return failure ? `${failure.message} ${failure.hint}` : t('selfhosted.save.notSavedYet')
 })
 
 const statusLabel = computed(() => {
   switch (props.status) {
     case 'saving':
-      return 'Saving…'
+      return t('notes.saving')
     case 'saved':
-      return 'Saved'
+      return t('notes.saved')
     case 'offline':
-      return 'Offline, kept on this device'
+      return t('notes.offlineKept')
     case 'failed':
-      return 'Not saved'
+      return t('selfhosted.save.notSaved')
     default:
       return ''
   }
@@ -599,7 +600,7 @@ function addBelow(): void {
             class="pg-status"
             :class="status === 'failed' ? 'is-offline' : `is-${status}`"
             role="status"
-            :title="status === 'failed' ? saveFailureTitle : status === 'saved' ? 'Everything you type is saved as you go' : undefined"
+            :title="status === 'failed' ? saveFailureTitle : status === 'saved' ? t('notes.savedAsYouGo') : undefined"
           >{{ statusLabel }}</span>
           <UiBtn
             v-if="!quiet && canCompare"
