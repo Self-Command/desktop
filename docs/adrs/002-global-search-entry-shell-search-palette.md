@@ -1,9 +1,9 @@
 # ADR-002: /app 全局搜索采用官方 ShellSearchPalette，⌘/Ctrl+K 归全局搜索
 
-- **Date:** 2026-12-25 · **Status:** Proposed（Operator 待确认）
-- **Deciders:** @wire（DEV-97 裁定 R7）；Operator（hualuo9700）待确认 · **Informed by:** DEV-97 R7 裁定、PR #71 R7.1–R7.6
+- **Date:** 2026-12-25 · **Status:** Accepted（R7 已确认，2026-12-25，DEV-145）
+- **Deciders:** @wire（DEV-97 裁定 R7）；Operator（hualuo9700）：R7 已确认（2026-12-25，DEV-145，授权 @trigger 代裁） · **Informed by:** DEV-97 R7 裁定、PR #71 R7.1–R7.6
 - **Supersedes:** — · **Superseded by:** —
-- **Issue:** DEV-103（父 issue DEV-86；裁定来源 DEV-97）· **Implementation:** DEV-99
+- **Issue:** DEV-103（父 issue DEV-86；裁定来源 DEV-97）· **Implementation:** DEV-99 · **Approval source:** DEV-145 评论 `01a2ad39-c9d3-75c1-96d4-395938540e91`（2026-12-25T12:42:55Z，Operator「批准你给我裁决」授权 @trigger 代裁；裁定记录 `01a2ad3b-32b2-7d6d-8791-02d57deeadd6`，12:44:27Z）
 
 ## Context
 
@@ -54,7 +54,7 @@ DEV-33 §5.9/§7 要求搜索覆盖课程、课时、内容块、笔记、文档
 
 ## Revisit triggers
 
-- Operator 不确认 R7，或要求 M4 内提供录音时间点/幻灯片页码定位 → 复审决策 3（需扩展 `SearchHit` 字段与前端定位）。
+- Operator 撤回 R7 确认，或要求 M4 内提供录音时间点/幻灯片页码定位 → 复审决策 3（需扩展 `SearchHit` 字段与前端定位）。
 - 上游同步把 `ShellSearchPalette` + `useSearchHotkey` 重新挂回 `app.vue` → 评估撤掉 overlay 挂载，并重核 `⌘/Ctrl+K` 归属。
 - 验收表明官方 `SearchPalette.vue` 在不改它的前提下无法满足范围或定位判据 → 复审决策 1 与 overlay 改动边界。
 - `CompanionPalette` 的 `/` 入口与全局搜索冲突，或上游移除该绑定 → 复审决策 2，另定快捷启动入口。
@@ -65,4 +65,5 @@ DEV-33 §5.9/§7 要求搜索覆盖课程、课时、内容块、笔记、文档
 - 裁定与验收口径：DEV-97 评论 R7（`01a2a92a-ead3-7ed0-87ab-becc83f8011f`）· PR #71（`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` R7.1–R7.6）
 - 验收缺陷：PR #66 `docs/qa/m4a-acceptance-report.md` §3 D-1、§4 O-1
 - 实现与契约：DEV-99（搜索 UI，@palette）· DEV-89（`GET /api/search`，PR #67）
+- 确认记录：DEV-145 评论 `01a2ad39`（2026-12-25T12:42:55Z，Operator「批准你给我裁决」授权 @trigger 代裁）· 裁定 `01a2ad3b`（12:44:27Z）· 产品文档同步：PR #136（@wire，docs-only）
 - 上层依据：[ADR-001](001-self-hosted-web-architecture.md) · DEV-33 §5.9/§7 · DEV-88 设计基线 §8

@@ -26,7 +26,7 @@ M4-A 首轮验收（DEV-86；`docs/qa/m4a-acceptance-report.md` §3 D-6 / §4 O-
 - **不变更：** `/api/nodes/:id/attachments`（`apps/companion/overlay/shell/src/api/lessons/routes.ts:311`）的 HTML/SVG 422 守卫不变；SVG 与 `<script>` 开头内容仍被 `sniff()` 拒绝。
 - **非目标（R5.3）：** 不渲染 HTML、不执行脚本、不开放 SVG；不将 HTML 转为可编辑页面/富文本节点；不提取 HTML 内嵌媒体；不新增 `.mhtml` / `.webarchive`。
 - **守卫与回退（R5.4）：** 若「201 + `meta.mime = 'text/plain'`」「落盘与正文不含 HTML 标签/脚本/样式」「SVG、仅脚本、无可读正文仍 422」「下载为 `text/plain`」任一不能满足 → 回退选项 ②（维持 422 + 在 AC 中把 HTML 收窄为不支持）；不得以开放 HTML 存储/预览替代。
-- **状态：** Operator 已批准 R5（DEV-96，2026-12-25）。AC 文档修订（`AC-SRC-04`、`AC-NOTE-09`、`AC-NOTE-11`；`m3a-ac-rulings.md` §4 / §6 交叉引用）已随 PR #70 合入 main `1823f9c`；实现已随 DEV-101（PR #81）合入 main `92bb4c3`。R3b 其余口径的「Operator 待确认」保持不变。复验由 @filter 按 R5.5 执行。
+- **状态：** Operator 已批准 R5（DEV-96，2026-12-25）。AC 文档修订（`AC-SRC-04`、`AC-NOTE-09`、`AC-NOTE-11`；`m3a-ac-rulings.md` §4 / §6 交叉引用）已随 PR #70 合入 main `1823f9c`；实现已随 DEV-101（PR #81）合入 main `92bb4c3`。R3b 其余口径已于 2026-12-24 经 DEV-70 获 Operator 确认（见 [ADR-005](005-m3a-acceptance-rulings-board-tools.md)）。复验由 @filter 按 R5.5 执行。
 
 ### 被否决选项与理由
 
