@@ -18,12 +18,15 @@ import { lessonApi } from './lessons/routes.ts'
 import { createWriter } from './lessons/writer.ts'
 import { NOTION_PICKER_UNAVAILABLE, importNotionZip, notionStatus } from './imports/notion.ts'
 import { integrationsApi, type IntegrationOptions } from './integrations/api.ts'
+import { LOGO_MAX_BYTES, logoKind, logosApi } from './logos.ts'
 import { listNotifications, markRead } from './notifications.ts'
 import { offlineExport, type OfflineExportOptions } from './offline.ts'
 import { empty, json, message, notFound, ok, UpstreamError } from './respond.ts'
 import { removeStarterKit, seedStarterKit } from './starter.ts'
 import { setCaps, spendView } from './spend.ts'
 import { searchStore } from './search.ts'
+import { sharesApi } from './shares.ts'
+import { singleUserView } from './single-user.ts'
 import { rebuild } from './planner.ts'
 import { Invalid, UUID } from './rules.ts'
 import { createRow, deleteRow, instantOf, isWritable, listRows, updateRow, validated, wire, worldOf } from './rows.ts'
@@ -259,6 +262,8 @@ export function createApi(options: ApiOptions) {
     return zone
   } })
   const proof = proofApi(store, { key: () => keys.keyState(), fallbackFetch: options.fallbackFetch, reader, dataDir: options.dataDir })
+  const shares = sharesApi(store, { userName: name, filesDir, observe: note, ...(options.now ? { now: options.now } : {}) })
+  const logos = logosApi(store, { filesDir, observe: note })
 
   // A new computer gets the sample to look around in. Once: removing it stays removed.
   if (options.seedStarter !== false && !store.getMeta('starter_seeded')) {
@@ -289,6 +294,17 @@ export function createApi(options: ApiOptions) {
     if (method === 'POST' && path === '/companion/folders/pick') return pickFolder(req)
     if (method === 'POST' && path === '/companion/folders/upload') return uploadFolder(req)
     if (method === 'GET' && path === '/companion/folders/server') return ok(await folders.browse(params.get('path') ?? ''))
+    const logoUpload = path.match(/^\/companion\/subjects\/([^/]+)\/logo$/)
+    if (logoUpload && method === 'POST') return uploadLogo(req, logoUpload[1]!)
+    const logoRead = path.match(/^\/companion-logos\/([0-9a-f]{28})$/)
+    if (logoRead && (method === 'GET' || method === 'HEAD')) return logos.read(logoRead[1]!)
+    const publicShare = path.match(/^\/public\/shares\/([^/]+)(?:\/(logo|files\/([^/]+)))?$/)
+    if (publicShare) {
+      if (method !== 'GET' && method !== 'HEAD') return json({ code: 'method_not_allowed', message: 'Method not allowed.', retryable: false }, 405)
+      if (publicShare[2] === 'logo') return shares.publicLogo(publicShare[1]!)
+      if (publicShare[2]) return shares.publicFile(publicShare[1]!, publicShare[3]!, req.headers.get('range'))
+      return shares.publicCard(publicShare[1]!, origin)
+    }
     const offline = offlineExport(store, method, path, params, options.offline ?? {}, note)
     if (offline) return offline
     const proved = await proof.early(req, method, path)
@@ -527,11 +543,27 @@ export function createApi(options: ApiOptions) {
     return ok(await folders.upload(file, typeof title === 'string' ? title : undefined), 201)
   }
 
+  /** A course's own cover picture: PNG, JPEG or WebP up to 2 MB, stored beside the uploaded files. */
+  async function uploadLogo(req: Request, subjectId: string): Promise<Response> {
+    let form: FormData
+    try {
+      form = await req.formData()
+    } catch {
+      throw new Invalid({ file: ['The file field is required.'] })
+    }
+    const file = form.get('file')
+    if (!(file instanceof File)) throw new Invalid({ file: ['The file field is required.'] })
+    if (file.size > LOGO_MAX_BYTES) throw new Invalid({ file: ['That picture is over the 2 MB limit. Pick a smaller one.'] })
+    const bytes = Buffer.from(await file.arrayBuffer())
+    const kind = logoKind(file.name, bytes)
+    return store.tx(() => logos.save(subjectId, bytes, kind))
+  }
+
   function answer(method: string, path: string, params: URLSearchParams, input: Record<string, any>, origin = ORIGIN): Response {
     const zone = currentZone()
     const key = `${method} ${path}`
 
-    // The calendar feed is the one route under /api a calendar client reads without a session: the token in the path is its only key.
+    // The calendar feed is a route under /api a calendar client reads without a session: the token in the path is its only key.
     const feedToken = calendar.feedTokenPath(path)
     if (feedToken && (method === 'GET' || method === 'HEAD')) return calendar.feedResponse(feedToken)
     // Calendar export: the same events as the feed, as a one-off attachment for a signed-in session.
@@ -570,6 +602,33 @@ export function createApi(options: ApiOptions) {
       const id = /^\d+$/.test(raw) ? Number(raw) : NaN
       const found = Number.isSafeInteger(id) ? markRead(store, id, Date.now()) : null
       return found ? ok(found) : notFound('Notification not found.')
+    }
+
+    // Single-user surfaces and read-only share links (DEV-124): real single-user state, honest refusals.
+    if (key === 'GET /companion/single-user') return ok(singleUserView(me(store, name)))
+    if (key === 'POST /billing/topup') {
+      note({ kind: 'billing', action: 'topup', outcome: 'blocked' })
+      return json({ code: 'single_user', message: 'This is a self-hosted single-user instance. There are no plans, top-ups or credits to buy; you pay your model provider directly.' }, 403)
+    }
+    const shareCreate = path.match(/^\/companion\/subjects\/([^/]+)\/share$/)
+    if (shareCreate && method === 'POST') return shares.createOrGet(shareCreate[1]!, input, origin)
+    const shareJoin = path.match(/^\/companion\/shares\/join\/([^/]+)$/)
+    if (shareJoin && method === 'POST') return shares.join(shareJoin[1]!)
+    const shareAction = path.match(/^\/companion\/shares\/([^/]+)\/(code|items|cards|membership)$/)
+    if (shareAction) {
+      const id = shareAction[1]!
+      const action = shareAction[2]!
+      if (action === 'code' && method === 'POST') return shares.rotate(id, input, origin)
+      if (action === 'items' && method === 'POST') return shares.shareItem(id, input)
+      if (action === 'cards' && method === 'POST') return shares.shareCards(id, input)
+      if (action === 'membership' && method === 'DELETE') return shares.leave(id)
+      return message('Method not allowed.', 405)
+    }
+    const shareOne = path.match(/^\/companion\/shares\/([^/]+)$/)
+    if (shareOne) {
+      if (method === 'GET') return shares.view(shareOne[1]!, origin)
+      if (method === 'DELETE') return shares.revoke(shareOne[1]!)
+      return message('Method not allowed.', 405)
     }
     if (key === 'GET /companion/imports/notion') return ok(notionStatus())
     if (path.startsWith('/companion/imports/notion/')) return message(NOTION_PICKER_UNAVAILABLE, 503)
