@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-25（首轮验收 2026-12-25，main `46399f7`；**终批复验 2026-12-25，main `19bf1f8`**；**R8 裁定后终判更新 2026-12-25，main `5d42499`**；**Operator 决定后收口记录 2026-12-25，main `1cbc5b9`**）
 - **验收人**：@filter（独立验收，未参与实现）
-- **验收范围**：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 中 M4 切片属于本包的 17 条 AC：`AC-SRC-01`..`AC-SRC-13`、`AC-HOST-02`、`AC-HOST-05`、`AC-CRT-04`、`AC-SET-05`。不含 DEV-87（M4 验收 B：导出/备份/恢复/设置与数据可靠性）。口径依据：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 的 R5（HTML 上传，DEV-96）、R7（搜索入口，DEV-97）与 R8（`AC-SRC-10` 自动同步口径，DEV-137，PR #116；Operator 已批准 2026-12-25，DEV-86）裁定、`docs/adrs/002-global-search-entry-shell-search-palette.md`、`docs/adrs/003-html-material-upload-plain-text-extraction.md`、`docs/adrs/010-ac-src-10-auto-sync-v2-ruling.md`（ADR-010，PR #117）、`docs/architecture/m4-third-party-integrations.md`。
+- **验收范围**：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 中 M4 切片属于本包的 17 条 AC：`AC-SRC-01`..`AC-SRC-13`、`AC-HOST-02`、`AC-HOST-05`、`AC-CRT-04`、`AC-SET-05`。不含 DEV-87（M4 验收 B：导出/备份/恢复/设置与数据可靠性）。口径依据：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 的 R5（HTML 上传，DEV-96）、R7（搜索入口，DEV-97）与 R8（`AC-SRC-10` 自动同步口径，DEV-137，PR #116；Operator 已批准（2026-12-25，DEV-86））裁定、`docs/adrs/002-global-search-entry-shell-search-palette.md`、`docs/adrs/003-html-material-upload-plain-text-extraction.md`、`docs/adrs/010-ac-src-10-auto-sync-v2-ruling.md`（ADR-010，PR #117）、`docs/architecture/m4-third-party-integrations.md`。
 - **验收对象**：行为验证基于 **main `19bf1f8830f4435fb5406be17b32db53ca78b51e`（`19bf1f8`，2026-12-25 16:13:26 +0800）**（PR #115：报告更新、`apps/web/test/e2e-m4a.mjs` 新增「搜索失败态 + Try again」2 项守卫、`docs/qa/m4a-evidence/final-main/` 终验证据）；本次终判更新基于 main `5d42499ee9c0a9c91b66f7a3f0d6640ff3aeb5b2`（`5d42499`，PR #115 合入），仅改本报告（**不改产品代码**；`exported/`、`overlay/`、`packages/`、`apps/web/src`、测试、CI 0 改动）。
 - **交付 PR**：https://github.com/Self-Command/desktop/pull/115（终批复验：报告、e2e 守卫与证据）· https://github.com/Self-Command/desktop/pull/119（R8 终判更新；回链 DEV-137 / DEV-86）· https://github.com/Self-Command/desktop/pull/124（Operator 决定收口记录：R8 已批准 + 3 条 accepted unknown；回链 DEV-142 / DEV-86）。
 - **验证阶段**：**终批复验（round 2 / final）+ R8 裁定后终判 + Operator 决定后收口记录**。首轮基线为 main `46399f7`（PR #66，已合入 main `4d7b3b16`）；终批复验 DEV-89/90/93/94/95/98/99/101/109/112/115/118 等修复落地后的 17 条 AC，并按首轮「复验计划」把 7 条 `it.fails` 与 8 条 XFAIL 全部转正。R8（@wire 裁定、@trigger 接受，DEV-137，2026-12-25）将 `AC-SRC-10` 的 M4 判定口径收窄为「连接状态词表 + 手动 `Sync now`」，故 `AC-SRC-10` 按 R8.2 改判「通过（备注：R8 收窄，Operator 已批准（2026-12-25，DEV-86））」；R8 为 docs-only 裁定，行为验证证据仍为 main `19bf1f8`。Operator 2026-12-25 在 DEV-86 批准 R8 收窄（评论 `01a2ac90-d57e-7d49-ac49-04a61ceb6862`：「1.按照你推荐的来 2.这个目前没有账号 你自己看着办」），并确认目前无账号——`AC-SRC-08`、`AC-SRC-13`、`AC-HOST-05` 三条 P1 项记为「Operator 已接受为已知缺口（目前无账号，2026-12-25，DEV-86）」，不计失败、不阻塞门槛。本次收口为 docs-only，不改行为验证证据与数值。
@@ -24,7 +24,7 @@
 
 ## 结论
 
-**M4-A 门槛：达成（按 R8 收窄口径，Operator 已批准 2026-12-25，DEV-86）—— 17 条 AC：通过 14 · 部分通过 0 · 失败 0 · accepted unknown 3（P1）**。
+**M4-A 门槛：达成（按 R8 收窄口径；Operator 已批准（2026-12-25，DEV-86））—— 17 条 AC：通过 14 · 部分通过 0 · 失败 0 · accepted unknown 3（P1）**。
 
 - **首轮缺陷 D-1..D-8 全部处置**：D-1..D-6、D-8 已修复并复验关闭；D-7（`DropBar`/`/api/materials` 死路径）按 triage 停放 backlog（DEV-100），不阻塞门槛（§3）。
 - **唯一残余（口径）已裁定（R8，DEV-137，2026-12-25）**：`AC-SRC-10` 的「按官方节奏自动同步（如 Moodle 定时拉取）」子项**未实现**——本实例无后台调度器，同步为手动 `Sync now`（timetable 重新导入 / Classroom sync 路由）；Moodle 等 hosted-only 集成按设计不在自托管连接（`Sync now` 返回 `503 not_configured`，入口保留并诚实说明）。@wire 裁定 R8（@trigger 接受）：`AC-SRC-10` 的 M4 判定口径收窄为「连接状态词表 + 手动 `Sync now`（含失败态、重试与并发保护）」，「按官方节奏自动同步」移入 v2（规格与启动条件见 AC 文档 R8.3，PR #116；决策记录 ADR-010，PR #117）。按 R8.2，`AC-SRC-10` 终判改为「通过（备注：R8 收窄，Operator 已批准（2026-12-25，DEV-86））」。Operator 已于 2026-12-25 在 DEV-86 批准 R8，本条收口。除此之外 16 条无缺口。
@@ -138,4 +138,4 @@ BILIMIND_E2E_STRICT=1 node apps/web/test/e2e-m4-settings.mjs  # 80 PASS（补充
   2. **Operator（已完成，2026-12-25，DEV-86）**：批准 R8 收窄（降范围）；确认目前无账号，`AC-SRC-08/13/HOST-05` 记为「Operator 已接受为已知缺口（目前无账号，2026-12-25，DEV-86）」——不计失败、不阻塞门槛。日后账号/凭据就绪按 §5 补验；若改判 M4 即实现自动同步，按 R8.3 另立实现单。
   3. **@merge（已完成）**：PR #116（AC 文档 R8，`9c0949d`）、PR #117（ADR-010，`253f68f`）、PR #119（报告 R8 终判，`1c77389`）、PR #118（`e2e-m4a` 入 `web smoke`，`adc1c6a`）均已入 main；本单收口记录 PR 见文首「交付 PR」。
   4. **停放项**：DEV-100（D-7 `/materials` 死路径）、DEV-116 已在 backlog，不阻塞门槛；DEV-113（P3，HTML 提取 F-1）已提升为 `in_progress`，不属 M4-A 门槛。
-- **本包门槛结论**：**达成（按 R8 收窄口径，Operator 已批准 2026-12-25，DEV-86）—— 17 条：14 通过 · 0 部分 · 0 失败 · 3 accepted unknown（P1）**；唯一残余 `AC-SRC-10` 自动同步子项按 R8 移入 v2；缺陷 D-1..D-6、D-8 已关闭，D-7 停放。
+- **本包门槛结论**：**达成（按 R8 收窄口径；Operator 已批准（2026-12-25，DEV-86））—— 17 条：14 通过 · 0 部分 · 0 失败 · 3 accepted unknown（P1）**；唯一残余 `AC-SRC-10` 自动同步子项按 R8 移入 v2；缺陷 D-1..D-6、D-8 已关闭，D-7 停放。
