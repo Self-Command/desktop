@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 · **Status:** Accepted
 - **Deciders:** Operator（hualuo9700）· **Informed by:** DEV-33 评论 `01a2aba3-ec26-7988-afff-2bb8c564bcc6`（2026-12-25 05:19Z，Operator）；`01a2aba5-992f-75ad-939b-d6ebe118d191`（05:21Z，@trigger 口径）
 - **Supersedes:** — · **Superseded by:** —
-- **Issue:** DEV-33 · **Acceptance:** DEV-120 / DEV-121（M5 验收 A / B）· **Implementation:** DEV-123 / DEV-125（在办）
+- **Issue:** DEV-33 · **Acceptance:** DEV-120 / DEV-121（M5 验收 A / B）· **Implementation:** DEV-123（PR #103，merge `a7f6c57`）/ DEV-125（在办）
 
 ## Context
 
@@ -57,5 +57,5 @@ DEV-33 线程 05:13Z 询问 Operator 自配模型服务具备哪些能力；Oper
 
 - 来源：DEV-33 评论 `01a2aba3-…`（Operator，2026-12-25 05:19Z）；`01a2aba5-…`（@trigger 口径，05:21Z）
 - 验收：`docs/qa/m5b-acceptance-report.md`（Q3 口径、U-1 / U-2）· DEV-121 / DEV-120
-- 实现：DEV-123（端点与能力开关）、DEV-125（未配置态 UI）
+- 实现：DEV-123（端点与能力开关，PR #103）、DEV-125（未配置态 UI，在办）
 - 相关记录：[ADR-001](001-self-hosted-web-architecture.md)（决策 2 外发边界）
