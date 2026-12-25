@@ -18,7 +18,7 @@
 
 ## M5 交付内容与当前状态（2026-12-25）
 
-M5 的四个切片已全部合入 `main`（`1cbc5b9`）。下表与本文所有 M5 命令、输出与链接均按该版本实测。
+M5 的四个切片已全部合入 `main`（`b63832f`）。下表与本文所有 M5 命令、输出与链接均按该版本实测。
 
 | 切片 | 当前 `main` | 内容 |
 |---|---|---|
@@ -215,7 +215,7 @@ bilimind.example.com {
 - **免费替代默认不启用。** Edge TTS（会把课文文本发到 Microsoft）和浏览器本地 Whisper（首次从 Hugging Face 下载模型）属于可选扩展，当前未启用；启用前需要你明示同意（见 [ADR-001](adrs/001-self-hosted-web-architecture.md) 决策 2 与 [ADR-009](adrs/009-q3-capability-boundary-m5-acceptance.md)，后者 Supersedes [ADR-008](adrs/008-m5-model-capability-boundary.md)）。
 - **外部研究恒不可用。** `research` 状态为 `unavailable`，`annotated_media`、`video`、`resource` 三类块不会生成。
 
-开关语义（实测，`main` `1cbc5b9`）：
+开关语义（实测，`main` `b63832f`）：
 
 - **设置页与接口是同一份状态。** **Settings → API keys → AI capabilities** 列出四项能力：`ready` / `disabled` 的开关可切换，`not_configured` / `unavailable` 的开关禁用并显示原因；保存失败会回滚开关并弹 toast。块内提示的 **Try again** 会重新读取 `GET /api/capabilities`，所以在别处改完设置后不需要刷新页面。
 - **预置提供商**（DeepSeek、OpenRouter）按纯文本处理：TTS / STT / 图像生成即使打开开关也报 `not_configured`（`reason: "text_only_provider"`）；`vision` 默认 `not_configured`，需要手动打开并选择支持读图的模型。
@@ -299,7 +299,7 @@ curl -sS -X DELETE -H "Authorization: Bearer $TOKEN" \
 ```json
 {
   "data": {
-    "id": "c72c153b-e6f9-49da-9214-4868a7f0cf12",
+    "id": "fd66a241-addd-47ee-a413-1cbee3ed6313",
     "code": "<32 位分享 token>",
     "url": "http://127.0.0.1:39136/shared/<32 位分享 token>",
     "title": "M5 docs probe",
@@ -307,8 +307,8 @@ curl -sS -X DELETE -H "Authorization: Bearer $TOKEN" \
     "members_count": 1,
     "read_only": true,
     "single_user": true,
-    "created_at": "2026-12-25T09:58:27+00:00",
-    "expires_at": "2027-01-24T09:58:27+00:00"
+    "created_at": "2026-12-25T10:21:58+00:00",
+    "expires_at": "2027-01-24T10:21:58+00:00"
   }
 }
 ```
@@ -325,9 +325,9 @@ curl -sS -X DELETE -H "Authorization: Bearer $TOKEN" \
     "by": "Ada",
     "topics": 0, "files": 0, "dates": 0, "members": 1,
     "read_only": true,
-    "expires_at": "2027-01-24T09:58:27+00:00",
+    "expires_at": "2027-01-24T10:21:58+00:00",
     "logo_url": null,
-    "course": { "title": "M5 docs probe", "code": "M5DOC", "color": "c8", "icon": null, "lecturer": null, "format": "weeks", "updated_at": "2026-12-25T09:58:27+00:00", "topics": [], "deadlines": [], "sessions": [], "materials": [] }
+    "course": { "title": "M5 docs probe", "code": "M5DOC", "color": "c8", "icon": null, "lecturer": null, "format": "weeks", "updated_at": "2026-12-25T10:21:58+00:00", "topics": [], "deadlines": [], "sessions": [], "materials": [] }
   }
 }
 ```
@@ -380,18 +380,18 @@ curl -sS -H "Authorization: Bearer $TOKEN" "https://<你的域名>/api/jobs?stat
 
 ```json
 {
-  "id": "998fa947-acee-460d-9dff-70d9ef338806",
+  "id": "a0ab1f8c-66d8-4295-b263-5c86c916c2a6",
   "kind": "backup",
   "state": "ready",
   "phase": "done",
   "progress": { "percent": 100, "bytes_done": 214455, "bytes_total": 214455, "files_done": 1, "files_total": 1 },
-  "started_at": "2026-12-25T09:58:27.425Z",
-  "finished_at": "2026-12-25T09:58:27.626Z",
+  "started_at": "2026-12-25T10:21:58.800Z",
+  "finished_at": "2026-12-25T10:21:59.069Z",
   "result": {
-    "backup_id": "bilimind-backup-20261225T095827Z.zip",
-    "filename": "bilimind-backup-20261225T095827Z.zip",
-    "size_bytes": 19604,
-    "download_url": "/api/data/backups/bilimind-backup-20261225T095827Z.zip/download",
+    "backup_id": "bilimind-backup-20261225T102158Z.zip",
+    "filename": "bilimind-backup-20261225T102158Z.zip",
+    "size_bytes": 19639,
+    "download_url": "/api/data/backups/bilimind-backup-20261225T102158Z.zip/download",
     "manifest": { "sqlite_user_version": 3, "secrets_included": false }
   },
   "error": null,
