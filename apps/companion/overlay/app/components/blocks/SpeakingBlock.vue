@@ -54,24 +54,34 @@ const sttBlocked = computed(() => {
 })
 
 const notice = computed(() => {
-  if (ttsBlocked.value && sttBlocked.value) {
+  const tts = ttsBlocked.value
+  const stt = sttBlocked.value
+  if (tts && stt) {
+    if (tts.status === 'disabled' && stt.status === 'disabled') {
+      return {
+        capability: 'tts' as const,
+        status: 'off' as const,
+        title: t('selfhosted.m5.voice.speakingOffTitle'),
+        body: t('selfhosted.m5.voice.speakingOffBody'),
+      }
+    }
     return {
       capability: 'tts' as const,
-      status: ttsBlocked.value.status === 'disabled' && sttBlocked.value.status === 'disabled' ? ('off' as const) : ('blocked' as const),
+      status: 'blocked' as const,
       title: t('selfhosted.m5.voice.speakingMissingTitle'),
       body: t('selfhosted.m5.voice.speakingMissingBody'),
     }
   }
-  if (ttsBlocked.value) {
+  if (tts) {
     return {
       capability: 'tts' as const,
-      status: ttsBlocked.value.status === 'disabled' ? ('off' as const) : ('blocked' as const),
+      status: tts.status === 'disabled' ? ('off' as const) : ('blocked' as const),
     }
   }
-  if (sttBlocked.value) {
+  if (stt) {
     return {
       capability: 'stt' as const,
-      status: sttBlocked.value.status === 'disabled' ? ('off' as const) : ('blocked' as const),
+      status: stt.status === 'disabled' ? ('off' as const) : ('blocked' as const),
     }
   }
   return null
