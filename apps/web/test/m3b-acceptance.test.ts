@@ -844,7 +844,7 @@ describe('AC-CRS-04 course icons written by the app persist on the web host', ()
 /* ---------- D-15: a prefetched check must be reused by another entry into the same topics ---------- */
 
 describe('AC-PRC-03/PRC-11 defect guard: a prefetched sitting is reused by another check entry', () => {
-  it.fails('D-15 guard: a subject-scoped cold check reuses the open deadline-scoped sitting instead of writing a second batch', async () => {
+  it('D-15 guard: a subject-scoped cold check reuses the open deadline-scoped sitting instead of writing a second batch', async () => {
     const { h, token } = await start()
     const { subjectId, topics } = await seedCourse(h, token, ['Passato prossimo', 'Ordering food'])
     const quiz = await api(h, token, 'POST', '/api/companion/deadlines', {
