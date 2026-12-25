@@ -80,6 +80,7 @@ function open(id: string): void {
       <template v-if="active === 'keys'">
         <CompanionSettingsKeyStorage />
         <AccountApiKeys />
+        <CompanionSettingsCapabilities v-if="!desktop" />
       </template>
       <CompanionSettingsSpending v-else-if="active === 'spending'" />
       <template v-else-if="active === 'preferences'">

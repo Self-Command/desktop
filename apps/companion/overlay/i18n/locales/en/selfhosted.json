@@ -376,5 +376,192 @@
       "checkConnection": "Check the connection and try again.",
       "badResponse": "The export didn't come back right. Try again."
     }
+  },
+  "m5": {
+    "class": {
+      "title": "Share this course as a read-only page",
+      "hint": "Anyone with the link can read this course, its files and dates. This instance has one account, so they can't join, edit or add notes.",
+      "createLink": "Create share link",
+      "sharedTitle": "Read-only link is on",
+      "sharedSub": "Anyone with the link can read this course. They can't edit it or join.",
+      "linkLabel": "Share link",
+      "copyLink": "Copy link",
+      "copied": "Link copied: {url}",
+      "copiedBody": "Anyone with the link can read this course. They can't edit it or join.",
+      "copyDenied": "Copying isn't allowed here. Select the link and copy it.",
+      "linkFailed": "Couldn't make the share link",
+      "checkConnection": "Check the connection and try again.",
+      "loadFailed": "Sharing for this course didn't load.",
+      "loadFailedBody": "The link is still there if one was made.",
+      "shareText": "{title} · read-only course page on BiliMind: the same path, files and dates.",
+      "newLink": "New link…",
+      "newLinkTitle": "Make a new link?",
+      "newLinkBody": "The old link stops working at once. Anyone using it will see that it is no longer available.",
+      "newLinkKeep": "Keep this link",
+      "newLinkConfirm": "Make a new link",
+      "newLinkMade": "New link made. The old link stopped working.",
+      "newLinkFailed": "Couldn't make a new link. The old link still works.",
+      "turnOff": "Turn off sharing…",
+      "turnOffTitle": "Turn off sharing?",
+      "turnOffBody": "The link stops working at once. The course stays in your library, and nothing in it is changed.",
+      "turnOffKeep": "Keep sharing",
+      "turnOffConfirm": "Turn off sharing",
+      "turnedOff": "Sharing is off. The link no longer works.",
+      "turnOffFailed": "Couldn't turn off sharing. The link still works.",
+      "pageTitle": "Your class",
+      "pageCardTitle": "Classes are hosted",
+      "pageBody": "Classes and classmates are part of BiliMind's hosted services. This self-hosted instance has one account, so there are no classes, teachers or classmates here.",
+      "backToday": "Back to Today",
+      "backCourses": "Open courses"
+    },
+    "plan": {
+      "spendLabel": "AI spend",
+      "spendValue": "Today: {today} · This week: {week}",
+      "limitsLabel": "Limits",
+      "limitsValue": "Daily {day} · per request {run}",
+      "ordersLabel": "Orders and invoices",
+      "ordersValue": "None — this instance makes no charges.",
+      "upgradesTitle": "Upgrades and credit packs",
+      "upgradesBody": "Upgrades, subscriptions and credit packs belong to BiliMind's hosted service. They don't apply to this self-hosted instance, and nothing is billed here.",
+      "keysBtn": "AI keys and models"
+    },
+    "share": {
+      "badge": "Read-only",
+      "by": "Shared by {name}",
+      "readOnlyNote": "Read-only page. Nothing here can be edited.",
+      "joinNotice": "This instance has one account, so you can't join a class. You can read the course below.",
+      "topicsTitle": "Topics",
+      "datesTitle": "Dates",
+      "materialsTitle": "Files",
+      "emptyCourse": "This course has no lessons yet.",
+      "noDates": "No dates are shared.",
+      "noMaterials": "No files are shared.",
+      "untitled": "Untitled course",
+      "loading": "Loading the shared course…",
+      "unavailableTitle": "This link isn't available",
+      "unavailableBody": "The link may have been turned off or replaced. Ask the person who shared it for a new link.",
+      "rateLimited": "Too many tries. Wait a moment and try again.",
+      "failedTitle": "The shared course didn't load",
+      "failedBody": "Check your connection and try again.",
+      "goHome": "Go to BiliMind",
+      "backToApp": "Open BiliMind",
+      "ownerOpen": "Open this course in BiliMind"
+    },
+    "capabilities": {
+      "title": "AI capabilities",
+      "intro": "BiliMind uses your own model service. These extra abilities work only when that service provides them.",
+      "footnote": "These abilities come only from the model service you configure. BiliMind doesn't call other speech, image or download services on its own.",
+      "vision": {
+        "name": "Read images",
+        "what": "Ask about a photo, read a timetable, and understand pictures in your material."
+      },
+      "tts": {
+        "name": "Read aloud",
+        "what": "Narrate lessons and speaking-practice phrases with a voice."
+      },
+      "stt": {
+        "name": "Speech to text",
+        "what": "Write down recordings and spoken answers as text."
+      },
+      "image": {
+        "name": "Draw illustrations",
+        "what": "Draw the pictures lessons ask for and keep them with the lesson."
+      },
+      "status": {
+        "vision": {
+          "on": "On — your model service reads images.",
+          "off": "Off — images aren't sent to your model.",
+          "missing": "Not configured — your model service can't read images."
+        },
+        "tts": {
+          "on": "On — lessons and phrases can be read aloud.",
+          "off": "Off — nothing is read aloud.",
+          "missing": "Not configured — no text-to-speech service is set up here."
+        },
+        "stt": {
+          "on": "On — recordings and spoken answers are written down.",
+          "off": "Off — recordings aren't written down.",
+          "missing": "Not configured — no speech-to-text service is set up here."
+        },
+        "image": {
+          "on": "On — lessons can draw their pictures.",
+          "off": "Off — illustrations stay as text.",
+          "missing": "Not configured — no image-generation service is set up here."
+        }
+      },
+      "hint": {
+        "vision": "Chat still works with text. Photos and images stay as files.",
+        "tts": "Lessons show their script instead of audio.",
+        "stt": "Recordings are still saved and can be played.",
+        "image": "Illustrated blocks show their written description instead."
+      },
+      "loadFailed": "Your AI service abilities didn't load.",
+      "saveFailed": "That change didn't save. Try again.",
+      "notice": {
+        "tts": {
+          "title": "Read-aloud isn't set up here",
+          "body": "This instance has no text-to-speech service. The text is below.",
+          "offTitle": "Read-aloud is off",
+          "offBody": "Turn it on in Settings if your model service can speak."
+        },
+        "stt": {
+          "title": "Speech-to-text isn't set up here",
+          "body": "This instance has no speech-to-text service. You can still type.",
+          "offTitle": "Speech-to-text is off",
+          "offBody": "Turn it on in Settings if your model service can write down speech."
+        },
+        "image": {
+          "title": "No picture drawn",
+          "body": "This instance has no image-generation service. The written description is the lesson content.",
+          "offTitle": "Illustrations are off",
+          "offBody": "Turn them on in Settings if your model service can draw pictures."
+        },
+        "vision": {
+          "title": "Reading images isn't set up here",
+          "body": "Your model service can't read images. Switch to a model that reads images in Settings → API keys.",
+          "offTitle": "Reading images is off",
+          "offBody": "Turn it on in Settings to send photos and images to your model."
+        }
+      },
+      "recheckStillOff": "Still not set up here. Change it in Settings, then try again."
+    },
+    "voice": {
+      "settingsLink": "Voice and speech settings",
+      "speakingMissingTitle": "Listening and speaking aren't set up here",
+      "speakingMissingBody": "Listening and speaking practice need text-to-speech and speech-to-text. This instance doesn't have them set up yet. You can read the phrases and their translations below.",
+      "dialogueTitle": "Voice turns are off",
+      "dialogueBody": "This instance has no speech-to-text or text-to-speech service. You can still type your replies and read the tutor's answers.",
+      "playFailed": "The narration couldn't be played. Try again.",
+      "sttFailed": "That recording couldn't be written down. Try again, or type instead.",
+      "dialogueFailed": "The tutor is unavailable right now. Try again in a moment.",
+      "transcriptMissingTitle": "Transcripts aren't set up here",
+      "transcriptMissingBody": "This instance has no speech-to-text service, so recordings aren't written down. Recordings are saved and can be played.",
+      "aloudMissingTitle": "Say it out loud isn't set up here",
+      "aloudMissingBody": "This instance has no speech-to-text service. Type your answer instead.",
+      "transcribeProgress": "Writing the transcript… {done} of {total} min",
+      "transcribeWorking": "Writing the transcript…",
+      "transcribeAria": "Transcript progress"
+    },
+    "illustration": {
+      "settingsLink": "Image settings",
+      "fallbackText": "This illustration isn't available. The lesson text around it explains the idea."
+    },
+    "vision": {
+      "photoRowTitle": "Exam timetable photo or PDF",
+      "photoRowHint": "A photo or PDF of your timetable; you check it first",
+      "connectTitle": "Exam timetable photo or PDF",
+      "connectElsewhereTitle": "Added from Integrations",
+      "connectElsewhere": "Timetables and courses are added from Settings → Integrations. Moodle and forwarded email are hosted services and aren't available on this instance.",
+      "openIntegrations": "Open Integrations",
+      "chooseFile": "Choose a photo or PDF",
+      "reading": "Reading…",
+      "found": "Found {n} thing to check. | Found {n} things to check.",
+      "nothingNew": "Nothing new in that file.",
+      "viewFound": "Look at what it found",
+      "readFailed": "That file couldn't be read. Try again.",
+      "notVision": "Reading a photo needs a vision model",
+      "notVisionBody": "Your current model only reads text. Switch to a model that reads images in Settings → API keys.",
+      "openSettings": "Open AI settings"
+    }
   }
 }
