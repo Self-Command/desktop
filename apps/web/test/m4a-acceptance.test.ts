@@ -1,8 +1,6 @@
 // M4 acceptance A (DEV-86) on the self-hosted web host — API-level guards for the search, import, integration and
 // folder-course slice (AC-SRC-01..13, AC-HOST-02/05, AC-CRT-04, AC-SET-05).
 // Every request goes through the real web host (createWebHost -> createApi -> SQLite store): no external calls, no spend.
-// Guards marked `it.fails` assert the M4 behaviour the SPA already calls for but that main does not serve yet; each
-// turns XPASS the day the gap closes (DEV-89 / DEV-90), so flip it to `it` then.
 import { afterEach, describe, expect, it } from 'vitest'
 import { createRequire } from 'node:module'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -64,41 +62,65 @@ async function restart(h: Running): Promise<Running> {
 /* -------------------------------------------------------------------------- */
 
 describe('M4-A global search (AC-SRC-01/02/03, AC-HOST-02)', () => {
-  it.fails('AC-SRC-01 + AC-HOST-02: GET /api/search answers the palette contract with grouped hits and their targets', async () => {
+  it('AC-SRC-01 + AC-HOST-02: GET /api/search answers the palette contract with grouped hits and their targets', async () => {
     const { h, token } = await start()
     const course = (await api(h, token, 'POST', '/api/companion/subjects', { title: 'Biology', format: 'path' })).json.data
+    const pageId = crypto.randomUUID()
     const page = await api(h, token, 'POST', '/api/companion/items', {
-      id: crypto.randomUUID(), kind: 'page', subject_id: course.id, title: 'Photosynthesis notes',
+      id: pageId, kind: 'page', subject_id: course.id, title: 'Photosynthesis notes',
+      preview: 'Chlorophyll absorbs light energy in the thylakoid membrane.',
       meta: { template: 'blank', props: { fresh: true } }, source: 'made',
     })
     expect(page.status).toBe(201)
 
     const res = await api(h, token, 'GET', '/api/search?q=photosynthesis')
     expect(res.status).toBe(200)
-    // The response shape `useSearch.ts` reads: groups -> results -> hit with a locator `hitUrl` can navigate to.
-    expect(Array.isArray(res.json.groups)).toBe(true)
-    expect(['fts', 'like', 'none']).toContain(res.json.retrieval)
-    const hits = res.json.groups.flatMap((g: any) => g.results ?? [])
-    expect(hits.some((hit: any) => hit.kind === 'course' || hit.kind === 'node' || hit.kind === 'block' || hit.kind === 'material')).toBe(true)
+    // The response shape `useSearch.ts` reads: groups -> results -> hit with a locator `hitUrl` navigates to.
+    const data = res.json.data
+    expect(data.groups.map((g: any) => g.key)).toEqual(['courses', 'lessons', 'content', 'materials'])
+    expect(['fts', 'like', 'none']).toContain(data.retrieval)
+    const hits = data.groups.flatMap((g: any) => g.results ?? [])
+    const note = hits.find((hit: any) => hit.kind === 'material' && hit.material?.id === pageId)
+    expect(note).toMatchObject({
+      title: 'Photosynthesis notes',
+      url: `/app/courses/${course.id}?open=note:${pageId}`,
+      material: { id: pageId, item_kind: 'page', course_id: course.id },
+    })
+    // R7.2: matches arrive as plain text wrapped in private-use marks for `splitHighlights`, never as HTML.
+    expect(note.snippet).toContain('\uE000Photosynthesis\uE001')
   })
 
-  it.fails('AC-SRC-03: a course-scoped search narrows to that course and an unmatched query answers an empty group list', async () => {
+  it('AC-SRC-03: a course-scoped search narrows to that course and an unmatched query answers empty groups, not groups: []', async () => {
     const { h, token } = await start()
     const first = (await api(h, token, 'POST', '/api/companion/subjects', { title: 'Algorithms', format: 'path' })).json.data
     const second = (await api(h, token, 'POST', '/api/companion/subjects', { title: 'Chemistry', format: 'path' })).json.data
-    await api(h, token, 'POST', '/api/companion/items', { id: crypto.randomUUID(), kind: 'page', subject_id: first.id, title: 'Gradient descent', meta: { template: 'blank' }, source: 'made' })
-    await api(h, token, 'POST', '/api/companion/items', { id: crypto.randomUUID(), kind: 'page', subject_id: second.id, title: 'Gradient curves', meta: { template: 'blank' }, source: 'made' })
+    const firstPage = crypto.randomUUID()
+    const secondPage = crypto.randomUUID()
+    await api(h, token, 'POST', '/api/companion/items', { id: firstPage, kind: 'page', subject_id: first.id, title: 'Gradient descent', meta: { template: 'blank' }, source: 'made' })
+    await api(h, token, 'POST', '/api/companion/items', { id: secondPage, kind: 'page', subject_id: second.id, title: 'Gradient curves', meta: { template: 'blank' }, source: 'made' })
 
     const scoped = await api(h, token, 'GET', `/api/search?q=gradient&course_id=${second.id}`)
     expect(scoped.status).toBe(200)
-    const subjects = scoped.json.groups.flatMap((g: any) => g.results ?? [])
-      .map((hit: any) => hit.course?.id ?? hit.subject_id ?? null)
-      .filter((id: string | null) => id !== null)
-    expect(subjects.every((id: string) => id === second.id)).toBe(true)
+    const scopedData = scoped.json.data
+    expect(scopedData.scope).toEqual({ course_id: second.id, course_title: 'Chemistry' })
+    const scopedIds = scopedData.groups.flatMap((g: any) => g.results ?? []).map((hit: any) => hit.material?.id)
+    expect(scopedIds).toEqual([secondPage])
 
+    const wide = await api(h, token, 'GET', '/api/search?q=gradient')
+    expect(wide.status).toBe(200)
+    const wideIds = wide.json.data.groups.flatMap((g: any) => g.results ?? []).map((hit: any) => hit.material?.id)
+    expect(wideIds).toEqual(expect.arrayContaining([firstPage, secondPage]))
+
+    // R7.2: a question with no answer is the four groups with empty result lists — `groups: []` means "no usable token".
     const empty = await api(h, token, 'GET', '/api/search?q=zzzznothingmatches')
     expect(empty.status).toBe(200)
-    expect(empty.json.groups).toEqual([])
+    const emptyGroups = empty.json.data.groups
+    expect(emptyGroups.map((g: any) => g.key)).toEqual(['courses', 'lessons', 'content', 'materials'])
+    expect(emptyGroups.every((g: any) => Array.isArray(g.results) && g.results.length === 0)).toBe(true)
+
+    const short = await api(h, token, 'GET', '/api/search?q=a')
+    expect(short.status).toBe(200)
+    expect(short.json.data.groups).toEqual([])
   })
 })
 
