@@ -594,6 +594,30 @@ try {
         caps0.vision.status === 'ready' && caps0.tts.status === 'disabled' && caps0.stt.status === 'disabled' && caps0.image_generation.status === 'disabled',
         JSON.stringify({ vision: caps0.vision.status, tts: caps0.tts.status, stt: caps0.stt.status, image: caps0.image_generation.status }))
 
+      // DEV-138: the service is configured and its voice switches are off (status "disabled", not "not_configured").
+      // Speaking and Dialogue say the ability is off — not that the instance has no service — and keep the settings link.
+      await desktop.goto(`${base}/app/courses/${subjectId}?open=lesson:${lessonNodeId}`)
+      await desktop.getByText('Midterm check of helper verbs.').first().waitFor({ timeout: 25_000 })
+      const speakOffBlock = desktop.locator(`#block-${blockIds.speaking}`)
+      await waitForText(desktop, 'Listening and speaking are off', 15_000)
+      const speakOffText = (await speakOffBlock.innerText()).replace(/\s+/g, ' ').trim()
+      check('DEV-138 speaking off notice: configured-but-off copy, not "not set up", with settings link and no dead Speak control',
+        /Listening and speaking are off/.test(speakOffText) && /Turn read-aloud and speech-to-text on in Settings/.test(speakOffText) &&
+        /Voice and speech settings/.test(speakOffText) && !/not set up here/i.test(speakOffText) && !/doesn't have them set up yet/i.test(speakOffText) &&
+        (await speakOffBlock.getByRole('link', { name: 'Voice and speech settings' }).count()) > 0 &&
+        (await speakOffBlock.getByRole('button', { name: 'Speak', exact: true }).count()) === 0, JSON.stringify(speakOffText.slice(-190)))
+
+      const dialogueOffBlock = desktop.locator(`#block-${blockIds.dialogue}`)
+      await dialogueOffBlock.getByRole('button', { name: 'Start the conversation' }).click()
+      await desktop.waitForTimeout(400)
+      const dialogueOffText = (await dialogueOffBlock.innerText()).replace(/\s+/g, ' ').trim()
+      check('DEV-138 role-play off notice: "Voice turns are off" + configured-but-off body + settings link; typing stays available',
+        /Voice turns are off/.test(dialogueOffText) && /Turn speech-to-text and text-to-speech on in Settings/.test(dialogueOffText) &&
+        /Voice and speech settings/.test(dialogueOffText) && !/no speech-to-text or text-to-speech service/.test(dialogueOffText) &&
+        (await dialogueOffBlock.getByRole('link', { name: 'Voice and speech settings' }).count()) > 0 &&
+        (await dialogueOffBlock.locator('input[type="text"]').count()) === 1 &&
+        (await dialogueOffBlock.getByRole('button', { name: 'Speak your reply' }).count()) === 0, JSON.stringify(dialogueOffText.slice(-190)))
+
       // Settings → API keys: real statuses, and toggling each switch writes PUT /api/capabilities.
       await desktop.goto(`${base}/app/settings?section=keys`)
       await desktop.getByRole('heading', { name: 'AI capabilities' }).waitFor({ timeout: 25_000 })
