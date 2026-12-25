@@ -4,18 +4,18 @@
 // Every request goes through the real web host (createWebHost -> createApi -> SQLite store) against a local
 // OpenAI-compatible fake provider: no external calls, no spend. Browser-level checks live in e2e-m5b.mjs.
 //
-// Guards: a capability absent on this main is written as `it.fails` with the behaviour the AC asks for. While the
-// defect is there the test counts as an expected failure; once the capability lands (DEV-123 / DEV-125) it turns red
-// (XPASS) and the guard is promoted to a plain `it`. The plain `it` tests pin what main already does.
+// Round 2 (DEV-121 on main a7f6c57, after DEV-123): the nine `it.fails` guards from round 1 are promoted to plain
+// `it` against the DEV-123 contract v1 — capability switches, /api/audio/*, /api/speech/*, /api/blocks/:id/illustration,
+// vision reads, and exam + illustration enabled at runtime by the web host. No `it.fails` guards remain here.
 import { createRequire } from 'node:module'
 import { existsSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { DISABLED_TYPES, ENABLED_TYPES } from '../../../packages/core/src/index.ts'
+import { DISABLED_TYPES, ENABLED_TYPES, disabledBlockTypes, enabledBlockTypes, isEnabledType } from '@bilimind/core'
 import { NEEDS_VOICE } from '../../companion/merged/shell/src/api/lessons/writer.ts'
-import { fakeProvider, inPieces, type FakeReply } from '../../companion/test/fake-provider.ts'
+import { fakeProvider, inPieces, type FakeReply, type FakeRoutes } from '../../companion/test/fake-provider.ts'
 import { call, KEY, login, parseEvents, PNG, startHost, type Running } from './helpers.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -71,10 +71,54 @@ const LESSON_WITH_HOSTED = { blocks: [...MANDATORY, ...HOSTED_EIGHT] }
 // The three voice types are inside the schema enum (audio/speaking/dialogue); the other five are not.
 const LESSON_WITH_VOICE = { blocks: [...MANDATORY, ...HOSTED_EIGHT.filter((b) => ['audio', 'speaking', 'dialogue'].includes(b.type))] }
 
-function replyFor(overrides: { lesson?: () => FakeReply; chat?: () => FakeReply; classify?: () => FakeReply } = {}) {
+const CUSTOM_KEY = 'self-hosted-test-key'
+const IMAGE_PRICE = 0.0387
+
+/** A minimal but real-looking PNG: signature + IHDR, which is all the size reader and magic sniff need. */
+function pngHeader(width = 1024, height = 1024): Buffer {
+  const b = Buffer.alloc(24)
+  b.writeUInt32BE(0x89504e47, 0)
+  b.writeUInt32BE(0x0d0a1a0a, 4)
+  b.writeUInt32BE(13, 8)
+  b.write('IHDR', 12, 'ascii')
+  b.writeUInt32BE(width, 16)
+  b.writeUInt32BE(height, 20)
+  return b
+}
+const IMAGE = pngHeader()
+const IMAGE_B64 = IMAGE.toString('base64')
+/** An mp3 with an ID3v2 header and one MPEG-1 Layer III frame header. */
+const MP3 = Buffer.concat([Buffer.from([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0]), Buffer.from([0xff, 0xfb, 0x90, 0x00]), Buffer.alloc(1606)])
+
+const EXAM_BLOCK = {
+  type: 'exam', payload: { intro: 'Midterm check.', time_limit_minutes: 20 },
+  assessments: [{ kind: 'mcq', prompt: 'Which helper does andare take?', bloom: 'apply', grader: 'deterministic', options: [{ id: 'a', text: 'avere' }, { id: 'b', text: 'essere' }], answer_key: { correct_option_ids: ['b'] }, max_score: 100 }],
+}
+const LESSON_WITH_EXAM = { blocks: [...MANDATORY, EXAM_BLOCK] }
+const VOICE_AND_ILLUSTRATION_TYPES = ['audio', 'speaking', 'dialogue', 'illustration']
+// The audio normaliser requires a script of at least 20 words.
+const LONG_AUDIO_SCRIPT = 'Essere pairs with verbs of motion, and the past participle agrees with the subject in number and gender when essere is the helper verb.'
+const LESSON_WITH_VOICE_AND_ILLUSTRATION = { blocks: [...MANDATORY, ...HOSTED_EIGHT.filter((b) => VOICE_AND_ILLUSTRATION_TYPES.includes(b.type)).map((b) => b.type === 'audio' ? { ...b, payload: { ...b.payload, script_markdown: LONG_AUDIO_SCRIPT } } : b)] }
+
+const TIMETABLE_FACT = { type: 'deadline.create', course_code: 'CSC2103', course_title: 'Data Structures', kind: 'final', title: 'Final exam', when: { day: 14, month: 12, year: 2026, time: '09:00' }, location: 'Hall B', evidence: 'CSC2103 Data Structures 14/12/2026 09:00 Hall B' }
+
+const defaultRoutes = (): FakeRoutes => ({
+  speech: () => ({ audio: MP3, contentType: 'audio/mpeg' }),
+  transcription: ({ fields, file }) => ({ json: { text: file ? `heard ${file.name} (${file.bytes.length} bytes) in ${fields.language ?? 'auto'}` : 'heard nothing' } }),
+  image: () => ({ json: { data: [{ b64_json: IMAGE_B64 }] } }),
+})
+
+function replyFor(overrides: {
+  lesson?: () => FakeReply; chat?: () => FakeReply; classify?: () => FakeReply
+  dialogue?: () => unknown; coach?: () => unknown; facts?: () => unknown[]; describe?: () => string
+} = {}) {
   return (body: any): FakeReply => {
     const system = String(body.messages?.[0]?.content ?? '')
     const user = String(body.messages?.at(-1)?.content ?? '')
+    if (system.includes('You read one image for a student')) return { pieces: [overrides.describe?.() ?? 'A photographed timetable: CSC2103 Data Structures final exam on 14/12/2026 at 09:00 in Hall B.'] }
+    if (system.includes('You are a role-play partner')) return { pieces: [JSON.stringify(overrides.dialogue?.() ?? { reply: 'Ciao! What would you like?', correction: null, goal_met: false })] }
+    if (system.includes('You are a pronunciation coach')) return { pieces: [JSON.stringify(overrides.coach?.() ?? { tip: 'Stress the first syllable.' })] }
+    if (system.includes('You read one thing a university student received')) return { pieces: [JSON.stringify({ facts: overrides.facts?.() ?? [] })] }
     if (system.includes('You turn what a learner gives you')) return { pieces: inPieces(JSON.stringify(PROPOSAL)) }
     if (system.includes('You classify one lesson')) return overrides.classify?.() ?? { pieces: [JSON.stringify({ archetype: 'conceptual' })] }
     if (system.includes('exacting but generous teacher')) return { pieces: [JSON.stringify({ score: 80, passed: true, feedback: 'Good.' })] }
@@ -85,13 +129,15 @@ function replyFor(overrides: { lesson?: () => FakeReply; chat?: () => FakeReply;
   }
 }
 
-async function start(overrides: Parameters<typeof replyFor>[0] = {}, hostOverrides: Parameters<typeof startHost>[0] = {}) {
-  const provider = await fakeProvider(replyFor(overrides))
+async function start(overrides: Parameters<typeof replyFor>[0] = {}, hostOverrides: Parameters<typeof startHost>[0] = {}, opts: { routes?: FakeRoutes; custom?: boolean } = {}) {
+  const provider = await fakeProvider(replyFor(overrides), opts.routes)
   providers.push(provider)
   const h = await startHost({ providerBaseUrl: provider.url, ...hostOverrides })
   running.push(h)
   const token = await login(h.base)
-  const cred = await api(h, token, 'POST', '/api/credentials', { provider: 'deepseek', key: KEY })
+  const cred = opts.custom
+    ? await api(h, token, 'POST', '/api/credentials', { provider: 'custom', base_url: provider.url, models: { fast: 'vision-llm', smart: 'vision-llm' }, key: CUSTOM_KEY })
+    : await api(h, token, 'POST', '/api/credentials', { provider: 'deepseek', key: KEY })
   expect(cred.status, cred.text).toBe(201)
   return { h, token, provider }
 }
@@ -146,14 +192,22 @@ function yjsUpdate(text: string): string {
 /* ---------- AC-CRT-13: the remaining 8 hosted block types ---------- */
 
 describe('AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration, annotated_media, video, resource, exam)', () => {
-  it('current main catalog: five types are disabled and the three voice types are filtered out of the writer', () => {
+  it('web host catalog: exam and illustration are enabled at runtime; the three research-only types stay closed; voice blocks follow capabilities', () => {
+    // Core's static default (the desktop 22-type baseline) is unchanged by the web host's runtime opt-in.
+    expect(ENABLED_TYPES).toHaveLength(22)
     expect(DISABLED_TYPES).toEqual(['illustration', 'annotated_media', 'video', 'resource', 'exam'])
     expect([...NEEDS_VOICE].sort()).toEqual(['audio', 'dialogue', 'speaking'])
-    // audio/speaking/dialogue are in the schema enum but never reach a written lesson (below); the other five are off.
-    expect(ENABLED_TYPES.filter((t) => (HOSTED_EIGHT_TYPES as readonly string[]).includes(t))).toEqual(['speaking', 'dialogue', 'audio'])
+    // helpers.ts imports apps/web/src/app.ts, which calls enableBlockTypes(['exam', 'illustration']) for this build.
+    expect(enabledBlockTypes()).toEqual(expect.arrayContaining(['exam', 'illustration']))
+    expect(disabledBlockTypes()).toEqual(['annotated_media', 'video', 'resource'])
+    expect(isEnabledType('exam')).toBe(true)
+    expect(isEnabledType('illustration')).toBe(true)
+    expect(isEnabledType('annotated_media')).toBe(false)
+    expect(isEnabledType('video')).toBe(false)
+    expect(isEnabledType('resource')).toBe(false)
   })
 
-  it('generation on main filters the three voice types out of the written lesson and keeps a complete, non-empty lesson', async () => {
+  it('text-only service: the three voice types are filtered out of the written lesson and the lesson stays complete, not an empty shell', async () => {
     const { h, token } = await start({ lesson: () => ({ pieces: inPieces(JSON.stringify(LESSON_WITH_VOICE), 200) }) })
     const { node } = await makeLesson(h, token)
     expect(node.status, node.failure_reason).toBe('ready')
@@ -167,7 +221,7 @@ describe('AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration,
     expect(types).toEqual(['explainer', 'diagram', 'analogy'])
   })
 
-  it('a reply naming a disabled type is refused by the response schema, so those five never reach a lesson', async () => {
+  it('a reply naming a research-only type (annotated_media/video/resource) is refused by the response schema, so those three never reach a lesson', async () => {
     const { h, token } = await start({ lesson: () => ({ pieces: inPieces(JSON.stringify(LESSON_WITH_HOSTED), 200) }) })
     const { node } = await makeLesson(h, token)
     expect(node.status).toBe('failed')
@@ -175,16 +229,42 @@ describe('AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration,
     expect(node.blocks).toEqual([])
   })
 
-  it.fails('AC-CRT-13 gap (DEV-123): the no-service exam block is generated when the model writes it', async () => {
-    const { h, token } = await start({ lesson: () => ({ pieces: inPieces(JSON.stringify(LESSON_WITH_HOSTED), 200) }) })
+  it('AC-CRT-13 (DEV-123 promoted): the no-service exam block is generated with its payload and assessment when the model writes it', async () => {
+    const { h, token } = await start({ lesson: () => ({ pieces: inPieces(JSON.stringify(LESSON_WITH_EXAM), 200) }) })
     const { node } = await makeLesson(h, token)
-    expect(node.blocks.map((b: any) => b.type)).toContain('exam')
+    expect(node.status, node.failure_reason).toBe('ready')
+    const exam = node.blocks.find((b: any) => b.type === 'exam')
+    expect(exam).toBeTruthy()
+    expect(exam.payload).toMatchObject({ intro: 'Midterm check.', time_limit_minutes: 20 })
+    expect(exam.payload.assessment_ids).toHaveLength(1)
+    const linked = (node.assessments as any[]).find((a) => a.block_id === exam.id)
+    expect(linked).toMatchObject({ kind: 'mcq', prompt: 'Which helper does andare take?' })
+    // No dead/empty blocks: every block kept carries a real payload.
+    for (const block of node.blocks) expect(block.payload && Object.keys(block.payload).length).toBeGreaterThan(0)
   })
 
-  it.fails('AC-CRT-13 gap (DEV-123): the writer accepts voice and illustration blocks when the capability is configured', async () => {
-    const { h, token } = await start({ lesson: () => ({ pieces: inPieces(JSON.stringify(LESSON_WITH_HOSTED), 200) }) })
-    const { node } = await makeLesson(h, token)
-    expect(node.blocks.map((b: any) => b.type)).toEqual(expect.arrayContaining(['audio', 'speaking', 'dialogue', 'illustration']))
+  it('AC-CRT-13 (DEV-123 promoted): the writer accepts voice and illustration blocks only when their capability is configured', async () => {
+    const { h, token } = await start({ lesson: () => ({ pieces: inPieces(JSON.stringify(LESSON_WITH_VOICE_AND_ILLUSTRATION), 200) }) }, {}, { custom: true, routes: defaultRoutes() })
+    // Q3 default for a custom vision service: TTS / STT / image generation are off, so the same reply keeps no voice block.
+    const off = await makeLesson(h, token)
+    expect(off.node.status, off.node.failure_reason).toBe('ready')
+    const offTypes = off.node.blocks.map((b: any) => b.type)
+    expect(offTypes).not.toEqual(expect.arrayContaining(['audio', 'speaking', 'dialogue']))
+    expect(offTypes).toContain('illustration')
+
+    // Switch TTS + STT on: audio/dialogue need TTS; speaking needs TTS + STT.
+    const put = await api(h, token, 'PUT', '/api/capabilities', { tts: { enabled: true }, stt: { enabled: true } })
+    expect(put.status, put.text).toBe(200)
+    const on = await makeLesson(h, token)
+    expect(on.node.status, on.node.failure_reason).toBe('ready')
+    const types = on.node.blocks.map((b: any) => b.type)
+    expect(types).toEqual(expect.arrayContaining(['audio', 'speaking', 'dialogue', 'illustration']))
+    expect(on.node.blocks.find((b: any) => b.type === 'audio').payload).toMatchObject({ script_markdown: LONG_AUDIO_SCRIPT, language: 'en' })
+    expect(on.node.blocks.find((b: any) => b.type === 'speaking').payload.items).toHaveLength(2)
+    expect(on.node.blocks.find((b: any) => b.type === 'dialogue').payload).toMatchObject({ scenario_markdown: 'Order a coffee.', ai_role: 'barista', learner_role: 'customer' })
+    expect(on.node.blocks.find((b: any) => b.type === 'illustration').payload).toMatchObject({ subject: 'a verb splitting in two', alt_text: 'A verb splits into essere and avere.', intent: 'depiction' })
+    // The research-only three are still never generated.
+    expect(types.filter((t: string) => ['annotated_media', 'video', 'resource'].includes(t))).toEqual([])
   })
 })
 
@@ -222,63 +302,182 @@ describe('AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech a
     expect(provider.requests, 'none of the unconfigured probes may reach the provider').toHaveLength(0)
   })
 
-  it.fails('AC-AI-14 gap: GET /api/audio/voices returns configured voices or an explicit unconfigured retryable error', async () => {
-    const { h, token } = await start()
-    const res = await api(h, token, 'GET', '/api/audio/voices')
-    expect([200, 422, 503]).toContain(res.status)
-    if (res.status === 200) expect(Array.isArray(res.json.data) || Array.isArray(res.json.data?.voices)).toBe(true)
-    else {
-      expect(res.json.message).toMatch(/configur|unavailable|not set up|disabled|speech/i)
-      expect(res.json.retryable ?? res.json.data?.retryable).toBe(true)
-    }
+  it('AC-AI-14 (DEV-123 promoted): TTS answers a structured unconfigured error by default, and real cached audio once enabled', async () => {
+    let speechMode: 'ok' | 'down' = 'ok'
+    const routes: FakeRoutes = { ...defaultRoutes(), speech: () => (speechMode === 'down' ? { status: 500, error: 'down' } : { audio: MP3, contentType: 'audio/mpeg' }) }
+    const { h, token, provider } = await start({}, {}, { custom: true, routes })
+    const speechCalls = () => provider.requests.filter((r) => r.path?.endsWith('/audio/speech'))
+
+    // Default (Q3): TTS is off -> structured 503 with a reason and the settings switch; no fake voice list, no upstream call.
+    // Contract v1 §1: an unconfigured capability is `retryable:false` — the actionable path is the switch, not a blind retry
+    // (round 1's guard expected retryable:true; rewritten here to the final contract).
+    const voicesOff = await api(h, token, 'GET', '/api/audio/voices')
+    expect(voicesOff.status).toBe(503)
+    expect(voicesOff.json).toMatchObject({ code: 'capability_not_configured', capability: 'tts', reason: 'disabled', retryable: false, switch: { route: '/app/settings?section=keys' } })
+    expect(voicesOff.json.message).toMatch(/turned off|not configured/i)
+    const ttsOff = await api(h, token, 'POST', '/api/audio/tts', { text: 'Hello there.', language: 'en' })
+    expect(ttsOff.status).toBe(503)
+    expect(ttsOff.json).toMatchObject({ code: 'capability_not_configured', capability: 'tts', retryable: false })
+    expect(ttsOff.json.switch?.route).toBe('/app/settings?section=keys')
+    expect(speechCalls()).toHaveLength(0)
+
+    // Switch TTS on: voices, synthesis, clip fetch (Bearer + session cookie) and the content-hash cache all work.
+    expect((await api(h, token, 'PUT', '/api/capabilities', { tts: { enabled: true } })).status).toBe(200)
+    const voices = await api(h, token, 'GET', '/api/audio/voices')
+    expect(voices.status, voices.text).toBe(200)
+    expect((voices.json.voices as any[]).map((v) => v.value)).toEqual(expect.arrayContaining(['alloy', 'nova']))
+
+    const first = await api(h, token, 'POST', '/api/audio/tts', { text: 'Hello there.', language: 'en' })
+    expect(first.status, first.text).toBe(200)
+    expect(first.json.data).toMatchObject({ voice: 'alloy', cached: false })
+    expect(first.json.data.url).toMatch(/^\/api\/audio\/clips\/[a-f0-9]{64}\.mp3$/)
+    expect(first.json.data.seconds).toBeGreaterThan(0)
+    expect(speechCalls()).toHaveLength(1)
+    expect(speechCalls()[0].body).toMatchObject({ model: 'tts-1', input: 'Hello there.', voice: 'alloy' })
+    expect(speechCalls()[0].authorization).toBe(`Bearer ${CUSTOM_KEY}`)
+
+    const clip = await fetch(`${h.base}${first.json.data.url}`, { headers: { authorization: `Bearer ${token}` } })
+    expect(clip.status).toBe(200)
+    expect(clip.headers.get('content-type')).toBe('audio/mpeg')
+    expect(Buffer.from(await clip.arrayBuffer()).equals(MP3)).toBe(true)
+    // A media tag cannot send a Bearer header: the web session cookie is accepted for the clip route.
+    const cookieName = ['bilimind', 'token'].join('_')
+    const cookieClip = await fetch(`${h.base}${first.json.data.url}`, { headers: { cookie: `${cookieName}=${token}` } })
+    expect(cookieClip.status).toBe(200)
+
+    const again = await api(h, token, 'POST', '/api/audio/tts', { text: 'Hello there.', language: 'en' })
+    expect(again.json.data).toMatchObject({ cached: true, url: first.json.data.url, voice: 'alloy' })
+    expect(speechCalls()).toHaveLength(1)
+    expect((await api(h, token, 'POST', '/api/audio/tts', {})).status).toBe(422)
+
+    // An upstream failure is a structured 502 with retryable:true, and the same text succeeds once the service recovers.
+    speechMode = 'down'
+    const failed = await api(h, token, 'POST', '/api/audio/tts', { text: 'Another line.' })
+    expect(failed.status).toBe(502)
+    expect(failed.json).toMatchObject({ code: 'upstream_error', capability: 'tts', retryable: true })
+    speechMode = 'ok'
+    const retried = await api(h, token, 'POST', '/api/audio/tts', { text: 'Another line.' })
+    expect(retried.status, retried.text).toBe(200)
+    expect(retried.json.data.cached).toBe(false)
   })
 
-  it.fails('AC-AI-14 gap: POST /api/audio/tts returns real audio or an explicit unconfigured reason (never a 404 or a fake clip)', async () => {
-    const { h, token } = await start()
-    const res = await api(h, token, 'POST', '/api/audio/tts', { text: 'Hello', language: 'en' })
-    expect([200, 422, 503]).toContain(res.status)
-    if (res.status === 200) expect(res.json.data, 'a TTS result must carry a real audio URL').toMatchObject({ url: expect.any(String), voice: expect.any(String) })
-    else {
-      expect(res.json.message).toMatch(/configur|unavailable|not set up|disabled|speech/i)
-      expect(res.json.retryable ?? res.json.data?.retryable).toBe(true)
-    }
+  it('AC-AI-15 (DEV-123 promoted): transcribe answers a structured unconfigured error by default and a real cached transcript once STT is enabled', async () => {
+    const { h, token, provider } = await start({}, {}, { custom: true, routes: defaultRoutes() })
+    const calls = () => provider.requests.filter((r) => r.path?.endsWith('/audio/transcriptions'))
+
+    const off = await api(h, token, 'POST', '/api/speech/transcribe', uploadForm('speech.wav', WAV, 'audio/wav', 'audio'))
+    expect(off.status).toBe(503)
+    expect(off.json).toMatchObject({ code: 'capability_not_configured', capability: 'stt', reason: 'disabled', retryable: false, switch: { route: '/app/settings?section=keys' } })
+    expect(calls()).toHaveLength(0)
+
+    expect((await api(h, token, 'PUT', '/api/capabilities', { stt: { enabled: true } })).status).toBe(200)
+    const form = () => uploadForm('speech.wav', WAV, 'audio/wav', 'audio')
+    const first = await api(h, token, 'POST', '/api/speech/transcribe', form())
+    expect(first.status, first.text).toBe(200)
+    expect(first.json.data).toMatchObject({ text: `heard speech.wav (${WAV.length} bytes) in auto`, cached: false })
+    expect(calls()).toHaveLength(1)
+    expect(calls()[0].body.fields).toMatchObject({ model: 'whisper-1', response_format: 'json' })
+    expect(calls()[0].body.file).toMatchObject({ name: 'speech.wav' })
+    // Same audio -> cached result, no second upstream call.
+    const second = await api(h, token, 'POST', '/api/speech/transcribe', form())
+    expect(second.json.data).toMatchObject({ cached: true, text: first.json.data.text })
+    expect(calls()).toHaveLength(1)
+    // An empty recording is a validation error, never a fabricated transcript.
+    const empty = new FormData()
+    empty.set('audio', new File([], 'empty.webm', { type: 'audio/webm' }))
+    expect((await call(h.base, 'POST', '/api/speech/transcribe', { token, body: empty })).status).toBe(422)
   })
 
-  it.fails('AC-AI-15 gap: POST /api/speech/transcribe returns a transcript or an explicit unconfigured retryable error', async () => {
-    const { h, token } = await start()
-    const res = await api(h, token, 'POST', '/api/speech/transcribe', uploadForm('speech.wav', WAV, 'audio/wav', 'audio'))
-    expect([200, 422, 503]).toContain(res.status)
-    if (res.status === 200) expect(typeof res.json.data?.text).toBe('string')
-    else {
-      expect(res.json.message).toMatch(/configur|unavailable|not set up|disabled|transcri|speech/i)
-      expect(res.json.retryable ?? res.json.data?.retryable).toBe(true)
-    }
-  })
-
-  it.fails('AC-AI-14 gap: POST /api/speech/dialogue answers in character with the text model', async () => {
-    const { h, token } = await start({ chat: () => ({ pieces: [JSON.stringify({ reply: 'Ciao! What would you like?', correction: null, goal_met: false })] }) })
+  it('AC-AI-14 (DEV-123 promoted): coach and role-play dialogue use the configured text model and return their shapes', async () => {
+    const { h, token, provider } = await start({
+      dialogue: () => ({ reply: 'Ciao! What would you like?', correction: 'Use "un caffè".', goal_met: false }),
+      coach: () => ({ tip: 'Stress the first syllable.' }),
+    })
     const { bridge, node } = await makeLesson(h, token)
-    const res = await api(h, token, 'POST', '/api/speech/dialogue', { node_id: bridge.node_id, block_id: node.blocks[0].id, text: 'A coffee, please.', history: [] })
-    expect(res.status).toBe(200)
-    expect(res.json.data).toMatchObject({ reply: expect.any(String), goal_met: expect.any(Boolean) })
+    const existing = node.blocks.map((b: any) => ({ id: b.id, type: b.type, payload: b.payload, source_material_ids: b.source_material_ids ?? null }))
+    const patched = await api(h, token, 'PATCH', `/api/nodes/${bridge.node_id}`, { blocks: [...existing, HOSTED_EIGHT.find((b) => b.type === 'dialogue')!] })
+    expect(patched.status, patched.text).toBe(200)
+    const blockId = patched.json.data.blocks.find((b: any) => b.type === 'dialogue').id
+
+    const coach = await api(h, token, 'POST', '/api/speech/coach', { target: 'Good morning', heard: 'good morning', language: 'en' })
+    expect(coach.status, coach.text).toBe(200)
+    expect(coach.json.data).toMatchObject({ tip: 'Stress the first syllable.' })
+
+    const reply = await api(h, token, 'POST', '/api/speech/dialogue', { node_id: bridge.node_id, block_id: blockId, text: 'A coffee, please.', history: [{ role: 'assistant', content: 'What can I get you?' }] })
+    expect(reply.status, reply.text).toBe(200)
+    expect(reply.json.data).toEqual({ reply: 'Ciao! What would you like?', correction: 'Use "un caffè".', goal_met: false })
+    const call = provider.requests.find((r) => String(r.body?.messages?.[0]?.content).includes('role-play partner'))!
+    expect(String(call.body.messages[0].content)).toContain('Order a coffee.')
+    expect(String(call.body.messages[0].content)).toContain('barista')
+    const turn = String(call.body.messages.at(-1).content)
+    expect(turn).toContain('A coffee, please.')
+    expect(turn).toContain('What can I get you?')
+
+    // A block that is not a dialogue (or does not exist) is a plain 404.
+    const notDialogue = await api(h, token, 'POST', '/api/speech/dialogue', { block_id: node.blocks[0].id, text: 'Hi' })
+    expect(notDialogue.status).toBe(404)
+    expect(notDialogue.json).toEqual({ message: 'Block not found.' })
   })
 
-  it.fails('AC-AI-12 gap: POST /api/blocks/:id/illustration answers the illustration contract for the owner (ready / generating / unavailable with reason and message)', async () => {
-    const { h, token } = await start()
-    const { bridge } = await makeLesson(h, token)
-    // Add an illustration block owned by this course (the editor accepts any of the 27 official block types).
-    const patched = await api(h, token, 'PATCH', `/api/nodes/${bridge.node_id}`, { blocks: [{ type: 'illustration', payload: HOSTED_EIGHT.find((b) => b.type === 'illustration')!.payload }] })
+  it('AC-AI-12 (DEV-123 promoted): an illustration block without image generation returns unavailable/disabled with a reason and allowance, and calls no image endpoint', async () => {
+    const { h, token, provider } = await start({}, {}, { custom: true, routes: defaultRoutes() })
+    const { bridge, node } = await makeLesson(h, token)
+    const existing = node.blocks.map((b: any) => ({ id: b.id, type: b.type, payload: b.payload, source_material_ids: b.source_material_ids ?? null }))
+    const patched = await api(h, token, 'PATCH', `/api/nodes/${bridge.node_id}`, { blocks: [...existing, HOSTED_EIGHT.find((b) => b.type === 'illustration')!] })
     expect(patched.status, patched.text).toBe(200)
-    const blockId = patched.json.data.blocks[0].id
+    const blockId = patched.json.data.blocks.find((b: any) => b.type === 'illustration').id
+
     const res = await api(h, token, 'POST', `/api/blocks/${blockId}/illustration`, {})
-    expect([200, 422, 503]).toContain(res.status)
-    if (res.status === 200) {
-      expect(['ready', 'generating', 'unavailable']).toContain(res.json.data.state)
-      if (res.json.data.state === 'unavailable') expect(res.json.data.message || res.json.data.reason).toBeTruthy()
-    } else {
-      expect(res.json.message).toMatch(/configur|unavailable|not set up|disabled|image/i)
-      expect(res.json.retryable ?? res.json.data?.retryable).toBe(true)
-    }
+    expect(res.status, res.text).toBe(200)
+    expect(res.json).toMatchObject({
+      state: 'unavailable', reason: 'disabled',
+      allowance: { course_used: 0, course_limit: null, month_used: 0, week_spend_usd: 0, using_own_key: true },
+    })
+    expect(res.json.message).toMatch(/image generation/i)
+    expect(provider.requests.filter((r) => r.path?.endsWith('/images/generations'))).toHaveLength(0)
+    // A block that is not an illustration is a plain 404 (not part of the state machine).
+    const explainer = patched.json.data.blocks.find((b: any) => b.type === 'explainer')
+    expect((await api(h, token, 'POST', `/api/blocks/${explainer.id}/illustration`, {})).status).toBe(404)
+  })
+
+  it('AC-AI-12 / AC-HOST-08 (DEV-123 promoted): with image generation enabled the picture is generated once, stored, hydrated and billed', async () => {
+    const { h, token, provider } = await start({}, {}, { custom: true, routes: defaultRoutes() })
+    expect((await api(h, token, 'PUT', '/api/capabilities', { image_generation: { enabled: true } })).status).toBe(200)
+    const { bridge, node } = await makeLesson(h, token)
+    const existing = node.blocks.map((b: any) => ({ id: b.id, type: b.type, payload: b.payload, source_material_ids: b.source_material_ids ?? null }))
+    const patched = await api(h, token, 'PATCH', `/api/nodes/${bridge.node_id}`, { blocks: [...existing, HOSTED_EIGHT.find((b) => b.type === 'illustration')!] })
+    const blockId = patched.json.data.blocks.find((b: any) => b.type === 'illustration').id
+
+    const started = await api(h, token, 'POST', `/api/blocks/${blockId}/illustration`, {})
+    expect(started.status, started.text).toBe(200)
+    expect(['generating', 'ready']).toContain(started.json.state)
+    let polled: any = started.json
+    await expect.poll(async () => { polled = (await api(h, token, 'POST', `/api/blocks/${blockId}/illustration`, {})).json; return polled.state }, { timeout: 8000 }).toBe('ready')
+    expect(polled).toMatchObject({ state: 'ready', width: 1024, height: 1024 })
+    expect(polled.url).toMatch(new RegExp(`^/api/illustration-files/${blockId}\\.png$`))
+    expect(polled.allowance).toMatchObject({ course_used: 1, month_used: 1 })
+    expect(polled.allowance.week_spend_usd).toBeCloseTo(IMAGE_PRICE, 4)
+
+    const imageCalls = provider.requests.filter((r) => r.path?.endsWith('/images/generations'))
+    expect(imageCalls).toHaveLength(1)
+    expect(imageCalls[0].body).toMatchObject({ model: 'gpt-image-1', size: '1024x1024', n: 1 })
+    expect(imageCalls[0].body.prompt).toContain('a verb splitting in two')
+    expect(imageCalls[0].authorization).toBe(`Bearer ${CUSTOM_KEY}`)
+
+    const img = await fetch(`${h.base}${polled.url}`, { headers: { authorization: `Bearer ${token}` } })
+    expect(img.status).toBe(200)
+    expect(img.headers.get('content-type')).toBe('image/png')
+    expect(Buffer.from(await img.arrayBuffer()).equals(IMAGE)).toBe(true)
+
+    const after = (await api(h, token, 'GET', `/api/nodes/${bridge.node_id}`)).json.data
+    const block = after.blocks.find((b: any) => b.id === blockId)
+    expect(block.payload.image).toMatchObject({ state: 'ready', width: 1024, height: 1024 })
+    expect(block.payload.image.url).toContain(`/api/illustration-files/${blockId}.png`)
+
+    // Asking again is a ready answer with no second provider call (the result is kept).
+    const again = await api(h, token, 'POST', `/api/blocks/${blockId}/illustration`, {})
+    expect(again.json).toMatchObject({ state: 'ready' })
+    expect(provider.requests.filter((r) => r.path?.endsWith('/images/generations'))).toHaveLength(1)
   })
 })
 
@@ -341,19 +540,41 @@ describe('AC-AI-16 / AC-HOST-10 image understanding with the configured model se
     expect(retried.events.some((e) => e.event === 'done')).toBe(true)
   })
 
-  it('timetable photo import refuses every image with a text-only wording even though a vision provider is configured', async () => {
-    const { h, token } = await start({ chat: () => ({ pieces: ['ok'] }) })
+  it('text-only service: timetable photo import refuses an image with a structured vision reason (no fake reading)', async () => {
+    const { h, token, provider } = await start()
     const res = await api(h, token, 'POST', '/api/companion/ingest/file', uploadForm('timetable.png', PNG, 'image/png'))
     expect(res.status).toBe(422)
-    expect(res.json).toMatchObject({ reason: 'photo_reading_off' })
-    expect(res.json.message).toMatch(/text models|vision model/i)
+    expect(res.json).toMatchObject({ code: 'capability_not_configured', capability: 'vision', reason: 'photo_reading_off', retryable: false })
+    expect(res.json.message).toMatch(/vision/i)
+    expect(res.json.switch?.route).toBe('/app/settings?section=keys')
+    expect(provider.requests).toHaveLength(0)
   })
 
-  it.fails('AC-AI-16 gap: timetable photo import accepts an image when a vision-capable provider is configured', async () => {
-    const { h, token } = await start({ chat: () => ({ pieces: ['ok'] }) })
+  it('AC-AI-16 / AC-HOST-10 (DEV-123 promoted): timetable photo import reads an image with a vision-capable provider and returns signals; switching vision off refuses it', async () => {
+    const { h, token, provider } = await start({ facts: () => [TIMETABLE_FACT] }, {}, { custom: true, routes: defaultRoutes() })
+    expect((await api(h, token, 'POST', '/api/companion/subjects', { title: 'Data Structures', code: 'CSC2103' })).status).toBe(201)
     const res = await api(h, token, 'POST', '/api/companion/ingest/file', uploadForm('timetable.png', PNG, 'image/png'))
-    expect(res.status).toBe(200)
-    expect(Array.isArray(res.json.data)).toBe(true)
+    expect(res.status, res.text).toBe(200)
+    expect(res.json.data).toHaveLength(1)
+    expect(res.json.data[0]).toMatchObject({ channel: 'photo', confidence: 'own' })
+    expect(res.json.data[0].facts[0]).toMatchObject({ type: 'deadline.create', evidence: TIMETABLE_FACT.evidence })
+    expect(res.json.data[0].facts[0].payload).toMatchObject({ kind: 'final', title: 'Final exam', location: 'Hall B' })
+    expect(res.json.data[0].facts[0].payload.due_at).toContain('2026-12-14T')
+
+    const visionCall = provider.requests.find((r) => String(r.body?.messages?.[0]?.content).includes('You read one thing a university student received'))!
+    expect(String(visionCall.body.messages[0].content)).toContain('PHOTO OF A TIMETABLE')
+    const content = visionCall.body.messages.at(-1).content as any[]
+    expect(Array.isArray(content)).toBe(true)
+    expect(content[0]).toMatchObject({ type: 'text' })
+    expect(content[1]).toEqual({ type: 'image_url', image_url: { url: mb(PNG) } })
+
+    // Explicitly switching vision off turns the same photo into the structured refusal before any provider call.
+    expect((await api(h, token, 'PUT', '/api/capabilities', { vision: { enabled: false } })).status).toBe(200)
+    const before = provider.requests.length
+    const refused = await api(h, token, 'POST', '/api/companion/ingest/file', uploadForm('timetable.png', PNG, 'image/png'))
+    expect(refused.status).toBe(422)
+    expect(refused.json).toMatchObject({ code: 'capability_not_configured', capability: 'vision', retryable: false })
+    expect(provider.requests.length).toBe(before)
   })
 })
 
@@ -680,13 +901,52 @@ describe('AC-DATA-05 long-running operations', () => {
     expect((thread.json.data.messages as any[]).some((m) => m.role === 'assistant' && JSON.stringify(m).includes('Here is the answer'))).toBe(true)
   })
 
-  it.fails('AC-DATA-05 gap: transcription and illustration operations report progress and allow retry', async () => {
-    // Both operations are absent on main (404, see the AC-AI-12 / AC-AI-15 probes). This guard pins the contract:
-    // once the endpoints exist, an unconfigured call must answer with a retryable reason rather than 404.
-    const { h, token } = await start()
-    const transcribe = await api(h, token, 'POST', '/api/speech/transcribe', uploadForm('speech.wav', WAV, 'audio/wav', 'audio'))
-    expect(transcribe.status).not.toBe(404)
-    expect(transcribe.json.retryable ?? transcribe.json.data?.retryable).toBe(true)
+  it('AC-DATA-05 (DEV-123 promoted): transcription is a cached one-shot result; illustration exposes generating progress, reports failure, and a retry succeeds', async () => {
+    let imageMode: 'fail' | 'ok' = 'fail'
+    const routes: FakeRoutes = {
+      ...defaultRoutes(),
+      image: () => (imageMode === 'fail' ? { status: 500, error: 'boom' } : { json: { data: [{ b64_json: IMAGE_B64 }] } }),
+    }
+    const { h, token, provider } = await start({}, {}, { custom: true, routes })
+    expect((await api(h, token, 'PUT', '/api/capabilities', { stt: { enabled: true }, image_generation: { enabled: true } })).status).toBe(200)
+
+    // Transcription: one-shot result (DEV-122 Q4 answer: {text, language, cached}, no invented progress), cached on the same audio.
+    const form = () => uploadForm('speech.wav', WAV, 'audio/wav', 'audio')
+    const first = await api(h, token, 'POST', '/api/speech/transcribe', form())
+    expect(first.status, first.text).toBe(200)
+    expect(first.json.data).toMatchObject({ text: `heard speech.wav (${WAV.length} bytes) in auto`, cached: false })
+    const second = await api(h, token, 'POST', '/api/speech/transcribe', form())
+    expect(second.json.data).toMatchObject({ cached: true, text: first.json.data.text })
+    expect(provider.requests.filter((r) => r.path?.endsWith('/audio/transcriptions'))).toHaveLength(1)
+
+    // Illustration: generating -> honest failure with a reason -> a fresh POST is the owner's Try again -> ready; the result is kept.
+    const { bridge, node } = await makeLesson(h, token)
+    const existing = node.blocks.map((b: any) => ({ id: b.id, type: b.type, payload: b.payload, source_material_ids: b.source_material_ids ?? null }))
+    const patched = await api(h, token, 'PATCH', `/api/nodes/${bridge.node_id}`, { blocks: [...existing, HOSTED_EIGHT.find((b) => b.type === 'illustration')!] })
+    const blockId = patched.json.data.blocks.find((b: any) => b.type === 'illustration').id
+    const started = await api(h, token, 'POST', `/api/blocks/${blockId}/illustration`, {})
+    expect(started.status).toBe(200)
+    expect(['generating', 'ready', 'unavailable']).toContain(started.json.state)
+    let failed: any = null
+    await expect.poll(async () => { failed = (await api(h, token, 'POST', `/api/blocks/${blockId}/illustration`, {})).json; return failed.state }, { timeout: 8000 }).toBe('unavailable')
+    expect(failed).toMatchObject({ state: 'unavailable', reason: 'generation_failed' })
+    expect(failed.message).toMatch(/image generation|problem|did not|failed/i)
+
+    const imageCalls = () => provider.requests.filter((r) => r.path?.endsWith('/images/generations'))
+    // The failed attempt may be retried by the bounded upstream retry: count what it actually sent before the retry.
+    const callsWhileFailing = imageCalls().length
+    expect(callsWhileFailing).toBeGreaterThanOrEqual(1)
+    imageMode = 'ok'
+    const retried = await api(h, token, 'POST', `/api/blocks/${blockId}/illustration`, {})
+    expect(['generating', 'ready']).toContain(retried.json.state)
+    let ready: any = null
+    await expect.poll(async () => { ready = (await api(h, token, 'POST', `/api/blocks/${blockId}/illustration`, {})).json; return ready.state }, { timeout: 8000 }).toBe('ready')
+    expect(ready.url).toContain(`/api/illustration-files/${blockId}.png`)
+    expect(imageCalls().length).toBe(callsWhileFailing + 1)
+    // The finished result is not lost: asking again stays ready without another provider call.
+    const kept = await api(h, token, 'POST', `/api/blocks/${blockId}/illustration`, {})
+    expect(kept.json.state).toBe('ready')
+    expect(imageCalls().length).toBe(callsWhileFailing + 1)
   })
 
   /* ---------- AC-HOST-01: cross-device consistency ---------- */
