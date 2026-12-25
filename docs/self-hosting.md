@@ -18,7 +18,7 @@
 
 ## M5 交付内容与当前状态（2026-12-25）
 
-M5 的四个切片已全部合入 `main`（`b63832f`）。下表与本文所有 M5 命令、输出与链接均按该版本实测。
+M5 的四个切片已全部合入 `main`（`cdc4ec2`）。下表与本文所有 M5 命令、输出与链接均按该版本实测。
 
 | 切片 | 当前 `main` | 内容 |
 |---|---|---|
@@ -215,12 +215,14 @@ bilimind.example.com {
 - **免费替代默认不启用。** Edge TTS（会把课文文本发到 Microsoft）和浏览器本地 Whisper（首次从 Hugging Face 下载模型）属于可选扩展，当前未启用；启用前需要你明示同意（见 [ADR-001](adrs/001-self-hosted-web-architecture.md) 决策 2 与 [ADR-009](adrs/009-q3-capability-boundary-m5-acceptance.md)，后者 Supersedes [ADR-008](adrs/008-m5-model-capability-boundary.md)）。
 - **外部研究恒不可用。** `research` 状态为 `unavailable`，`annotated_media`、`video`、`resource` 三类块不会生成。
 
-开关语义（实测，`main` `b63832f`）：
+开关语义（实测，`main` `cdc4ec2`）：
 
 - **设置页与接口是同一份状态。** **Settings → API keys → AI capabilities** 列出四项能力：`ready` / `disabled` 的开关可切换，`not_configured` / `unavailable` 的开关禁用并显示原因；保存失败会回滚开关并弹 toast。块内提示的 **Try again** 会重新读取 `GET /api/capabilities`，所以在别处改完设置后不需要刷新页面。
 - **预置提供商**（DeepSeek、OpenRouter）按纯文本处理：TTS / STT / 图像生成即使打开开关也报 `not_configured`（`reason: "text_only_provider"`）；`vision` 默认 `not_configured`，需要手动打开并选择支持读图的模型。
 - **自定义 OpenAI 兼容服务**：`vision` 默认自动开启；TTS / STT / 图像生成默认关闭，打开开关即声明「此服务提供该端点」。调用失败时按上游错误如实返回，不会伪造输出。
 - 没有配置任何 AI key 时，包括 `vision` 在内的四项能力都是 `not_configured`（`reason: "no_provider"`）。
+
+**转写编辑（STT 已就绪时）。** 网页录音已有转写且 STT 就绪时，录音笔记的 Transcript 面板在 **Transcribe again** 旁显示 **Edit transcript**：按时间码逐行编辑，保存时删除空行；全部为空时阻止保存并提示。保存通过 `PATCH /api/companion/items/:id` 写入完整 `meta.transcript` 与新的 `preview`，搜索结果和重新打开都会显示修改后的文本；保存失败会显示原因与 **Try again**。
 
 查看当前状态（先登录拿会话 token）：
 
@@ -299,7 +301,7 @@ curl -sS -X DELETE -H "Authorization: Bearer $TOKEN" \
 ```json
 {
   "data": {
-    "id": "fd66a241-addd-47ee-a413-1cbee3ed6313",
+    "id": "652eca9c-d7b7-45d8-a68e-6074741ffe7e",
     "code": "<32 位分享 token>",
     "url": "http://127.0.0.1:39136/shared/<32 位分享 token>",
     "title": "M5 docs probe",
@@ -307,8 +309,8 @@ curl -sS -X DELETE -H "Authorization: Bearer $TOKEN" \
     "members_count": 1,
     "read_only": true,
     "single_user": true,
-    "created_at": "2026-12-25T10:21:58+00:00",
-    "expires_at": "2027-01-24T10:21:58+00:00"
+    "created_at": "2026-12-25T11:03:44+00:00",
+    "expires_at": "2027-01-24T11:03:44+00:00"
   }
 }
 ```
@@ -325,9 +327,9 @@ curl -sS -X DELETE -H "Authorization: Bearer $TOKEN" \
     "by": "Ada",
     "topics": 0, "files": 0, "dates": 0, "members": 1,
     "read_only": true,
-    "expires_at": "2027-01-24T10:21:58+00:00",
+    "expires_at": "2027-01-24T11:03:44+00:00",
     "logo_url": null,
-    "course": { "title": "M5 docs probe", "code": "M5DOC", "color": "c8", "icon": null, "lecturer": null, "format": "weeks", "updated_at": "2026-12-25T10:21:58+00:00", "topics": [], "deadlines": [], "sessions": [], "materials": [] }
+    "course": { "title": "M5 docs probe", "code": "M5DOC", "color": "c8", "icon": null, "lecturer": null, "format": "weeks", "updated_at": "2026-12-25T11:03:44+00:00", "topics": [], "deadlines": [], "sessions": [], "materials": [] }
   }
 }
 ```
@@ -380,18 +382,18 @@ curl -sS -H "Authorization: Bearer $TOKEN" "https://<你的域名>/api/jobs?stat
 
 ```json
 {
-  "id": "a0ab1f8c-66d8-4295-b263-5c86c916c2a6",
+  "id": "baf0755a-b960-4828-b094-ae9748f291e9",
   "kind": "backup",
   "state": "ready",
   "phase": "done",
   "progress": { "percent": 100, "bytes_done": 214455, "bytes_total": 214455, "files_done": 1, "files_total": 1 },
-  "started_at": "2026-12-25T10:21:58.800Z",
-  "finished_at": "2026-12-25T10:21:59.069Z",
+  "started_at": "2026-12-25T11:03:44.959Z",
+  "finished_at": "2026-12-25T11:03:45.206Z",
   "result": {
-    "backup_id": "bilimind-backup-20261225T102158Z.zip",
-    "filename": "bilimind-backup-20261225T102158Z.zip",
-    "size_bytes": 19639,
-    "download_url": "/api/data/backups/bilimind-backup-20261225T102158Z.zip/download",
+    "backup_id": "bilimind-backup-20261225T110344Z.zip",
+    "filename": "bilimind-backup-20261225T110344Z.zip",
+    "size_bytes": 19670,
+    "download_url": "/api/data/backups/bilimind-backup-20261225T110344Z.zip/download",
     "manifest": { "sqlite_user_version": 3, "secrets_included": false }
   },
   "error": null,
