@@ -136,10 +136,13 @@ order and no cursor.
   restore is the restored history plus the restore that just ran. Jobs created after the backup are gone.
 - **Delete all data** clears the `jobs` table with every other business table; the completed delete job is written
   back as the one remaining record (same as the other tables' `data_deleted_at` marker).
-- **In-flight work across delete/restore**: every store has an epoch. Delete-all moves it right before wiping; a
-  restore closes the old store (which moves it) and opens a new one. Lesson writes, block rewrites and folder
-  builds capture the epoch when they start and write nothing once it has moved: no job row, no record, no course
-  import. Background jobs also only ever *update* their own existing row after the first save — never insert — so
+- **In-flight work across delete/restore**: every store has an epoch. Delete-all moves it when the transaction that
+  clears every table has committed (a delete that fails before that leaves the epoch — and the tables — as they
+  were); a restore closes the old store (which moves it) and opens a new one. Lesson writes, block rewrites and
+  folder builds capture the epoch when they start and write nothing once it has moved: no job row, no record, no
+  course import. A failed delete with the tables intact therefore strands nothing mid-flight: that work is not
+  stale and finishes (or fails) normally, while a delete that fails after the wipe leaves only the delete job.
+  Background jobs also only ever *update* their own existing row after the first save — never insert — so
   a job wiped by delete-all (with the deleted lesson's title and instruction in its `detail`) or absent from a
   restored backup cannot be resurrected by work that finishes late.
 
@@ -155,6 +158,8 @@ order and no cursor.
 | Database write of a progress tick fails | Swallowed; the in-memory job keeps going | The next tick or the terminal state rewrites the row; a restart falls back to the last written state |
 | Restore replaces the database | `jobs.reload()` after the store reopens | In-memory list is reloaded from the restored database with the live restore job kept visible until it finishes |
 | Delete wipes the database | `jobs.reload()` after the wipe | In-memory list is the single delete job; stale rows cannot reappear |
+| Delete fails with the tables intact (disk, permissions) | Delete job `failed` / `delete_failed`, retryable | The wipe rolled back or never committed, so the store epoch did not move: in-flight lesson writes, rewrites and folder builds finish (or fail) normally instead of sticking; the delete can be retried |
+| Delete fails after the wipe committed (later cleanup step) | Delete job `failed` / `delete_failed`, retryable | The epoch moved at commit, so in-flight work is stale and writes nothing into the empty database; only the failed delete row remains |
 | Lesson write / folder build finishes after delete-all or restore | Store epoch differs from the one captured at start | Late work writes nothing (no job row, record or import); delete leaves only the delete job, restore keeps only the backup-point history plus the restore job |
 | Job table grows past 50 | `KEEP_JOBS` | The shared save path trims finished rows to the 50 newest (running rows kept) on every terminal write, web and desktop alike |
 | Migration v3 fails | `MigrationFailedError`, pre-migration v2 snapshot kept | Transaction rolls back; the host refuses to start; the v2 snapshot is the rollback artefact |
