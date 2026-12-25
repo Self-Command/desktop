@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 · **Status:** Accepted
 - **Deciders:** Operator（hualuo9700）· **Approval source:** DEV-33 评论 `01a2aba3-ec26-7988-afff-2bb8c564bcc6`（2026-12-25 05:19Z）
 - **Informed by:** DEV-33 评论 `01a2aba1-1832-703e-afb9-af7dcb8c7e35`（05:16Z，@trigger 提问 Q3）· `01a2aba5-992f-75ad-939b-d6ebe118d191`（05:21Z，@trigger 验收口径）
-- **Supersedes:** — · **Superseded by:** —
+- **Supersedes:** [ADR-008](008-m5-model-capability-boundary.md)（同题重复记录，2026-12-25 在其合入后去重） · **Superseded by:** —
 - **Issue:** DEV-136（父 issue DEV-33）· **Implementation:** DEV-123（PR #103，main `a7f6c57`）· DEV-125（PR #107，在办）
 
 ## Context
@@ -68,4 +68,4 @@ ADR-001 决策 2 规定：TTS / STT / 图像 / 视觉一律走 Operator 自配�
 
 ### 归档说明（重复记录）
 
-PR #108（DEV-129 周回补，open）的 `008-m5-model-capability-boundary.md` 记录同一条 Q3 决议。本条按 @trigger 指示避开 ADR-004..008 取 ADR-009。两个 PR 合并时须二选一，`docs/adrs/` 不得并存两条同题记录：推荐保留本 ADR-009（含 RFC Q3 映射与「完整还原」声明边界），从 #108 移除 ADR-008 及对应索引行；若 #108 先合入，则将 ADR-008 标 `Superseded by: ADR-009`，以本条为权威记录。
+PR #108（DEV-129 周回补）的 `008-m5-model-capability-boundary.md` 记录同一条 Q3 决议，并于 2026-12-25 合入 main（`19bf1f8`）。按 @trigger 路由决定保留本 ADR-009（含 RFC Q3 映射与「完整还原」声明边界）为权威记录：ADR-008 仅标 `Superseded by: ADR-009`，正文不改；索引保留 ADR-008 行并显示 Superseded。
