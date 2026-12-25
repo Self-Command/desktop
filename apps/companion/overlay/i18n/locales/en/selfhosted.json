@@ -548,7 +548,13 @@
       "transcribeProgress": "Writing the transcript… {done} of {total} min",
       "transcribeWorking": "Writing the transcript…",
       "transcribeAria": "Transcript progress",
-      "transcribeAgain": "Transcribe again"
+      "transcribeAgain": "Transcribe again",
+      "editTranscript": "Edit transcript",
+      "editHint": "Change any line the way it was said. Blank lines are removed when you save.",
+      "transcriptLineLabel": "Transcript line at {time}",
+      "transcriptEmpty": "Add some text to at least one line before you save.",
+      "transcriptSaveFailed": "The transcript didn't save. Try again.",
+      "transcriptSaved": "Transcript saved."
     },
     "illustration": {
       "settingsLink": "Image settings",
