@@ -245,7 +245,9 @@ const tile = 'grid size-8 shrink-0 place-items-center rounded-[9px] bg-surface-s
           ref="pop"
           :style="popStyle"
           :class="[
-            'fixed z-40 max-w-[calc(100vw-32px)] rounded-[15px] bg-surface p-1.5 shadow-pop',
+            // Teleported to <body>, so this z-index is compared with the Ask Bili drawer (scrim z-[85], drawer z-[86]):
+            // it must paint above the drawer, and stay under modals and the palette (z-100).
+            'fixed z-[95] max-w-[calc(100vw-32px)] rounded-[15px] bg-surface p-1.5 shadow-pop',
             placement === 'up' ? 'origin-bottom-left' : 'origin-top-left',
           ]"
           role="menu"
