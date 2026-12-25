@@ -54,6 +54,8 @@ export function deleteAllData(opts: {
   backupsDir?: string
   keepSession?: PreservedSession | null
   now?: Date
+  /** Called once the transaction that clears every table has committed, before any later step can fail. */
+  onWiped?: () => void
 }): DeleteResult {
   const dataDir = resolve(opts.dataDir)
   const configDir = resolve(opts.configDir)
@@ -96,6 +98,9 @@ export function deleteAllData(opts: {
       try { db.exec('ROLLBACK') } catch { /* the failure is the error to report */ }
       throw error
     }
+    // The tables are gone from here on: work started earlier must stop writing now, even if a later step fails and
+    // this delete reports failure. A transaction that rolls back never reaches this line.
+    opts.onWiped?.()
 
     // Empty-state markers, and the session that asked for the delete so the operator is not signed out by it.
     const setMeta = db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value')
