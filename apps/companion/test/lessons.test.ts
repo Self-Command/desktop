@@ -657,7 +657,7 @@ describe('building from a folder', () => {
     expect(JSON.parse(running[0]!.detail)).toMatchObject({ title: 'ds-final' })
     expect(release).toBeTruthy()
 
-    // delete-all-data calls store.invalidate() before clearing the tables; the build finishes afterwards.
+    // A wipe moves the store's epoch (delete-all does this once its wipe commits); the build finishes afterwards.
     api.store.invalidate()
     release!()
     const events = await pending
