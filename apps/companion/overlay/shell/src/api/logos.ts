@@ -68,9 +68,15 @@ export function logosApi(store: Store, deps: LogoDeps) {
 
   function read(name: string): Response {
     const file = logoFile(filesDir, name)
-    if (!file) return notFound('Not found.')
+    if (!file) {
+      note({ kind: 'logo', action: 'read', outcome: 'error', reason: 'missing' })
+      return notFound('Not found.')
+    }
     const used = store.live('subjects').some((s) => s.icon === `img:${name}`)
-    if (!used) return notFound('Not found.')
+    if (!used) {
+      note({ kind: 'logo', action: 'read', outcome: 'error', reason: 'unused' })
+      return notFound('Not found.')
+    }
     note({ kind: 'logo', action: 'read', outcome: 'ok' })
     return logoResponse(file)
   }

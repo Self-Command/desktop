@@ -25,6 +25,9 @@ import { toHttpFailure } from './errors.ts'
 import { isPublicSharePath, PublicShareLimiter } from './public-limit.ts'
 import { releaseHostLock, writeHostLock } from './lock.ts'
 import { utcStamp } from './util.ts'
+import { redactSecretPath, SHARE_TOKEN_MISS_HEADER } from '../../companion/merged/shell/src/api/redact.ts'
+
+export { redactSecretPath }
 
 export interface WebHostOptions {
   dataDir: string
@@ -103,14 +106,8 @@ const MEDIA_PATH = /^\/(?:companion-files\/[^/]+|attachments\/[^/]+\/file|compan
 /** The read-only calendar feed: a calendar client has no session, the random token in the path is its only key. */
 const FEED_PATH = /^\/companion\/feed\/[^/]{1,200}\.ics$/
 const HOST_HEADER = /^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/
-
-/** Never write a feed, share or join token to a log line. */
-export function redactSecretPath(pathname: string): string {
-  return pathname
-    .replace(/(\/api\/companion\/feed\/)[^/]+(\.ics)$/, '$1<redacted>$2')
-    .replace(/(\/api\/public\/shares\/)[^/]+/, '$1<redacted>')
-    .replace(/(\/api\/companion\/shares\/join\/)[^/]+/, '$1<redacted>')
-}
+/** Headers every bearer-less public share response carries, including its 405 and 429 answers. */
+const PUBLIC_SHARE_HEADERS: Record<string, string> = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
 
 function forwardedFirst(value: string | string[] | undefined): string | null {
   const raw = Array.isArray(value) ? value[0] : value
@@ -277,7 +274,10 @@ export function createWebHost(options: WebHostOptions): WebHost {
       userName,
       vault,
       fallbackFetch: guardedFetch,
-      observe: (event) => { log.record(event) },
+      observe: (event) => {
+        const path = (event as { path?: unknown }).path
+        log.record(typeof path === 'string' ? { ...event, path: redactSecretPath(path) } : event)
+      },
       folders,
       ...(migrations ? { migrations } : {}),
       ...(seed !== undefined ? { seedStarter: seed } : options.seedStarter !== undefined ? { seedStarter: options.seedStarter } : {}),
@@ -382,7 +382,7 @@ export function createWebHost(options: WebHostOptions): WebHost {
       if (isPublicSharePath(apiPath)) {
         if (method !== 'GET' && method !== 'HEAD') {
           status = 405
-          await sendJson(res, method, 405, { message: 'Method not allowed.' })
+          await sendJson(res, method, 405, { message: 'Method not allowed.' }, PUBLIC_SHARE_HEADERS)
           return
         }
         const key = clientKey(req, trustProxy)
@@ -393,11 +393,14 @@ export function createWebHost(options: WebHostOptions): WebHost {
           await sendJson(res, method, 429, {
             message: `Too many requests. Wait ${retry} second${retry === 1 ? '' : 's'} and try again.`,
             retry_after: retry,
-          }, { 'retry-after': String(retry) })
+          }, { 'retry-after': String(retry), ...PUBLIC_SHARE_HEADERS })
           return
         }
         const response = await mounted.api.handle(webRequest())
-        if (response.status === 404) publicLimiter.fail(key)
+        // Only a dead/unknown token counts as a failed guess; a valid link's missing file or logo does not.
+        const tokenMiss = response.headers.get(SHARE_TOKEN_MISS_HEADER) === '1'
+        if (tokenMiss) response.headers.delete(SHARE_TOKEN_MISS_HEADER)
+        if (tokenMiss) publicLimiter.fail(key)
         else if (response.status < 500) publicLimiter.succeed(key)
         status = response.status
         await writeResponse(res, response, method)

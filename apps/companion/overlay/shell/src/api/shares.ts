@@ -10,6 +10,7 @@ import { basename, join } from 'node:path'
 import { serveFile } from './files.ts'
 import { byPosition, blockWire, isLive, publicAssessmentWire, RETIRED } from './lessons/wire.ts'
 import { logoFile, logoResponse, LOGO_ICON } from './logos.ts'
+import { SHARE_TOKEN_MISS_HEADER } from './redact.ts'
 import { json, notFound, ok } from './respond.ts'
 import { Invalid, UUID } from './rules.ts'
 import { wireTime, type Row, type Store } from './store.ts'
@@ -56,8 +57,12 @@ function initialsOf(name: string): string {
 
 const publicJson = (data: unknown, status = 200): Response =>
   new Response(JSON.stringify({ data }), { status, headers: PUBLIC_HEADERS })
-const publicNotFound = (): Response =>
-  new Response(JSON.stringify({ message: 'Not found.' }), { status: 404, headers: PUBLIC_HEADERS })
+/** `tokenMiss` marks a dead or unknown share token; the host strips the header and counts it as a failed guess. */
+const publicNotFound = (tokenMiss = false): Response =>
+  new Response(JSON.stringify({ message: 'Not found.' }), {
+    status: 404,
+    headers: { ...PUBLIC_HEADERS, ...(tokenMiss ? { [SHARE_TOKEN_MISS_HEADER]: '1' } : {}) },
+  })
 const singleUser = (message: string, status = 403): Response =>
   new Response(JSON.stringify({ code: 'single_user', message }), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } })
 
@@ -144,6 +149,8 @@ export function sharesApi(store: Store, deps: SharesDeps) {
     const subject = UUID.test(subjectId) ? store.get('subjects', subjectId) : null
     if (!subject) return notFound('Course not found.')
     const now = clock()
+    // Validate the request before the idempotent return: a bad expiry is a 422 even when a link already exists.
+    const expiresAt = expiryFrom(input, now)
     const live = liveStmt.get(subjectId) as ShareRow | undefined
     if (live) {
       if (stateOf(live, now) === 'active') {
@@ -153,7 +160,6 @@ export function sharesApi(store: Store, deps: SharesDeps) {
       }
       revokeStmt.run(wireTime(now), live.id)
     }
-    const expiresAt = expiryFrom(input, now)
     const created = wireTime(now)
     const code = freshCode()
     const id = randomUUID()
@@ -226,6 +232,7 @@ export function sharesApi(store: Store, deps: SharesDeps) {
     if (!UUID.test(shareId)) return notFound('Share not found.')
     const row = byIdStmt.get(shareId) as ShareRow | undefined
     if (!row) return notFound('Share not found.')
+    if (!store.get('subjects', row.subject_id)) return notFound('Share not found.')
     const state = stateOf(row, clock())
     if (state === 'revoked') return json({ code: 'share_revoked', message: 'This share link was revoked.' }, 410)
     if (state === 'expired') return json({ code: 'share_expired', message: 'This share link has expired.' }, 410)
@@ -250,7 +257,7 @@ export function sharesApi(store: Store, deps: SharesDeps) {
     const found = liveShareByCode(rawCode)
     if ('reason' in found) {
       note({ kind: 'shares', action: 'public.read', outcome: 'error', reason: found.reason })
-      return publicNotFound()
+      return publicNotFound(true)
     }
     const { row, subject } = found
     const topics = store.live('topics').filter((t) => t.subject_id === subject.id).sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0) || byId(a, b))
@@ -329,11 +336,20 @@ export function sharesApi(store: Store, deps: SharesDeps) {
 
   function publicLogo(rawCode: string): Response {
     const found = liveShareByCode(rawCode)
-    if ('reason' in found) return publicNotFound()
+    if ('reason' in found) {
+      note({ kind: 'logo', action: 'read', outcome: 'error', via: 'share', reason: found.reason })
+      return publicNotFound(true)
+    }
     const match = String(found.subject.icon ?? '').match(LOGO_ICON)
-    if (!match) return publicNotFound()
+    if (!match) {
+      note({ kind: 'logo', action: 'read', outcome: 'error', via: 'share', reason: 'none' })
+      return publicNotFound()
+    }
     const file = logoFile(filesDir, match[1]!)
-    if (!file) return publicNotFound()
+    if (!file) {
+      note({ kind: 'logo', action: 'read', outcome: 'error', via: 'share', reason: 'missing' })
+      return publicNotFound()
+    }
     note({ kind: 'logo', action: 'read', outcome: 'ok', via: 'share' })
     return logoResponse(file, { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
   }
@@ -342,7 +358,7 @@ export function sharesApi(store: Store, deps: SharesDeps) {
     const found = liveShareByCode(rawCode)
     if ('reason' in found) {
       note({ kind: 'shares', action: 'public.file', outcome: 'error', reason: found.reason })
-      return publicNotFound()
+      return publicNotFound(true)
     }
     if (!UUID.test(itemId)) return publicNotFound()
     const item = store.get('items', itemId)

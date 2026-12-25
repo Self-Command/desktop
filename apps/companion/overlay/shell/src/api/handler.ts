@@ -21,6 +21,7 @@ import { integrationsApi, type IntegrationOptions } from './integrations/api.ts'
 import { LOGO_MAX_BYTES, logoKind, logosApi } from './logos.ts'
 import { listNotifications, markRead } from './notifications.ts'
 import { offlineExport, type OfflineExportOptions } from './offline.ts'
+import { redactSecretPath } from './redact.ts'
 import { empty, json, message, notFound, ok, UpstreamError } from './respond.ts'
 import { removeStarterKit, seedStarterKit } from './starter.ts'
 import { setCaps, spendView } from './spend.ts'
@@ -300,7 +301,12 @@ export function createApi(options: ApiOptions) {
     if (logoRead && (method === 'GET' || method === 'HEAD')) return logos.read(logoRead[1]!)
     const publicShare = path.match(/^\/public\/shares\/([^/]+)(?:\/(logo|files\/([^/]+)))?$/)
     if (publicShare) {
-      if (method !== 'GET' && method !== 'HEAD') return json({ code: 'method_not_allowed', message: 'Method not allowed.', retryable: false }, 405)
+      if (method !== 'GET' && method !== 'HEAD') {
+        return new Response(JSON.stringify({ code: 'method_not_allowed', message: 'Method not allowed.', retryable: false }), {
+          status: 405,
+          headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' },
+        })
+      }
       if (publicShare[2] === 'logo') return shares.publicLogo(publicShare[1]!)
       if (publicShare[2]) return shares.publicFile(publicShare[1]!, publicShare[3]!, req.headers.get('range'))
       return shares.publicCard(publicShare[1]!, origin)
@@ -826,13 +832,15 @@ export function createApi(options: ApiOptions) {
         return await route(req, url, path, requestOrigin(req))
       } catch (error) {
         if (error instanceof Invalid) return json({ message: error.message, errors: error.errors, ...(error.code ? { code: error.code } : {}) }, 422)
+        const safePath = redactSecretPath(path)
         const storage = classifyStorageError(error)
         if (storage) {
-          note({ kind: 'storage', action: 'api', outcome: 'error', code: storage.code, path, method: req.method })
+          note({ kind: 'storage', action: 'api', outcome: 'error', code: storage.code, path: safePath, method: req.method })
           return json({ code: storage.code, message: storage.message, hint: storage.hint, retryable: storage.retryable }, storage.status)
         }
         if (error instanceof UpstreamError) return message(error.message, error.status)
-        console.error('api', req.method, path, error)
+        const detail = error instanceof Error ? redactSecretPath(error.stack ?? error.message) : String(error)
+        console.error('api', req.method, safePath, detail)
         return message('Something went wrong on this computer.', 500)
       }
     },

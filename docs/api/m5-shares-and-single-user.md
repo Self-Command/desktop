@@ -23,11 +23,15 @@ Bearer-less public routes:
 - **Rate limit** (web host, per client IP; `X-Forwarded-For` first hop when `trustProxy` is on): 60 requests /
   60 s; 10 invalid-token 404s / 5 min locks that client for 5 min; 100 invalid tokens / 5 min globally locks for
   60 s. A refused request answers `429` with `retry-after` and `{ "message", "retry_after" }` (same shape as the
-  login limiter). Only public share paths are limited; authenticated routes and sign-in are untouched.
-- Tokens never reach a log: access logs, error logs and the acceptance log redact
-  `/api/public/shares/<code>`, `/api/companion/shares/join/<code>` and `/api/companion/feed/<token>.ics`.
+  login limiter). Only a dead or unknown token (token / expired / revoked / deleted course) counts as an
+  invalid-token 404; a valid link's missing file or logo 404 answers the same body but does not consume the
+  budget. Only public share paths are limited; authenticated routes and sign-in are untouched.
+- Tokens never reach a log: access logs, the API error log (`console.error` + stack), storage error telemetry and
+  the acceptance log all pass paths through `redactSecretPath`, so `/api/public/shares/<code>`,
+  `/api/companion/shares/join/<code>` and `/api/companion/feed/<token>.ics` become `<redacted>` wherever they are
+  written. The host's `observe` wrapper also redacts any `path` field on an event as a second line of defence.
 - Public responses: `cache-control: no-store`, `x-content-type-options: nosniff`,
-  `referrer-policy: no-referrer`.
+  `referrer-policy: no-referrer` — including 405 and 429 answers.
 - Public file reads are scoped to the share's own course: an item id from another course, or a non-file row, is
   404.
 - Share link shape: `<origin>/shared/<code>`. `overlay/shared/pages.ts` restores `/shared` and `/join` as public
@@ -66,7 +70,8 @@ Envelopes follow the existing handler: success `{ "data": ... }`; errors `{ "cod
 ### 3.1 Owner share links (Bearer)
 
 `POST /api/companion/subjects/:subjectId/share` — optional body `{ "expires_in_days": 30 }`
-→ 200 `{ "data": CourseShareView }`; 404 course not found; 422 invalid expiry.
+→ 200 `{ "data": CourseShareView }`; 404 course not found; 422 invalid expiry (validated before the idempotent
+return, so a bad `expires_in_days` is 422 even when a link already exists).
 
 ```json
 {
@@ -88,12 +93,13 @@ No members, progress or statistics are fabricated.
 - `POST /api/companion/shares/:id/code` (optional `expires_in_days`) → 200 new view with a new code, old code
   dead, expiry reset. Revoked → 410; unknown → 404.
 - `DELETE /api/companion/shares/:id` → 204 (idempotent); public link dead; `subjects.share_id` cleared.
-- Multi-user actions are refused with `403 { "code": "single_user", "message": ... }` and write nothing:
-  - `POST /api/companion/shares/join/:code` — active code → 403 (read-only link, no class to join); unknown or
-    inactive → 404.
-  - `DELETE /api/companion/shares/:id/membership` → 403 (owner is the only member); unknown 404.
+- Multi-user actions are refused with `403 { "code": "single_user", "message": ... }` and write nothing; a
+  deleted course answers 404 like every other owner route:
+  - `POST /api/companion/shares/join/:code` — active code → 403 (read-only link, no class to join); unknown,
+    inactive or deleted course → 404.
+  - `DELETE /api/companion/shares/:id/membership` → 403 (owner is the only member); unknown / deleted course 404.
   - `POST /api/companion/shares/:id/items` (`{ item_id }`) → 403; `POST /api/companion/shares/:id/cards`
-    (`{ card_ids, label? }`) → 403; unknown 404; revoked/expired 410.
+    (`{ card_ids, label? }`) → 403; unknown / deleted course 404; revoked/expired 410.
 
 ### 3.2 Public read-only share (no Bearer)
 
@@ -180,18 +186,19 @@ Already real and unchanged: `GET /auth/me`, `GET /companion/usage` (credits 0, p
 - `kind: "shares"`: `create` (`reused`, `expires`), `read`, `rotate`, `revoke`, `public.read`
   (`ok` with counts, or `error` + `reason: token | expired | revoked | course`), `public.file` (`ok`/`error`),
   `join.refused` (`blocked` single-user or `error` + reason), `single_user.action` (`blocked`, `op`).
-- `kind: "logo"`: `upload` (`mime`, `size`), `read` (`via: share` for the public route).
+- `kind: "logo"`: `upload` (`mime`, `size`), `read` (`ok`, or `error` with `reason: missing | unused | none | token | expired | revoked | course`; `via: share` for the public route).
 - `kind: "billing"`: `topup` (`blocked`).
 
 ## 5. Failure modes and recovery
 
 | Failure | Detection | Behaviour / recovery |
 |---|---|---|
-| Guessing or spraying share tokens | `shares.public.read` error events, 429 responses | Uniform 404; per-client and global locks; no state changes |
+| Guessing or spraying share tokens | `shares.public.read` error events, 429 responses | Uniform 404; per-client and global locks; no state changes. A valid link's missing file/logo 404s answer the same 404 but are not counted as failed guesses |
+| Unhandled API error on a share path | `console.error` + `shares`/`storage` events | Path and error text pass through `redactSecretPath`; the token never reaches stderr or the acceptance log |
 | Leaked link | Owner uses `Turn off sharing` / `New link…` | Revoke or rotate immediately kills the old code; logo/file routes die with it |
 | Link outlives its purpose | `expires_at` reached | Public 404; owner read 410 `share_expired` and `share_id` cleared; create or rotate for a new link |
 | Logo upload is not an image or too large | 422 with `errors.file`; nothing written or changed | Pick another PNG/JPEG/WebP ≤ 2 MiB |
-| Logo file missing on disk | `GET /companion-logos/:id` 404, `logo.read` failure | Course shows the title-derived glyph again (the cover falls back on error) |
+| Logo file missing on disk | `GET /companion-logos/:id` or `/api/public/shares/:code/logo` 404, `logo.read` error event | Course shows the title-derived glyph again (the cover falls back on error) |
 | Migration v2 fails | `MigrationFailedError` + `migration` error event | Transaction rolls back, host refuses to start, `pre-migration-v1` snapshot stays for rollback |
 | Multi-user action attempted (join/leave/items/cards) | 403 `code: single_user`, logged `blocked` | Nothing written; UI shows the single-user message |
 

@@ -1,6 +1,6 @@
-﻿// DEV-124 (M5 server B): read-only course share links, the public share page data, course logo upload/read and the
+// DEV-124 (M5 server B): read-only course share links, the public share page data, course logo upload/read and the
 // single-user surface data. Every request goes through the real web host (auth gate, rate limit, SQLite store).
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { redactSecretPath } from '../src/app.ts'
@@ -40,7 +40,7 @@ const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.from('dev-124 share
 /** A topic, a deadline, a session, an uploaded file and one generated lesson with a block and a question. */
 async function seedCourse(h: Running, api: (method: string, path: string, body?: unknown) => Promise<any>, title = 'Psychology 101') {
   const subject = await makeCourse(api, title)
-  const topic = await api('POST', '/api/companion/topics', { subject_id: subject.id, title: 'Week 1 路 Memory', summary: 'How memory works', position: 0 })
+  const topic = await api('POST', '/api/companion/topics', { subject_id: subject.id, title: 'Week 1 · Memory', summary: 'How memory works', position: 0 })
   expect(topic.status, topic.text).toBe(201)
   const deadline = await api('POST', '/api/companion/deadlines', { subject_id: subject.id, kind: 'quiz', title: 'Quiz 1', due_at: '2026-12-30T09:00:00Z', weight_pct: 20 })
   expect(deadline.status, deadline.text).toBe(201)
@@ -56,7 +56,7 @@ async function seedCourse(h: Running, api: (method: string, path: string, body?:
     settings: { companion_subject_id: subject.id },
   })
   const node = store.add('node', course.id, {
-    course_id: course.id, key: `week_1_${topic.json.data.id.replace(/-/g, '').slice(-12)}`, title: 'Week 1 路 Memory',
+    course_id: course.id, key: `week_1_${topic.json.data.id.replace(/-/g, '').slice(-12)}`, title: 'Week 1 · Memory',
     summary: 'How memory works', status: 'ready', topic_id: topic.json.data.id, position: 0, layer: 0, track: 'core',
   })
   store.save('node', node, false)
@@ -105,9 +105,14 @@ describe('owner share links (Bearer)', () => {
     expect(again.status).toBe(200)
     expect(again.json.data.id).toBe(view.id)
     expect(again.json.data.code).toBe(view.code)
+    // A bad expiry is refused even when the link already exists (no silent 200 on a stale link).
+    const bad = await api('POST', `/api/companion/subjects/${course.id}/share`, { expires_in_days: 9999 })
+    expect(bad.status).toBe(422)
+    expect(bad.json.errors.expires_in_days).toBeTruthy()
+    expect((await api('GET', `/api/companion/shares/${view.id}`)).json.data.code).toBe(view.code)
   })
 
-  it('accepts an explicit expiry (1鈥?65 days or null) and refuses anything else with 422', async () => {
+  it('accepts an explicit expiry (1–365 days or null) and refuses anything else with 422', async () => {
     const { api } = await start()
     const course = await makeCourse(api)
     for (const bad of [0, 366, -1, 1.5, '30']) {
@@ -203,7 +208,7 @@ describe('public read-only share (no Bearer)', () => {
     })
     expect(card.course).toMatchObject({ title: 'Psychology 101', code: 'PSY101', color: 'c8', icon: null, lecturer: null, format: 'weeks' })
     expect(card.course.topics).toHaveLength(1)
-    expect(card.course.topics[0]).toMatchObject({ id: seeded.topic.id, parent_id: null, title: 'Week 1 路 Memory', summary: 'How memory works', position: 0 })
+    expect(card.course.topics[0]).toMatchObject({ id: seeded.topic.id, parent_id: null, title: 'Week 1 · Memory', summary: 'How memory works', position: 0 })
     expect(card.course.deadlines).toEqual([{ id: seeded.deadline.id, title: 'Quiz 1', kind: 'quiz', due_at: '2026-12-30T09:00:00+00:00', weight_pct: 20, status: 'upcoming' }])
     expect(card.course.sessions).toEqual([{ id: seeded.session.id, title: 'Lecture 1', starts_at: '2026-12-26T09:00:00+00:00', ends_at: '2026-12-26T10:30:00+00:00', location: 'Room 4', cancelled: false }])
     expect(card.course.materials).toHaveLength(1)
@@ -212,7 +217,7 @@ describe('public read-only share (no Bearer)', () => {
 
     // The generated lesson rides along with its blocks and the question, but never the answer key or anyone's attempt.
     const lesson = card.course.topics[0].lessons[0]
-    expect(lesson).toMatchObject({ title: 'Week 1 路 Memory', summary: 'How memory works', status: 'ready' })
+    expect(lesson).toMatchObject({ title: 'Week 1 · Memory', summary: 'How memory works', status: 'ready' })
     expect(lesson.blocks).toHaveLength(1)
     expect(lesson.blocks[0]).toMatchObject({ type: 'explainer', payload: { markdown: 'Memory has three stages.' } })
     expect(lesson.assessments).toHaveLength(1)
@@ -234,15 +239,15 @@ describe('public read-only share (no Bearer)', () => {
     const head = await call(h.base, 'HEAD', `/api/public/shares/${share.code}`)
     expect(head.status).toBe(200)
     expect(head.text).toBe('')
-    await api('PATCH', `/api/companion/subjects/${seeded.subject.id}`, { title: 'Psychology 101 路 Updated' })
-    expect((await call(h.base, 'GET', `/api/public/shares/${share.code}`)).json.data.title).toBe('Psychology 101 路 Updated')
+    await api('PATCH', `/api/companion/subjects/${seeded.subject.id}`, { title: 'Psychology 101 · Updated' })
+    expect((await call(h.base, 'GET', `/api/public/shares/${share.code}`)).json.data.title).toBe('Psychology 101 · Updated')
 
     // Deleting the course ends the share.
     expect((await api('DELETE', `/api/companion/subjects/${seeded.subject.id}`)).status).toBe(204)
     expect((await call(h.base, 'GET', `/api/public/shares/${share.code}`)).status).toBe(404)
   })
 
-  it('serves only that share鈥檚 files, and refuses unknown tokens uniformly', async () => {
+  it('serves only the shared course files, and refuses unknown tokens uniformly', async () => {
     const { api, h } = await start()
     const seeded = await seedCourse(h, api, 'Biology')
     const other = await seedCourse(h, api, 'Chemistry')
@@ -254,7 +259,7 @@ describe('public read-only share (no Bearer)', () => {
     expect(own.headers.get('cache-control')).toBe('no-store')
     expect(own.headers.get('referrer-policy')).toBe('no-referrer')
 
-    // Another course's file 鈥?even the owner's own 鈥?is not reachable through this token; neither is a topic id.
+    // Another course's file — even the owner's own — is not reachable through this token; neither is a topic id.
     expect((await call(h.base, 'GET', `/api/public/shares/${share.code}/files/${other.upload.id}`)).status).toBe(404)
     expect((await call(h.base, 'GET', `/api/public/shares/${share.code}/files/not-a-uuid`)).status).toBe(404)
     expect((await call(h.base, 'GET', `/api/public/shares/${share.code}/files/${seeded.topic.id}`)).status).toBe(404)
@@ -268,7 +273,10 @@ describe('public read-only share (no Bearer)', () => {
 
     // Public paths are read-only: no write verb is answered there, with or without a session.
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
-      expect((await call(h.base, method, `/api/public/shares/${share.code}`, { body: {} })).status).toBe(405)
+      const res = await call(h.base, method, `/api/public/shares/${share.code}`, { body: {} })
+      expect(res.status).toBe(405)
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+      expect(res.headers.get('referrer-policy')).toBe('no-referrer')
     }
   })
 
@@ -366,11 +374,27 @@ describe('single-user semantics (AC-SU-09 / AC-SU-10)', () => {
     expect((await api('DELETE', `/api/companion/shares/${share.id}/membership`)).status).toBe(410)
     expect((await api('POST', `/api/companion/shares/${share.id}/items`, {})).status).toBe(410)
     expect((await api('POST', `/api/companion/shares/${share.id}/cards`, {})).status).toBe(410)
-
     // Nothing was copied, added or claimed: still one course, one member.
     expect((await api('GET', '/api/companion/subjects')).json.data.length).toBe(before)
     const view = await api('GET', `/api/companion/shares/${share.id}`)
     expect(view.status).toBe(410)
+  })
+
+  it('a deleted course makes its share 404 on owner, public and multi-user routes alike', async () => {
+    const { api, h } = await start()
+    const seeded = await seedCourse(h, api, 'Gone Course')
+    const share = (await api('POST', `/api/companion/subjects/${seeded.subject.id}/share`)).json.data
+    expect((await api('DELETE', `/api/companion/subjects/${seeded.subject.id}`)).status).toBe(204)
+
+    expect((await api('GET', `/api/companion/shares/${share.id}`)).status).toBe(404)
+    expect((await api('DELETE', `/api/companion/shares/${share.id}/membership`)).status).toBe(404)
+    expect((await api('POST', `/api/companion/shares/${share.id}/items`, {})).status).toBe(404)
+    expect((await api('POST', `/api/companion/shares/${share.id}/cards`, {})).status).toBe(404)
+    expect((await api('POST', `/api/companion/shares/join/${share.code}`)).status).toBe(404)
+    expect((await api('POST', `/api/companion/shares/${share.id}/code`)).status).toBe(404)
+    expect((await call(h.base, 'GET', `/api/public/shares/${share.code}`)).status).toBe(404)
+    expect((await call(h.base, 'GET', `/api/public/shares/${share.code}/logo`)).status).toBe(404)
+    expect((await call(h.base, 'GET', `/api/public/shares/${share.code}/files/${seeded.upload.id}`)).status).toBe(404)
   })
 
   it('answers the single-user surface state and refuses billing top-ups honestly', async () => {
@@ -504,6 +528,8 @@ describe('public share rate limit', () => {
     const capped = await call(h.base, 'GET', `/api/public/shares/${share.code}`)
     expect(capped.status).toBe(429)
     expect(Number(capped.headers.get('retry-after'))).toBeGreaterThan(0)
+    expect(capped.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(capped.headers.get('referrer-policy')).toBe('no-referrer')
     expect(capped.json.retry_after).toBeGreaterThan(0)
     expect(capped.json.message).toMatch(/Too many requests/)
     // A rate-limited public route does not lock the signed-in API or sign-in.
@@ -531,6 +557,29 @@ describe('public share rate limit', () => {
     expect((await call(h.base, 'GET', `/api/public/shares/${share.code}`)).status).toBe(429)
     clock += 10_001
     expect((await call(h.base, 'GET', `/api/public/shares/${share.code}`)).status).toBe(200)
+  })
+
+  it('a valid link’s missing subresource 404s are not counted as failed token guesses', async () => {
+    let clock = 3_000_000
+    const limiter = new PublicShareLimiter({ limit: 100, windowMs: 60_000, failThreshold: 2, failWindowMs: 60_000, failLockMs: 30_000 }, () => clock)
+    const { api, h } = await start({ publicShareLimiter: limiter })
+    const course = await makeCourse(api)
+    const share = (await api('POST', `/api/companion/subjects/${course.id}/share`)).json.data
+
+    for (let i = 0; i < 10; i += 1) {
+      const missing = await call(h.base, 'GET', `/api/public/shares/${share.code}/files/${crypto.randomUUID()}`)
+      expect(missing.status, `missing file ${i + 1}`).toBe(404)
+      expect(missing.headers.get('x-bilimind-share-miss')).toBeNull()
+    }
+    expect((await call(h.base, 'GET', `/api/public/shares/${share.code}`)).status).toBe(200)
+    // A course without a logo: its valid link's logo 404s do not count either.
+    for (let i = 0; i < 10; i += 1) expect((await call(h.base, 'GET', `/api/public/shares/${share.code}/logo`)).status).toBe(404)
+    expect((await call(h.base, 'GET', `/api/public/shares/${share.code}`)).status).toBe(200)
+
+    // Dead tokens still count: two misses lock the client until the lock expires.
+    expect((await call(h.base, 'GET', `/api/public/shares/${'0'.repeat(32)}`)).status).toBe(404)
+    expect((await call(h.base, 'GET', `/api/public/shares/${'1'.repeat(32)}`)).status).toBe(404)
+    expect((await call(h.base, 'GET', `/api/public/shares/${share.code}`)).status).toBe(429)
   })
 })
 
@@ -589,7 +638,7 @@ describe('migration, storage and instrumentation', () => {
   })
 
   it('logs share and logo operations without the token, and redacts token paths', async () => {
-    const { api, h } = await start()
+    const { api, h, token } = await start()
     const seeded = await seedCourse(h, api, 'Telemetry')
     const share = (await api('POST', `/api/companion/subjects/${seeded.subject.id}/share`)).json.data
     await api('POST', `/api/companion/shares/${share.id}/code`)
@@ -600,12 +649,14 @@ describe('migration, storage and instrumentation', () => {
     await api('POST', `/api/companion/shares/${share.id}/items`, {})
     await api('POST', '/api/billing/topup', {})
     const uploaded = await api('POST', `/api/companion/subjects/${seeded.subject.id}/logo`, fileForm('file', 'c.png', 'image/png', PNG))
-    await call(h.base, 'GET', `/api/companion-logos/${(uploaded.json.data.icon as string).slice(4)}`, { headers: { cookie: `bilimind_token=${await login(h.base)}` } })
+    await call(h.base, 'GET', `/api/companion-logos/${(uploaded.json.data.icon as string).slice(4)}`, { headers: { cookie: `bilimind_token=${token}` } })
+    // A missing logo and a course without one both record a failed logo.read.
+    expect((await call(h.base, 'GET', '/api/companion-logos/0123456789abcdef0123456789ab', { headers: { cookie: `bilimind_token=${token}` } })).status).toBe(404)
     await api('DELETE', `/api/companion/shares/${share.id}`)
 
     const logs = await api('GET', '/api/logs?limit=1000')
     const tags = (logs.json.data.events as any[]).map((e) => `${e.kind}:${e.action}:${e.outcome}`)
-    for (const tag of ['shares:create:ok', 'shares:rotate:ok', 'shares:read:ok', 'shares:public.read:ok', 'shares:public.read:error', 'shares:join.refused:blocked', 'shares:single_user.action:blocked', 'billing:topup:blocked', 'logo:upload:ok', 'logo:read:ok', 'shares:revoke:ok']) {
+    for (const tag of ['shares:create:ok', 'shares:rotate:ok', 'shares:read:ok', 'shares:public.read:ok', 'shares:public.read:error', 'shares:join.refused:blocked', 'shares:single_user.action:blocked', 'billing:topup:blocked', 'logo:upload:ok', 'logo:read:ok', 'logo:read:error', 'shares:revoke:ok']) {
       expect(tags, tag).toContain(tag)
     }
     const exported = await api('GET', '/api/logs/export?format=jsonl')
@@ -619,4 +670,34 @@ describe('migration, storage and instrumentation', () => {
     expect(redactSecretPath(`/api/companion/shares/join/${share.code}`)).toBe('/api/companion/shares/join/<redacted>')
     expect(redactSecretPath('/api/companion/feed/secret.ics')).toBe('/api/companion/feed/<redacted>.ics')
   })
+
+  it('an unhandled API error on a share path logs the path redacted and never the token', async () => {
+    const { api, h, token } = await start()
+    const course = await makeCourse(api)
+    const share = (await api('POST', `/api/companion/subjects/${course.id}/share`)).json.data
+
+    const lines: string[] = []
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      lines.push(args.map((a) => (a instanceof Error ? a.message : String(a))).join(' '))
+    })
+    const { DatabaseSync } = await import('node:sqlite')
+    const other = new DatabaseSync(join(h.dataDir, 'companion.db'))
+    other.exec('BEGIN IMMEDIATE')
+    let res: Awaited<ReturnType<typeof call>> | null = null
+    try {
+      res = await call(h.base, 'POST', `/api/companion/shares/join/${share.code}`, { token, body: {} })
+    } finally {
+      other.exec('ROLLBACK')
+      other.close()
+      spy.mockRestore()
+    }
+
+    expect(res?.status).toBe(500)
+    expect(lines.length).toBeGreaterThan(0)
+    expect(lines.filter((line) => line.includes(share.code))).toEqual([])
+    expect(lines.some((line) => line.includes('/companion/shares/join/<redacted>'))).toBe(true)
+
+    const logs = await api('GET', '/api/logs?limit=1000')
+    expect(JSON.stringify(logs.json)).not.toContain(share.code)
+  }, 20_000)
 })
