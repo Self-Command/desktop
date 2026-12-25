@@ -1,7 +1,7 @@
 // Lesson-level normalisation: port of NodeExpander::normaliseBlocks + capMultipleChoice + stripCodeUnlessAllowed
 // (engine-port.md §5.1). Never fails the lesson for a sloppy part: a bad payload drops its block, a bad item drops
 // the item, and every decision is written to `repairs` in plain words (REPORT.md shows them).
-import { BLOCK_TYPES, CARRIES_ASSESSMENTS, DISABLED_TYPES, HIGHER_ORDER, SINGLETON, isEnabledType, mandatoryFormats } from '@bilimind/core';
+import { BLOCK_TYPES, CARRIES_ASSESSMENTS, HIGHER_ORDER, SINGLETON, isEnabledType, mandatoryFormats } from '@bilimind/core';
 import type { Archetype, Block, BlockType, LessonContent } from '@bilimind/core';
 import { normalisePayload } from './blocks.ts';
 import { demoteToShortAnswer, normaliseItem, reconcileCode } from './assessment.ts';
@@ -92,7 +92,7 @@ export function normaliseRawBlocks(rawBlocks: unknown, o: LessonNormaliseOptions
     const row = hoistNested(row0, repairs);
     const type = typeOf(row.type);
     if (!(BLOCK_TYPES as readonly string[]).includes(type)) { repairs.push(`dropped a block of unknown type "${String(row.type)}"`); continue; }
-    if (DISABLED_TYPES.includes(type as BlockType) || !isEnabledType(type)) { repairs.push(`dropped a ${type} block (that format is switched off)`); continue; }
+    if (!isEnabledType(type)) { repairs.push(`dropped a ${type} block (that format is switched off)`); continue; }
     const { payload, why } = normalisePayload(type, row.payload, ctx);
     if (!payload) { repairs.push(`dropped ${type}: ${why ?? 'payload unusable'}`); continue; }
     if (SINGLETON.includes(type)) {

@@ -108,14 +108,16 @@ export function assessmentWire(store: Store, a: Rec, attempts?: Rec[]): Raw {
   }
 }
 
-export function blockWire(b: Rec): Raw {
+/** A block as the lesson page reads it; `image` is a picture the host already holds for an illustration block. */
+export function blockWire(b: Rec, image?: Raw | null): Raw {
+  const payload = scrub(b.payload ?? {})
   return {
     id: b.id,
     node_id: b.node_id,
     position: b.position,
     type: b.type,
     type_label: blockLabel(b.type),
-    payload: scrub(b.payload ?? {}),
+    payload: image && payload && typeof payload === 'object' ? { ...(payload as Raw), image } : payload,
     source_material_ids: b.source_material_ids ?? [],
     rewriting: Boolean(b.rewriting_since),
     rewrite_error: b.rewrite_error ?? null,
@@ -216,14 +218,14 @@ export function neighboursOf(store: Store, node: Rec): { before: Rec[]; after: R
   }
 }
 
-export function nodeWire(store: Store, node: Rec, draft?: DraftState | null, origin = ORIGIN): Raw {
+export function nodeWire(store: Store, node: Rec, draft?: DraftState | null, origin = ORIGIN, imageFor?: (blockId: number) => Raw | null): Raw {
   const course = store.rec('course', node.course_id)
   const { before, after } = neighboursOf(store, node)
   const live = store.recs('assessment', node.id).filter(isLive).sort(byPosition)
   return {
     ...nodeSummary(node),
     ...(node.status === 'queued' || node.status === 'generating' ? { draft: draft ?? null } : {}),
-    blocks: store.recs('block', node.id).sort(byPosition).map(blockWire),
+    blocks: store.recs('block', node.id).sort(byPosition).map((b) => blockWire(b, b.type === 'illustration' && imageFor ? imageFor(b.id) : null)),
     attachments: store.recs('attachment', node.id).sort(byPosition).map((a) => attachmentWire(a, origin)),
     assessments: live.map((a) => assessmentWire(store, a)),
     prerequisites: before.sort(byPlace).map(brief),

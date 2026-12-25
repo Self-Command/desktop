@@ -281,7 +281,7 @@ export function sharesApi(store: Store, deps: SharesDeps) {
         summary: node.summary ?? null,
         status: node.status,
         position: node.position ?? 0,
-        blocks: blocks.map(blockWire),
+        blocks: blocks.map((b) => blockWire(b)),
         assessments: assessments.map(publicAssessmentWire),
       }]
     }

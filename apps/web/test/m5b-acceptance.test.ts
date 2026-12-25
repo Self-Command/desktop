@@ -192,28 +192,35 @@ describe('AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration,
 /* ---------- AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09: unconfigured capability contract ---------- */
 
 describe('AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech and illustration endpoints', () => {
-  it('probe on current main: every runtime endpoint answers 404 "Not found." (no unconfigured envelope, no retry hint)', async () => {
-    const { h, token } = await start()
-    const probes: [string, string, unknown?][] = [
+  it('probe on M5-A (DEV-123): every runtime endpoint is routed and answers its structured contract, not a bare 404', async () => {
+    const { h, token, provider } = await start()
+    // TTS / STT are unconfigured on a text-only preset: a structured 503 with a reason, retryable:false and the
+    // settings switch — never a fake clip or transcript, and never an upstream call.
+    for (const [method, path, body] of [
       ['GET', '/api/audio/voices'],
       ['POST', '/api/audio/tts', { text: 'Hello', language: 'en' }],
-      ['POST', '/api/speech/coach', { text: 'Hello', language: 'en' }],
-      ['POST', '/api/speech/dialogue', { text: 'Hello', node_id: 1, block_id: 1, history: [] }],
-      ['POST', '/api/speech/transcribe', uploadForm('speech.webm', WAV, 'audio/wav', 'audio')],
-      ['POST', '/api/blocks/1/illustration', {}],
-    ]
-    for (const [method, path, body] of probes) {
+    ] as [string, string, unknown?][]) {
       const res = await api(h, token, method, path, body)
-      if (path === '/api/speech/transcribe') {
-        // A multipart body is read before routing: with no early route for this endpoint the generic JSON reader
-        // rejects it as unreadable (400) instead of 404.
-        expect(res.status, `${method} ${path}`).toBe(400)
-        expect(res.json, `${method} ${path}`).toEqual({ message: 'That request could not be read.' })
-      } else {
-        expect(res.status, `${method} ${path}`).toBe(404)
-        expect(res.json, `${method} ${path}`).toEqual({ message: 'Not found.' })
-      }
+      expect(res.status, `${method} ${path}`).toBe(503)
+      expect(res.json, `${method} ${path}`).toMatchObject({ code: 'capability_not_configured', capability: 'tts', retryable: false, switch: { route: '/app/settings?section=keys' } })
+      expect(res.json.message, `${method} ${path}`).toMatch(/turned off|not configured|text-only/i)
     }
+    // The multipart route runs before the JSON body reader (early route), so it answers 503 rather than 400.
+    const transcribed = await api(h, token, 'POST', '/api/speech/transcribe', uploadForm('speech.webm', WAV, 'audio/wav', 'audio'))
+    expect(transcribed.status, 'POST /api/speech/transcribe').toBe(503)
+    expect(transcribed.json, 'POST /api/speech/transcribe').toMatchObject({ code: 'capability_not_configured', capability: 'stt', retryable: false, switch: { route: '/app/settings?section=keys' } })
+
+    // The text-model speech routes and the illustration trigger are routed: they answer their own contracts.
+    const coach = await api(h, token, 'POST', '/api/speech/coach', { text: 'Hello', language: 'en' })
+    expect(coach.status, 'POST /api/speech/coach').toBe(422)
+    expect(coach.json.errors, 'POST /api/speech/coach').toMatchObject({ target: expect.any(Array), heard: expect.any(Array) })
+    const dialogue = await api(h, token, 'POST', '/api/speech/dialogue', { text: 'Hello', node_id: 1, block_id: 1, history: [] })
+    expect(dialogue.status, 'POST /api/speech/dialogue').toBe(404)
+    expect(dialogue.json, 'POST /api/speech/dialogue').toEqual({ message: 'Block not found.' })
+    const illustration = await api(h, token, 'POST', '/api/blocks/1/illustration', {})
+    expect(illustration.status, 'POST /api/blocks/1/illustration').toBe(404)
+    expect(illustration.json, 'POST /api/blocks/1/illustration').toEqual({ message: 'Not found.' })
+    expect(provider.requests, 'none of the unconfigured probes may reach the provider').toHaveLength(0)
   })
 
   it.fails('AC-AI-14 gap: GET /api/audio/voices returns configured voices or an explicit unconfigured retryable error', async () => {

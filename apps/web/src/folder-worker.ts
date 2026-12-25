@@ -4,9 +4,12 @@
 import { runPipeline } from '@bilimind/engine/run'
 import { setEngineConfig } from '@bilimind/engine/llm'
 import type { EngineConfig } from '@bilimind/engine/contracts'
+import { enableBlockTypes } from '@bilimind/core'
 import { installEgressGuard } from './egress.ts'
 
 installEgressGuard()
+// The folder pipeline quotes the same block catalogue as the web host: enable the two Phase-2 types here too.
+enableBlockTypes(['exam', 'illustration'])
 
 const WORDS: [RegExp, string][] = [
   [/^\[run\] .*: ingest/, 'Reading your files'],

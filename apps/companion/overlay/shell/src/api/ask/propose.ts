@@ -224,7 +224,7 @@ export async function propose(
   for (const id of input.itemIds) {
     const item = UUID.test(id) ? store.get('items', id) : null
     if (!item) continue
-    if (!READABLE_KINDS.includes(item.kind)) {
+    if (!READABLE_KINDS.includes(item.kind) && !(item.kind === 'photo' && reader.canDescribeImages())) {
       // A photo or a board: nothing to read, but it was given, so it is listed.
       sources.push({ label: item.title, kind: 'file', item_id: item.id, read: false })
       step(`source:${item.id}`, `Nothing to read in ${item.title}`, 'failed')

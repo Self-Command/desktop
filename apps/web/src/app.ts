@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { observeLlm } from '@bilimind/engine/llm'
+import { enableBlockTypes } from '@bilimind/core'
 import { createApi, me, type IntegrationOptions } from '../../companion/merged/shell/src/api/handler.ts'
 import type { FolderDeps } from '../../companion/merged/shell/src/api/lessons/folder.ts'
 import { serveStatic } from '../../companion/merged/shell/src/main/static.ts'
@@ -102,12 +103,18 @@ const SINGLE_USER_REFUSALS: Record<string, string> = {
 /** The SPA's session cookie (see `AUTH_COOKIE` in the companion SPA). */
 const AUTH_COOKIE = 'bilimind_token'
 /** File routes a browser loads directly (img, video, iframe, a[download]): a cookie session may read these only. */
-const MEDIA_PATH = /^\/(?:companion-files\/[^/]+|attachments\/[^/]+\/file|companion-logos\/[0-9a-f]{28})$/
+const MEDIA_PATH = /^\/(?:companion-files\/[^/]+|attachments\/[^/]+\/file|companion-logos\/[0-9a-f]{28}|audio\/clips\/[a-f0-9]{64}\.mp3|illustration-files\/\d+\.(?:png|jpg|jpeg|webp))$/
 /** The read-only calendar feed: a calendar client has no session, the random token in the path is its only key. */
 const FEED_PATH = /^\/companion\/feed\/[^/]{1,200}\.ics$/
 const HOST_HEADER = /^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/
 /** Headers every bearer-less public share response carries, including its 405 and 429 answers. */
 const PUBLIC_SHARE_HEADERS: Record<string, string> = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
+
+// The web build enables the two Phase-2 block types that need no external research stage (RFC-0001: exam and
+// illustration); audio/speaking/dialogue stay governed by the writer's TTS/STT capability check. Desktop and the
+// engine's default fixtures keep the 22-type baseline.
+enableBlockTypes(['exam', 'illustration'])
+export const WEB_ENABLED_BLOCK_TYPES = ['exam', 'illustration'] as const
 
 function forwardedFirst(value: string | string[] | undefined): string | null {
   const raw = Array.isArray(value) ? value[0] : value
