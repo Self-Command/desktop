@@ -1,0 +1,32 @@
+=== documented Node path (docs/self-hosting.md method B) on 0f37abf: host health ===
+{"ok":true,"version":"1.1.0","time":"2026-12-25T12:17:43.096Z"}
+=== deploy/scripts/verify.sh (documented 5-pass check) ===
+PASS GET /api/health is 200 ok
+PASS GET /api/auth/me without a session is 401
+PASS GET /app serves the SPA shell
+PASS POST /api/auth/login returns a session token
+PASS GET /api/companion/bootstrap returns data
+verify: all checks passed
+verify_exit=0
+token_len=64
+{"data":{"goal_id":null,"title":"Backup Check Course","code":null,"color":"c8","icon":null,"lecturer":null,"source":"man
+=== backup.sh (online, default no secrets; BILIMIND_MAIN set) ===
+2026-12-25T12:17:45Z backup ok (secrets_included=0, integrity=ok)
+/tmp/multica-claude-warm-1826472817/tmp/tmp.oUV9ryymXz/data/backups/bilimind-backup-20261225T121744Z.tar.gz
+backup_exit=0
+archive=/tmp/multica-claude-warm-1826472817/tmp/tmp.oUV9ryymXz/data/backups/bilimind-backup-20261225T121744Z.tar.gz
+=== stop host, restore.sh same environment (BILIMIND_MAIN set) ===
+2026-12-25T12:17:46Z checksum ok: bilimind-backup-20261225T121744Z.tar.gz
+2026-12-25T12:17:46Z backup verified: {"ok":true,"integrity":"ok","user_version":3,"stats":{"rows":23,"records":28,"sessions":2}}
+2026-12-25T12:17:48Z restore ok; previous data kept in /tmp/multica-claude-warm-1826472817/tmp/tmp.oUV9ryymXz/data/backups/pre-restore-20261225T121746Z
+{"ok":true,"integrity":"ok","user_version":3,"stats":{"rows":23,"records":28,"sessions":2}}
+restore_exit=0
+=== after restore: verify.sh + data present ===
+PASS GET /api/health is 200 ok
+PASS GET /api/auth/me without a session is 401
+PASS GET /app serves the SPA shell
+PASS POST /api/auth/login returns a session token
+PASS GET /api/companion/bootstrap returns data
+verify: all checks passed
+verify2_exit=0
+subjects: ["Learning how to learn","Backup Check Course"]

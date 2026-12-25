@@ -1,0 +1,29 @@
+PASS setup: signed in and stored a local fake provider key  token=64 cred=201
+PASS setup: three chat threads seeded for the probes  fast=2d558486 slow=7ecf0a33 desktop=3a439af7
+PASS phone: the Ask sheet opens as a role=dialog
+PASS DEV-112 phone: during the 40ms hold on Rename the Ask sheet, Past chats popover, row and UiMenu sheet all stay mounted  held=61ms {"askSheet":true,"pastChats":true,"row":true,"menuSheet":true,"renameButton":true}
+PASS DEV-112 phone: the 40ms tap stays a fast tap (released before the 150ms leave animation)  held=61ms
+PASS DEV-112 phone: after the 40ms hold on Rename, rename mode opens with Chat name focused  appeared=true focused=true
+PASS DEV-112 phone: the UiMenu sheet closes after the 40ms Rename choice
+PASS DEV-112 phone: the 40ms-tap rename is saved  DEV-112 fast renamed
+PASS DEV-112 phone: the renamed row shows its new title in Past chats (40ms tap)  DEV-112 fast renamed
+PASS DEV-112 phone: during the 350ms hold on Rename the Ask sheet, Past chats popover, row and UiMenu sheet all stay mounted  held=366ms {"askSheet":true,"pastChats":true,"row":true,"menuSheet":true,"renameButton":true}
+PASS DEV-112 phone: the 350ms hold stays down past the 150ms leave-animation window  held=366ms
+PASS DEV-112 phone: after the 350ms hold on Rename, rename mode opens with Chat name focused  appeared=true focused=true
+PASS DEV-112 phone: the UiMenu sheet closes after the 350ms Rename choice
+PASS DEV-112 phone: the 350ms-tap rename is saved  DEV-112 slow renamed
+PASS DEV-112 phone: the renamed row shows its new title in Past chats (350ms tap)  DEV-112 slow renamed
+PASS phone: pressing the Ask sheet outside the popover closes Past chats and keeps the sheet open  closed=true sheet=true
+PASS desktop: the companion docks at 1440x900
+PASS desktop: Past chats opens the history popover
+PASS desktop: clicking outside closes the Past chats popover
+PASS desktop: Enter on Past chats opens the history popover
+PASS desktop: Esc closes the Past chats popover and keeps focus on its trigger  closed=true focus=true
+PASS desktop: row ⋯ opens the UiMenu popover with Rename  Rename,Delete
+PASS desktop: clicking outside closes the row ⋯ popover
+PASS desktop: row ⋯ → Rename turns the row into a focused inline field  appeared=true focused=true
+PASS desktop: the inline rename is saved
+PASS 1100x800: the companion opens as a role=dialog drawer with the head inside  role=dialog head=1
+PASS 1100x800: Past chats opens the popover inside the drawer
+PASS 1100x800: pressing the drawer body outside the popover closes Past chats and keeps the drawer open  closed=true drawer=true
+ALL PASS

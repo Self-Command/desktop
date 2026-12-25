@@ -1,0 +1,31 @@
+
+> bilimind-desktop@1.1.0 test C:\Users\BY9700\multica_workspaces\by9700-80b16ecd9b61\dev-145-154689b79146\workdir\desktop
+> pnpm -r --if-present test
+
+Scope: 6 of 7 workspace projects
+packages/core test$ vitest run
+packages/core test:  RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-145-154689b79146/workdir/desktop/packages/core
+packages/core test:  ❯ test/sentences-fsrs.test.ts (14 tests | 1 failed) 5145ms
+packages/core test:    ❯ sentence ids (4)
+packages/core test:      × gives the same ids in a browser bundle (esbuild IIFE in a bare vm context) 5085ms
+packages/core test: ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+packages/core test:  FAIL  test/sentences-fsrs.test.ts > sentence ids > gives the same ids in a browser bundle (esbuild IIFE in a bare vm context)
+packages/core test: Error: Test timed out in 5000ms.
+packages/core test: If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+packages/core test:  ❯ test/sentences-fsrs.test.ts:60:3
+packages/core test:      58|     expect(r[3]).toBeNull();
+packages/core test:      59|   });
+packages/core test:      60|   it('gives the same ids in a browser bundle (esbuild IIFE in a bare v…
+packages/core test:        |   ^
+packages/core test:      61|     const req = createRequire(join(here, '..', '..', '..', 'apps', 'cl…
+packages/core test:      62|     // esbuild is a devDependency of apps/cli, not of core: resolve it…
+packages/core test: ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+packages/core test:  Test Files  1 failed | 4 passed (5)
+packages/core test:       Tests  1 failed | 57 passed (58)
+packages/core test:    Start at  12:02:27
+packages/core test:    Duration  7.36s (tests 43%, import 41%, transform 15%)
+packages/core test: Failed
+C:\Users\BY9700\multica_workspaces\by9700-80b16ecd9b61\dev-145-154689b79146\workdir\desktop\packages\core:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @bilimind/core@1.0.0 test: `vitest run`
+Exit status 1
+ ELIFECYCLE  Test failed. See above for more details.

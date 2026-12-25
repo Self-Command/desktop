@@ -918,6 +918,10 @@ try {
     await section('deadline-readiness-vs-grade', async () => {
       await pageA.goto(`${base}/app/d/${seeded.quizId}`)
       await waitText(pageA, 'Readiness said 50%. You got 74%.', 25_000)
+      // The "What it covers" rows come from a second async load (onMounted → c.load().then(loadReadiness));
+      // wait for the rows themselves instead of reading the page the moment the header appears.
+      await waitText(pageA, 'Checked ·', 15_000)
+      await waitText(pageA, 'Missed in', 15_000)
       const text = await pageA.locator('body').innerText()
       check('AC-PRC-08 the deadline page compares what readiness said with the real grade', text.includes('Readiness said 50%. You got 74%.') && text.includes('You did better than your checks showed.'), text.replace(/\s+/g, ' ').match(/Readiness said.{0,80}/)?.[0] ?? '')
       check('AC-PRC-08 the deadline page lists its topics with their check state (checked vs missed)', text.includes('Passato prossimo') && text.includes('Ordering food') && /Checked · \d+ of \d+ right/.test(text) && /Missed in/.test(text))

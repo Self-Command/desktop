@@ -1,0 +1,40 @@
+PASS host is healthy
+PASS [desktop] login lands on Today
+PASS [desktop] configured the local test provider key
+PASS [desktop] created a course from the chat draft
+PASS [desktop] took a check: 4 questions answered, marked 4 of 4 right
+PASS [desktop] reviewed a flashcard and the review was saved
+PASS [desktop] studied a lesson: generated, marked complete and kept after reload
+PASS [desktop] wrote a note: title and body autosaved
+PASS [desktop] drew on a board: a sticky note was placed and saved
+PASS [desktop] added a task and it survived a reload
+PASS [desktop] calendar shows the seeded quiz and navigates weeks and month view
+PASS [desktop] global search found the note and opened it
+PASS [desktop] exported the note as Markdown (download, content matches)  Ada Zephyr note.md
+PASS [desktop] downloaded a full backup zip  bilimind-backup-20261225T114417Z.zip 21583B
+PASS [desktop] 0 external requests across the whole flow
+PASS [desktop] 0 page errors across the whole flow
+PASS [desktop] 0 unexpected console errors across the whole flow
+PASS [desktop] no failed API responses on the happy path
+PASS [phone] login lands on Today
+PASS [phone] configured the local test provider key
+PASS [phone] created a course from the chat draft
+PASS [phone] took a check: 4 questions answered, marked 4 of 4 right
+PASS [phone] reviewed a flashcard and the review was saved
+PASS [phone] studied a lesson: generated, marked complete and kept after reload
+PASS [phone] wrote a note: title and body autosaved
+PASS [phone] drew on a board: a sticky note was placed and saved
+PASS [phone] added a task and it survived a reload
+PASS [phone] calendar shows the seeded quiz and navigates weeks and month view
+PASS [phone] global search found the note and opened it
+PASS [phone] exported the note as Markdown (download, content matches)  Milo Zephyr note.md
+PASS [phone] downloaded a full backup zip  bilimind-backup-20261225T114431Z.zip 28408B
+PASS [phone] 0 external requests across the whole flow
+PASS [phone] 0 page errors across the whole flow
+PASS [phone] 0 unexpected console errors across the whole flow
+PASS [phone] no failed API responses on the happy path
+PASS host outbound requests went only to the configured provider hosts (0 bilimind.com / official hosts)  {"api.deepseek.com":23}
+PASS provider calls actually happened (AI paths ran on the fake provider, not canned UI)  {"api.deepseek.com":23}
+
+SUMMARY: PASS=37 FAIL=0
+e2e-final-del: all checks passed

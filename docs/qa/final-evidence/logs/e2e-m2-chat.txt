@@ -1,0 +1,123 @@
+PASS signed in on the web host and reached /app/chat  token 64
+PASS AC-CHAT-11 no key: explains how to add one and calls no provider  requests=0
+PASS AC-CHAT-11 no key: offers the settings link
+PASS fake provider credential stored
+PASS seeded two courses and their pages
+PASS AC-AI-02 first answer streams and is stored on a new thread  thread 45b78db6
+PASS AC-AI-02 provider called with stored key and stream
+PASS AC-CHAT-03 follow-up keeps the thread context (system,user,assistant,user)  system,user,assistant,user
+PASS AC-CHAT-01 rename persists after reload  messages=4
+PASS AC-CHAT-01 history is grouped and lists the thread under Today
+PASS AC-CHAT-12 clicking a history row opens that chat
+PASS AC-CHAT-02 scope=current course: grounding reads that course, not another  course block ok
+PASS AC-CHAT-03 answer shows a source chip and quote
+PASS AC-CHAT-02 scope=all material: finds the matching page across courses  hasPasta=true
+PASS AC-CHAT-03 clicking a citation jumps to the source page  /app/courses/a232b494-3fa2-4c1f-bd1d-1b2e0a74e787?open=note:242f3718-4af5-45c3-96fc-d194d356d410
+PASS AC-CHAT-02 page context offers the "This page" scope chip  Reads This page
+PASS AC-CHAT-02 scope=current material (page): sends what is open on screen  here context
+PASS AC-CHAT-02/03 source chip carries the cited quote  Joins: “An inner join keeps only the matching rows of both tables.”
+PASS AC-CHAT-02 scope switched to everything in the same dock  scope=everything
+PASS AC-CHAT-02/04 specified material: uploaded file is read and sent to the model
+PASS AC-CHAT-03 attachment answer cites the file
+PASS AC-CHAT-04 attachment stays with the thread for later turns
+PASS AC-CHAT-04 note/page can be attached and ground the answer
+PASS AC-CHAT-04 image is accepted as an attachment and sent as MEDIA ATTACHED (not COULD NOT BE READ)  named as media
+PASS AC-CHAT-04 image is sent to the model as an image_url base64 content part  image_url data:image/png;base64,iVBORw0KGgoA
+PASS AC-CHAT-04 image flow shows no COULD NOT BE READ in the provider prompt or the chat UI  no unread wording
+PASS AC-CHAT-04 audio is accepted as an attachment and sent as input_audio base64 (not COULD NOT BE READ)  input_audio UklGRiQAAABX…
+PASS AC-CHAT-05 quoted passage reaches the model
+PASS AC-CHAT-05 quoted answer cites the exact source with a quote  {"kind":"item","id":"52ad4ad9-462e-4395-8f3c-020648c56fdc","label":"Joins","quote":"An inner join keeps only the matchin
+PASS AC-CHAT-06/AC-AI-13 create_page: Save note makes a real, reopenable page  2bb86902
+PASS AC-AI-01 actions JSON never reaches the prose
+PASS AC-AI-18 saved note opens from the action card
+PASS AC-CHAT-06/AC-AI-07 create_cards: flashcards are stored and due for practice  cards=3 subjects=57e88b5a-864e-43e8-b0bc-e1e82f96ecbc
+PASS AC-CHAT-09/AC-AI-10 create_board: mind map becomes a whiteboard with stored objects  updates=1
+PASS AC-CHAT-06 create plan tasks: real plan-tasks rows  tasks=2
+PASS AC-CHAT-06 add_deadline: deadline stored on the right course  due 2026-12-27T01:00:00+00:00
+PASS AC-CHAT-06/AC-AI-07 write_lesson: lesson generated from a chat action  node=30 status=ready
+PASS AC-AI-18 generated lesson opens and renders its blocks
+PASS AC-CHAT-02 lesson context offers "This lesson" scope  Reads This lesson
+PASS AC-CHAT-02 scope=current lesson: sends the open lesson text  lesson context
+PASS AC-CHAT-07 course draft arrives as a card before anything is created
+PASS AC-CHAT-07 feedback sends the current draft and the requested change to the model
+PASS AC-CHAT-07 revised draft replaces the old one with the new topics
+PASS AC-CHAT-07 confirmed draft creates the real course with its topics  topics=First words,Ordering food,Ordering a full meal,Final project,Numbers and prices
+PASS AC-CHAT-07 unconfirmed draft never polluted the course library  true
+PASS AC-CHAT-08 quiz card appears in the thread with its first question
+PASS AC-CHAT-08 marks and score are saved on the server  marks=["got","missed"] score={"got":1,"total":2} answered_at=2026-12-25T11:21:57+00:00
+PASS AC-CHAT-08 quiz can be answered, marked and shows a score/feedback  score=true buttons=Make cards of the one I missed|Again
+PASS AC-CHAT-08 the thread keeps the quiz action after reload
+PASS AC-CHAT-08 the learner's answers and score survive a reload  after reload: Quiz 1 of 2 Half held. The rest is worth another look. What does a lef · buttons=Make cards of the one I missed|Again
+PASS AC-CHAT-08 / AC-CHAT-10 a new device with no local data opens the quiz on the saved score  new device: Quiz 1 of 2 Half held. The rest is worth another look. What does a left join kee · buttons=Make cards of the one I missed|Again · localStorage=empty
+PASS AC-CHAT-08 Again clears the saved marks on the server  marks=[] score={"got":0,"total":2} answered_at=null
+PASS AC-CHAT-08 after Again the quiz restarts at its first question  buttons=Show the answer
+PASS AC-CHAT-08 / AC-CHAT-10 the original device opens the cleared quiz from the server  buttons=Show the answer
+PASS AC-CHAT-10 a mark on the new device is saved on the server as a prefix  marks=["got"] score={"got":1,"total":2}
+PASS AC-CHAT-10 the original device resumes at the next question after a reload  original device: Quiz 2 of 2 What does a left join keep? Show the answer Answ · buttons=Show the answer
+PASS AC-CHAT-10 finishing on the original device saves the full marks on the server  marks=["got","missed"] score={"got":1,"total":2}
+PASS AC-CHAT-10 the new device reloads into the finished score saved from the other device  new device: Quiz 1 of 2 Half held. The rest is worth another look. What  · buttons=Make cards of the one I missed|Again
+PASS AC-CHAT-08 a failed save tells the learner and rolls back to the saved score  toast=true buttons=Make cards of the one I missed|Again server marks=["got","missed"]
+PASS AC-CHAT-09/AC-AI-11 2D SVG drawing renders under the answer
+PASS AC-CHAT-09 the drawing call disables provider thinking
+PASS AC-CHAT-09/AC-AI-18 drawing saves as a note and exposes Open  /app/notes/9fb5ef2f-f31e-4015-94c2-ccb80738e90d
+PASS AC-CHAT-09 saved drawing reopens in the note
+PASS AC-CHAT-09/AC-AI-11 3D scene renders a canvas with labelled parts
+PASS AC-CHAT-09 3D drawing survives a reload
+PASS AC-CHAT-09 failed drawing explains itself and leaves no broken picture
+PASS AC-AI-10 mind map whiteboard document is stored on the server  updates=1
+PASS AC-CHAT-09/AC-AI-10 mind map whiteboard reopens  Joins mind map · BiliMind z New chat Alt Space Search Ctrl K Today Tasks Courses
+PASS AC-AI-20 auth (retryable:false): SSE error carries the category and retryable flag  category=auth retryable=false
+PASS AC-AI-20 balance (retryable:false): SSE error carries the category and retryable flag  category=balance retryable=false
+PASS AC-CHAT-11/AC-AI-20 401 wrong key (retryable:false): category label, clear error, Try again and kept question  Authentication DeepSeek did not accept your key. Check it in Settings. Try again
+PASS AC-CHAT-11/AC-AI-20 401 wrong key (retryable:false): no fake assistant answer is stored
+PASS AC-CHAT-11/AC-AI-20 402 balance (retryable:false): category label, clear error, Try again and kept question  Balance Your DeepSeek balance is empty. Top it up, or add another key in Settings. Try again
+PASS AC-CHAT-11/AC-AI-20 402 balance (retryable:false): no fake assistant answer is stored
+PASS AC-CHAT-11/AC-AI-20 429 rate limit: category label, clear error, Try again and kept question  Rate limit DeepSeek is busy right now. Try again in a minute. Try again
+PASS AC-CHAT-11/AC-AI-20 429 rate limit: no fake assistant answer is stored
+PASS AC-CHAT-11/AC-AI-20 5xx server error: category label, clear error, Try again and kept question  Provider error DeepSeek had a problem answering. Try again in a minute. Try again
+PASS AC-CHAT-11/AC-AI-20 5xx server error: no fake assistant answer is stored
+PASS AC-CHAT-11/AC-AI-20 400 content refusal: category label, clear error, Try again and kept question  Content refused DeepSeek refused the question (400). Try a shorter question. Try again
+PASS AC-CHAT-11/AC-AI-20 400 content refusal: no fake assistant answer is stored
+PASS AC-CHAT-11/AC-AI-20 timeout / unreachable: category label, clear error, Try again and kept question  Timeout Could not reach DeepSeek. Check the internet connection and try again. Try again
+PASS AC-CHAT-11/AC-AI-20 timeout / unreachable: no fake assistant answer is stored
+PASS AC-CHAT-11/AC-AI-20 empty answer: category label, clear error, Try again and kept question  Empty answer DeepSeek sent an empty answer. Try again. Try again
+PASS AC-CHAT-11/AC-AI-20 empty answer: no fake assistant answer is stored
+PASS AC-CHAT-11 Try again re-asks the same question and stores the answer  alerts=0
+PASS AC-CHAT-11 a failed turn keeps the earlier answer and the sent question  messages=3
+PASS AC-AI-20 unsupported capability: SSE error carries category, capability, retryable, provider/model and the switch target  {"category":"unsupported_capability","capability":"image","capabilities":["image"],"retryable":true,"provider":"deepseek","model":"deepseek-flash","switch":{"route":"/app
+PASS AC-CHAT-04 unsupported capability: the refused request still carried the image as image_url base64 and MEDIA ATTACHED prompt  image_url thread=62921efb
+PASS AC-AI-20 unsupported capability: the question stays stored and no fake assistant answer is written  messages=1
+PASS AC-AI-20 unsupported capability: retrying the same question with its image answers in the same thread as one user turn + answer  roles=user,assistant
+PASS AC-AI-20 unsupported capability (UI): shows the Unsupported capability label and the model message, keeps the question  Unsupported capability The model deepseek-flash can't read images. Switch to a model that supports images in Settings → 
+PASS AC-AI-20 unsupported capability (UI): Switch AI model links to the AI key settings and Try again stays available  href=/app/settings?section=keys retry=true
+PASS AC-CHAT-04 unsupported capability (UI): the chat shows no COULD NOT BE READ wording  Unsupported capability The model deepseek-flash can't read images. Switch to a m
+PASS AC-AI-20 unsupported capability (UI): Try again re-asks the same question with its image and stores one user turn + answer  alerts=0 roles=user,assistant media=image_url
+PASS AC-AI-20 unsupported capability (UI): clicking Switch AI model opens Settings at the AI key section  /app/settings?section=keys
+PASS AC-AI-20 unsupported capability (UI): the failed question stays stored after following the switch link  messages=1
+PASS AC-AI-18 generated flashcards join practice  card shown in practice queue
+PASS AC-AI-18 generated note reopens with its content and editor
+PASS AC-AI-18 generated note can be edited and the edit is saved to the server  doc units 1 -> 2
+PASS AC-AI-18 the note edit survives reopening
+PASS AC-AI-18 AI-added plan tasks show on Today  Study block, yours to do Done Drag a block to another day. Coming up All deadlines Sun 09:00 Joins quiz Databases · your own not checked yet
+PASS AC-CHAT-10 a second device opens the same thread with its messages
+PASS AC-CHAT-10 chat thread has no horizontal overflow on a 390px phone  {"overflow":false,"w":390}
+PASS AC-CHAT-10 the thread continues from the second device
+PASS AC-CHAT-10 deleting a chat offers the official Undo toast
+PASS AC-CHAT-10 after the Undo window the thread is deleted and not recoverable from the UI  status=404
+PASS AC-CHAT-12 threads can be created and renamed  Gamma topic,Alpha topic,Beta topic,UNSUPPORTED-CAPABILITY SWITCH: what does the picture show?,UNSUPPORTED-CAPABILITY UI: what does the picture show?,UNSUPPORTED-CAPABILITY: what does the picture show?,CONTEXT alpha: hello,FLAKY-401: try me,EMPTY-ANSWER: hello,SLOW-TIMEOUT: hello,REFUSE-400: hello,FAIL-500: hello,FAIL-429: hello,FAIL-402: hello,FAIL-401: hello,FAIL-402: api check,FAIL-401: api check,DRAW BAD: show me something,DRAW 3D: show me a cube in 3D,DRAW JOIN: show me how an inner join works,QUIZ ME on joins,Italian basics,SCOPE HERE: what does this lesson teach?,WRITE LESSON: write the joins and keys lesson,MAKE DEADLINE: joins quiz,MAKE TASKS: plan joins practice,MAKE BOARD: mind map of joins,MAKE CARDS: flashcards on joins,SAVE NOTE: keep a note about joins,QUOTE QUESTION: what does this mean?,AUDIO QUESTION: what does the recording say?,IMAGE QUESTION: what does the picture show?,ATTACH QUESTION: what does this page say?,ATTACH QUESTION: what is in this file?,SCOPE HERE: what does my note say about inner joins?,SCOPE COURSE: what does an inner join keep?,Joins chat renamed,NO-KEY QUESTION: explain joins
+PASS AC-CHAT-01 restart host for history groups and persistence
+PASS AC-CHAT-01 sidebar groups history into Today / This week / Earlier after restart  Today,This week,Earlier
+PASS AC-CHAT-01 backdated threads land in the right groups  today=true week=true earlier=true
+PASS AC-CHAT-12 name sort orders chats A to Z  Alpha topic > Beta topic > Gamma topic
+PASS AC-CHAT-12 sort choice survives a reload  Alpha topic > Beta topic > Gamma topic
+PASS AC-CHAT-12 oldest sort puts the oldest thread first  Earlier>This week>Today · Alpha topic>Beta topic>Gamma topic
+PASS AC-CHAT-12 newest sort restores Today first  Today>This week>Earlier
+PASS AC-CHAT-01 history and renames survive a host restart  threads=38
+PASS AC-CHAT-01 a thread continues after relogin/restart  messages=6
+PASS AC-CHAT-01 rename in place from the sidebar list works
+PASS AC-CHAT-01 chat works in the phone viewport with no horizontal overflow  {"overflow":false,"w":390}
+PASS AC-CHAT-01 chat works in the tablet viewport with no horizontal overflow  {"overflow":false,"w":768}
+PASS host made zero requests to bilimind.com or any unexpected host  api.deepseek.com
+PASS browser made zero requests to any host other than the instance
+PASS no page errors across the chat flows
+e2e-m2-chat: all checks passed
