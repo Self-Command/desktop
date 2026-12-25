@@ -55,7 +55,10 @@ const fileProblem = ref<string | null>(null)
 const dragging = ref(false)
 const uploading = ref(false)
 const uploadProgress = ref(0)
-const uploadError = ref<string | null>(null)
+const uploadError = ref<{ message: string; status: number } | null>(null)
+const uploadRetryable = computed(
+  () => uploadError.value !== null && (uploadError.value.status === 0 || uploadError.value.status >= 500),
+)
 let uploadAbort: AbortController | null = null
 let dragDepth = 0
 
@@ -244,6 +247,8 @@ function clearFile(): void {
 async function uploadFile(): Promise<void> {
   const picked = file.value
   if (!picked || fileProblem.value || uploading.value) return
+  // A rejected archive is refused for its content; only a transient failure is worth sending again.
+  if (uploadError.value && !uploadRetryable.value) return
   const controller = new AbortController()
   uploadAbort = controller
   uploading.value = true
@@ -264,7 +269,7 @@ async function uploadFile(): Promise<void> {
       uploadProgress.value = 0
       return
     }
-    uploadError.value = folderErrorText(error)
+    uploadError.value = { message: folderErrorText(error), status: folderErrorStatus(error) }
   } finally {
     if (uploadAbort === controller) uploadAbort = null
     uploading.value = false
@@ -673,7 +678,16 @@ async function startBuild(): Promise<void> {
           class="rounded-[12px] bg-danger-soft px-3 py-2.5 text-[13px] leading-relaxed text-danger-text"
           role="alert"
         >
-          {{ uploadError }}
+          <p>{{ uploadError.message }}</p>
+          <UiBtn
+            variant="secondary"
+            size="xs"
+            icon="upload"
+            class="mt-2"
+            @click="fileInput?.click()"
+          >
+            Choose another file
+          </UiBtn>
         </div>
       </template>
 
@@ -867,6 +881,7 @@ async function startBuild(): Promise<void> {
               Cancel
             </UiBtn>
             <UiBtn
+              v-if="!uploadError || uploadRetryable"
               variant="primary"
               size="lg"
               class="w-full sm:w-auto"
