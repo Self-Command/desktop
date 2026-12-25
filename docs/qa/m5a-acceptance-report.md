@@ -4,7 +4,7 @@
 - **验收人**：@filter（独立验收，未参与 M5 实现）
 - **验收范围**：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 中 M5 标签属于本包的 5 条 AC：`AC-SU-09`、`AC-SU-10`、`AC-SU-11`、`AC-HOST-06`、`AC-UI-07`。不含 DEV-121（M5 验收 B：语音/图像/8 类块与数据生命周期）。
 - **验收对象**：**main `50f28c2`**（`git log -1`：`feat(companion): M5 hosted surfaces — capabilities, share pages, class fallback and block states (DEV-125) (#107)`，2026-12-25T09:28Z 检出），加本 PR 仅测试/报告/证据文件（`apps/web/test/m5a-*`、`apps/web/test/e2e-m5a.mjs`、`docs/qa/m5a-*`；`exported/`、`overlay/`、`packages/`、`apps/web/src`、CI 0 改动）。
-- **交付 PR**：见 PR（仅测试、证据与报告；最终链接回填）。
+- **交付 PR**：https://github.com/Self-Command/desktop/pull/126（仅测试、证据与报告）。
 - **首轮基线**：main `6ba6549` → 未达成（通过 1 · 部分 2 · 失败 2；PR #104）。本轮为 DEV-124（PR #105 → `3f76c283`：share/public API、单用户表面、schema v2）与 DEV-125（PR #107 → `50f28c2`：`/app/class/[id]`、`/shared/[code]`、`/join/[code]`、能力门控 UI、Plan & billing 单用户行）合入后的终验，另按 DEV-122 `docs/design/m5-hosted-surfaces-baseline.md`（D3/D4/D5/D6/D7）核对单用户表面口径。
 - **环境**：Windows 11 Pro for Workstations 10.0.26200 · Node v24.22.2 · pnpm 10.18.1 · Chrome（playwright-core，headless）· 本地 fake 场景（假模型 key，未发起任何 AI 调用；账本追加一条本地 $0.02 记录）· 三端视口 1440×900 / 834×1112 / 390×844 · 0 外部请求、0 `bilimind.com` 出站、0 花费。
 - **构建对象**：`apps/web/dist/main.cjs` 5228 KB（`pnpm --filter @bilimind/web spa && pnpm --filter @bilimind/web build`）。
