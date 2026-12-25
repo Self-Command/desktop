@@ -1,10 +1,10 @@
 # ADR-010: AC-SRC-10 口径收窄 — M4 判定 = 连接状态词表 + 手动 Sync now，后台自动同步移入 v2（R8）
 
-- **Date:** 2026-12-25 · **Status:** Proposed（Operator 待确认）
-- **Deciders:** Operator（hualuo9700）待确认 · **Ruling:** @wire（DEV-137 · R8）· **Accepted by:** @trigger（DEV-137 评论 `01a2ac60-d105-7d21-b60b-7ef32589e7a4`）
+- **Date:** 2026-12-25 · **Status:** Accepted
+- **Deciders:** Operator（hualuo9700）· **Ruling:** @wire（DEV-137 · R8）
 - **Informed by:** DEV-137 裁定评论 `01a2ac5f-6415-7250-9f5a-2f94ba671a8a`（@wire）· `docs/qa/m4a-acceptance-report.md` §4 O-1（PR #115）· AC 文档 R8（PR #116）
 - **Supersedes:** — · **Superseded by:** —
-- **Issue:** DEV-137（父 DEV-86；DEV-33）· **Implementation:** 无（纯口径裁定，不改代码、路由、数据模型或 UI）
+- **Issue:** DEV-137（父 DEV-86；DEV-33）· **Implementation:** 无（纯口径裁定，不改代码、路由、数据模型或 UI）· **Approval source:** DEV-86 评论 `01a2ac90-d57e-7d49-ac49-04a61ceb6862`（2026-12-25，Operator「按照你推荐的来」）
 
 ## Context
 
@@ -20,7 +20,7 @@ M4-A 终批复验（DEV-86，main `19bf1f8`，PR #115）的 17 条 AC：通过 1
 
 我们将在 M4 按 R8 收窄 `AC-SRC-10` 判定口径：**M4 判定 = 连接状态词表 + 手动 `Sync now`（含失败态、重试与并发保护）；「按官方节奏自动同步（后台定时拉取）」移入 v2**，附规格与启动条件（AC 文档 R8.1–R8.4，PR #116）。
 
-1. **M4 判定（R8.2）**：满足以下四行即 `AC-SRC-10` 判「通过」（备注「R8 收窄；自动同步见 v2；Operator 待确认」）：
+1. **M4 判定（R8.2）**：满足以下四行即 `AC-SRC-10` 判「通过」（备注「R8 收窄；自动同步见 v2；Operator 已批准（2026-12-25，DEV-86）」）：
    - 连接状态词表对齐官方 `integrations.json` key；`working` / `checking` 仅请求在途、不落库；「已检查时间」取 `last_synced_at`。
    - 手动 `Sync now`（Timetable link / Classroom 配置 source 时）成功 → `workingChecked` + 新 `last_synced_at`；失败 → `stopped` + 可读 `error`、保留入口可重试；并发 → `409 sync_in_progress`；未配置 source → `503 not_configured` + 行 `stopped`（不伪造成功）。
    - 不支持 / hosted-only 分派：`409 unsupported` 或 `503 not_configured`，入口保留、不静默失败；hosted-only（Moodle 等）如实显示不可用与说明，不提供假连接或假同步。
@@ -29,7 +29,7 @@ M4-A 终批复验（DEV-86，main `19bf1f8`，PR #115）的 17 条 AC：通过 1
 3. **v2 规格要点（R8.3，若启动）**：单一 Node 进程内服务端调度器；默认周期 60 分钟（依据官方 Classroom「every hour」；环境变量可配，`0` = 关闭）；复用与手动 `Sync now` 相同的同步实现与状态转换；同一连接在途时跳过；失败转 `stopped` + 可读 `error` 并保留 `last_synced_at`，按退避重试（1h → 2h → 4h，封顶 24h）；成功清 `error`、写 `last_synced_at`；遥测 `connections.sync` 增加 `trigger:'schedule'|'manual'`，不记 URL / token / key。非目标：Webhook / 实时推送、<1h 周期、多实例 HA、对非周期型集成做后台拉取、为 hosted-only Moodle 自建爬虫或 OAuth 客户端。
 4. **终判口径**：`AC-SRC-10` 改判通过后，M4-A 17 条 → **14 通过 · 0 部分 · 3 unknown（P1）**；报告终判由 @filter 按 R8.2 更新（`docs/qa/m4a-acceptance-report.md`）。
 5. **不变更**：不改产品代码、路由、数据模型、UI；`m4a-acceptance` / `e2e-m4a` / `e2e-m4-settings` 的 `AC-SRC-10` 断言保持状态词表 + 手动 `Sync now`，不得新增要求后台定时同步的断言。
-6. **Operator 待确认**：本裁定属降范围；确认则 M4-A 按 R8.2 收口，改判则按 R8.3 另立 @valve 实现单 + @filter 复验。
+6. **Operator 批准（2026-12-25）**：本裁定属降范围；Operator 已在 DEV-86 确认（「按照你推荐的来」，评论 `01a2ac90-d57e-7d49-ac49-04a61ceb6862`），M4-A 按 R8.2 收口；改判则按 R8.3 另立 @valve 实现单 + @filter 复验。
 
 ### 被否决选项与理由
 
@@ -48,7 +48,7 @@ M4-A 终批复验（DEV-86，main `19bf1f8`，PR #115）的 17 条 AC：通过 1
 
 **Bad**（接受的代价）
 - `AC-SRC-10` 原文措辞被收窄；「按官方节奏自动同步」在 v2 启动前不可用——即使将来出现可同步源，用户也须手动点 `Sync now`，`last_synced_at` 不会自动刷新。
-- 降范围待 Operator 确认；若改判，需按 R8.3 另立实现项（调度器 + fake source / 假时钟测试 + @filter 复验），M4-A 须保持未收口直至复验通过。
+- 降范围已获 Operator 批准（2026-12-25，DEV-86）；若改判，需按 R8.3 另立实现项（调度器 + fake source / 假时钟测试 + @filter 复验），M4-A 须保持未收口直至复验通过。
 - 读旧报告（PR #115 终批复验原文）会看到 `AC-SRC-10` 为「部分通过」；以 R8 / 本 ADR 与更新后的报告为准。
 
 **Neutral**
