@@ -3,12 +3,12 @@
 - **日期**：2026-12-25
 - **验收人**：@filter（独立验收，未参与实现）
 - **验收范围**：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md` 中 M4 标签的 25 条 AC：`AC-EXP-01..09`（`AC-EXP-09` 为 P1，单列）、`AC-SET-01/02/06/07/08/09/10/11/12`、`AC-HOST-03/04`、`AC-DATA-04/06/07/08/10`。不含 DEV-86（搜索/导入/集成/文件夹建课）。
-- **验收对象**：PR #98（DEV-106 导出菜单 UI）head `39e2cf8`（base main `9896801`，已含 DEV-104 离线课程页 `51587b3` 与 DEV-105 `.ics` 导出 `2eb853a`）+ 本 PR 期间的测试/报告/证据（**不改产品代码**）。本轮为 **DEV-106 复验（round 5）**：在 PR #98 构建的 SPA/host 上独立复核导出入口、Bearer+Blob 下载、失败/401 与内容一致性，更新矩阵与证据。
+- **验收对象**：PR #98（DEV-106 导出菜单 UI）产品代码 head `39e2cf8`（base main `9896801`，已含 DEV-104 离线课程页 `51587b3` 与 DEV-105 `.ics` 导出 `2eb853a`）+ 本 PR 期间的测试/报告/证据（**不改产品代码**；本轮追加提交 `eac1f84`）。本轮为 **DEV-106 复验（round 5）**：在 PR #98 构建的 SPA/host 上独立复核导出入口、Bearer+Blob 下载、失败/401 与内容一致性，更新矩阵与证据。
 - **状态声明**：本报告与测试在 PR #98 分支提交；全部结论基于本机运行（真实 web host + 真实 Chromium + 本地种子/fake provider，无 AI 调用、零花费、零外网）；**无 CI 证据**（未查询也未等待 GitHub Actions；桌面 e2e 以 CI `test (ubuntu-latest)` 为准）。
 
 | 项 | 值 |
 |---|---|
-| 验证基线（PR #98） | head `39e2cf8b7e56e26ed30d0d83d1f7f235e655a396`；base main `9896801`；含 DEV-104 `51587b3`、DEV-105 `2eb853a` |
+| 验证基线（PR #98） | 产品代码 head `39e2cf8b7e56e26ed30d0d83d1f7f235e655a396`；base main `9896801`；含 DEV-104 `51587b3`、DEV-105 `2eb853a`；本轮追加提交 `eac1f84`（仅测试/报告/证据） |
 | 验证分支 | `agent/palette/dev-106-export-menu`（PR #98；本轮 filter 追加提交仅测试/报告/证据） |
 | 构建对象 | `apps/web/dist/main.cjs`（5228948 B / 5106 KB）+ `dist/folder-worker.cjs`（5593044 B）+ `pnpm --filter @bilimind/web spa` 生成的 SPA（`apiBase=/api`） |
 | API 级回归 | `apps/web/test/m4b-acceptance.test.ts`：**20 passed · 0 expected fail**；`apps/companion/test/server-export-ui.test.ts`（新增）：**10 passed**；`offline-export.test.ts` / `calendar-export.test.ts` 在全 web 套件内通过 |
@@ -19,12 +19,12 @@
 
 ## 结论
 
-**本包 M4 门槛：导出面 0 缺口；25 条 AC：通过 24 · 部分 1 · 失败 0 · unknown 0**（其中 P1 1 条 `AC-EXP-09` 通过）。唯一「部分」为 `AC-DATA-08`（上传失败 toast 仍为通用文案，D-M4B-10 开放，DEV-108 在办）；导出相关 `AC-EXP-01/02/03/08/09` 全部通过，D-M4B-7 关闭。
+**本包 M4 门槛：导出面 0 缺口；25 条 AC：通过 24 · 部分 1 · 失败 0 · unknown 0**（其中 P1 1 条 `AC-EXP-09` 通过）。唯一「部分」为 `AC-DATA-08`（本复验基线 `39e2cf8` 不含 DEV-108；其修复已合入 main `02e5ac3`，待 PR #98 update-branch 后复验）；导出相关 `AC-EXP-01/02/03/08/09` 全部通过，D-M4B-7 关闭。
 
 **本轮（DEV-106 复验，PR #98 `39e2cf8`）转正为通过**：`AC-EXP-01`（离线单文件课程页与 `.ics` 日历文件均可从菜单真实下载：课程页/书架卡片与列表/手机 sheet 提供离线页与单课程 `.ics`，截止日期页脚提供单课程 `.ics`，任务视图提供全量 `.ics`；Bearer + Blob、`filename*` 为准、响应头与内容一致）、`AC-EXP-02`（`.ics` 事件与实时行逐项一致：单课程 4/4、全量 6/6，含未归属任务与第二课程且单课程不含它们；离线页 lessons/blocks/quiz 与 `/api/courses`/`/api/nodes` 逐行一致、卡片 10/10、9 个内联图字节一致）、`AC-EXP-03`（UI 下载的离线页停服后 `file://` 打开：标题/路径/课时/quiz 判分/进度持久化与刷新保持，0 外网请求、0 控制台错误）。`AC-EXP-08`/`AC-EXP-09` 增补证据：真实 422 `course_empty`、真实 404、真实 503 `export_unavailable` 与 422 `invalid_request` 均显示服务端 `message`（有 `hint` 时一并显示）、无半截文件；`course_empty` 与 `invalid_request` 在解除故障后重试成功；401 清会话跳 `/login?next=…`；进度 toast 出现并在成功后消失；手机/平板/桌面三端菜单与页脚无横向溢出。
 
 **仍部分（在办）**：
-- **D-M4B-10（P2，待 DEV-108）** 存储失败后端已按 `{code,message,hint,retryable}` 返回并记录 `storage` 事件（`storage_full` 507、`storage_io` 等），写入原子化；但上传失败时 SPA toast 仍为通用文案 `… didn't upload. Check the connection and try again.`，无针对性恢复建议 → `AC-DATA-08` 部分。本轮 `e2e-m4b.mjs` 的 AC-DATA-08 断言保持不变。
+- **D-M4B-10（P2，待 DEV-108 复验）** 存储失败后端已按 `{code,message,hint,retryable}` 返回并记录 `storage` 事件（`storage_full` 507、`storage_io` 等），写入原子化；但上传失败时 SPA toast 仍为通用文案 `… didn't upload. Check the connection and try again.`，无针对性恢复建议 → `AC-DATA-08` 部分。DEV-108 修复已合入 main `02e5ac3`（PR #98 基线 `39e2cf8` 未含）；PR #98 update-branch 后需复验。本轮 `e2e-m4b.mjs` 的 AC-DATA-08 断言保持不变。
 
 工作正常且证据充分的其余部分：页面导出 Word/Markdown/纯文本、白板 PNG/PDF、课程 zip（页面 docx+md、xlsx、闪卡 CSV+Anki 文本）、截止日期与任务 CSV/xlsx，内容与页面数据一致；设置 9 标签/深链/诚实单用户态；Usage 真实账本页与 Spending 一致；API keys 自定义 provider 真实保存/校验/不回显；Integrations 20 项 7 组、真实日历订阅生成/轮换/旧链失效；Account 资料（R6b 首字母 + 诚实说明）、archive 导出、Full backup/Restore/Delete 真实往返；偏好开关/主题/语言/时区/日期格式/阅读设置/侧栏/提醒/Quiet AI/try-first/Share；Sign out；上传持久化、数据根迁移、写入失败可见且可重试；手机 390×844 与平板 768×1024 导出/布局无阻塞。
 
@@ -83,11 +83,11 @@ node apps/web/test/offline-open.mjs        # 13 PASS（断服 file:// 守卫）
 | AC-DATA-08 | P0 | 部分 | `api`（`files/` 拒写 → 上传 500 `{code:'storage_io',message:'…Nothing was saved…',hint,retryable:true}`（字段齐全）、无新行、无 tmp 残留、`storage` 日志事件；修复后重试 201；删除 blob 后 GET 404；备份写入失败 job `error:{code:'storage_io',retryable:true,hint}`、无 `.partial`/`.work-`、重试 `ready`；缺失/损坏归档恢复失败且不改活数据）；`e2e`（上传故障注入 → 可见 toast、无行；恢复后重试成功；截图 20） | 后端错误形状/原子写入/无虚假成功/重试全部通过；**上传失败时 SPA toast 仍为通用文案**（`Check the connection and try again.`），无针对性恢复建议 → 待 DEV-108（D-M4B-10）；真实 ENOSPC 未注入（U-3） |
 | AC-DATA-10 | P0 | 通过 | `api`（delete-all job `done`：12 个集合全空、凭据/备份为空、`files/` 空、`config/config.json` 与 `keys.json` 不存在、`backups/` 空、`auth.json` 保留、日志重置仅 `delete-all ok`、marker 在数据根除日志外无残留、重启不再种子）；`e2e`（真实 UI 删除后 `/app` 空态 `Get set up`、无样例课程，存储/API 检查全空；界面有“下载完整备份/备份文件由用户自行保管”提示；截图 28） | D-M4B-4 关闭 |
 
-**计数**：通过 24 · 部分 1 · 失败 0 · unknown 0（共 25 条；其中 P1 1 条 `AC-EXP-09` 通过；唯一部分为 `AC-DATA-08`，归 DEV-108）。
+**计数**：通过 24 · 部分 1 · 失败 0 · unknown 0（共 25 条；其中 P1 1 条 `AC-EXP-09` 通过；唯一部分为 `AC-DATA-08`，DEV-108 已入 main `02e5ac3`，待 update-branch 后复验）。
 
 ## 3. 缺陷清单（不修根因；owner 为推断，供 @trigger 路由）
 
-**round 5 状态**：D-M4B-1/2/3（round 2）、D-M4B-6/8（round 3）、D-M4B-4/5/9（round 4，DEV-90）、**D-M4B-7（round 5，DEV-104/105/106，PR #98）** 均已复验关闭；仍开放：**D-M4B-10**（存储失败 UI 文案，DEV-108）。本轮未发现新的阻断缺陷。
+**round 5 状态**：D-M4B-1/2/3（round 2）、D-M4B-6/8（round 3）、D-M4B-4/5/9（round 4，DEV-90）、**D-M4B-7（round 5，DEV-104/105/106，PR #98）** 均已复验关闭；仍开放：**D-M4B-10**（存储失败 UI 文案；DEV-108 已合入 main `02e5ac3`，PR #98 基线未含，待 update-branch 后复验）。本轮未发现新的阻断缺陷。
 
 ### D-M4B-1（P0，@valve / DEV-89）— `/companion/usage` 全 0 占位 — ✅ round 2 关闭（main `0f4bad59`）
 ### D-M4B-2（P0，@valve / DEV-89 + @palette）— 不支持自定义 OpenAI 兼容 provider — ✅ round 2 关闭（main `0f4bad59`）
@@ -196,7 +196,8 @@ node apps/web/test/offline-open.mjs        # 13 PASS（断服 file:// 守卫）
 
 ## 8. 合并状态与后续
 
-- **PR #98（`agent/palette/dev-106-export-menu`，head `39e2cf8`，base main `9896801`）**：palette 实现 DEV-106 导出菜单 UI；本轮 filter 追加提交仅测试/报告/证据（`apps/web/test/m4b-export-ui-probe.mjs`、`docs/qa/m4b-acceptance-report.md`、`docs/qa/m4-b-evidence/`），**不改产品代码、不改 `exported/`**。
+- **PR #98（`agent/palette/dev-106-export-menu`，产品代码 head `39e2cf8`，base main `9896801`，本轮追加后 head `eac1f84`）**：palette 实现 DEV-106 导出菜单 UI；本轮 filter 追加提交仅测试/报告/证据（`apps/web/test/m4b-export-ui-probe.mjs`、`docs/qa/m4b-acceptance-report.md`、`docs/qa/m4-b-evidence/`），**不改产品代码、不改 `exported/`**。
+- **合并事实（2026-12-25 复验时）**：`origin/main` 已前进到 `687927f`（含 DEV-108 `02e5ac3`、DEV-99 `4b20c69`、DEV-117 `687927f`、DEV-91 `226bde0` 等），PR #98 现 `BEHIND` main / `MERGEABLE`；本轮结论基于 PR head `39e2cf8`（不含 DEV-108）。合入前由 @merge 做 update-branch 并重跑 required checks；update-branch 后可另行复验 `AC-DATA-08`（DEV-108 已入 main）。
 - **round 5（PR #98 `39e2cf8`）**：
   - 独立复核 palette 的两条 XFAIL→PASS：`e2e-m4b.mjs` 修改为真实下载断言（`.ics`：菜单项文本 + 下载事件 + 文件名 `Learning how to learn – calendar.ics` + `BEGIN:VCALENDAR`/`PRODID`/`X-WR-CALNAME`/`SUMMARY` 含 `M4 Quiz` 与 `M4 task`；离线页：菜单项 + 下载事件 + 文件名 `Learning how to learn – offline.html` + `<!doctype html>` + `#bm-assets` + `data:image/webp;base64` + 无外链 + 无 `__BM_COURSE__`），并补 422 拒绝→无半截→重试、截止日期/任务/手机入口；旧两条宽正则 XFAIL 与 `xfail()` 辅助函数已删除，未放宽其他断言。`e2e-m4b` 独立复跑：**112 PASS · 0 FAIL · 0 XFAIL**。
   - 独立探针新增 **77 项**全过（见 §1/§7）：覆盖 `e2e-m4b` 未覆盖的 shelf 卡片/列表菜单、平板 sheet、Bearer-only（cookie 被拒）、`filename*` 权威性/清洗/畸形回退、真实 503（缺失模板宿主）、真实 404（删除后）、422 `invalid_request`、401 重定向、三端页脚/页面溢出、内容逐项一致与停服 `file://`。
