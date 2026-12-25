@@ -104,7 +104,14 @@ const clip = (text: string): string => {
   return flat.length > EXCERPT_CHARS ? `${flat.slice(0, EXCERPT_CHARS - 1)}…` : flat
 }
 
-export function materialReader(store: Store, filesDir: string, fetcher: typeof fetch = publicFetch) {
+export interface ReaderVision {
+  /** Plain-text reading of one stored image, cached by the host; null when it cannot be read. */
+  describe(item: Row): Promise<string | null>
+  /** True when the active service can read images (the vision capability is ready). */
+  canDescribe(): boolean
+}
+
+export function materialReader(store: Store, filesDir: string, fetcher: typeof fetch = publicFetch, vision?: ReaderVision) {
   let next = 0
   const id = () => `E${++next}`
 
@@ -284,6 +291,10 @@ export function materialReader(store: Store, filesDir: string, fetcher: typeof f
 
   /** All of an item's words, with each page or slide marked: what a course is drafted from. */
   async function itemText(item: Row): Promise<string> {
+    if (item.kind === 'photo' && vision?.canDescribe()) {
+      const described = await vision.describe(item)
+      if (described) return described
+    }
     if (item.kind === 'file') {
       const deck = isDeck(item)
       const text = (await sections(item)).map((s) => `${s.n !== null ? `[${deck ? 'slide ' : 'p. '}${s.n}]\n` : ''}${s.text}`).join('\n\n')
@@ -326,7 +337,7 @@ export function materialReader(store: Store, filesDir: string, fetcher: typeof f
     return pool
   }
 
-  return { excerpts, attached, readLink, itemText, linkInfo, sourceChunks }
+  return { excerpts, attached, readLink, itemText, linkInfo, sourceChunks, canDescribeImages: () => vision?.canDescribe() === true }
 }
 
 export function shortUrl(url: string): string {

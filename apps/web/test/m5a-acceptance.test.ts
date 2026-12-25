@@ -1,8 +1,8 @@
 // M5 acceptance A (DEV-120) on the self-hosted web host — API-level guards for the single-user surfaces, public /
 // read-only / share pages and plan / usage state (AC-SU-09, AC-SU-10, AC-SU-11, AC-HOST-06).
 // Every request goes through the real web host (createWebHost -> createApi -> SQLite store): no external calls, no spend.
-// Guards marked `it.fails` assert the M5 behaviour the SPA already calls for but that main does not serve yet; each
-// turns XPASS the day the gap closes (DEV-124 server, DEV-122/125 UI), so flip it to `it` then.
+// The former `it.fails` share guards are plain `it` since DEV-124 serves share links, the public card and the
+// single-user join refusal; the class/institution pages themselves belong to DEV-122/125.
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -80,8 +80,8 @@ describe('M5-A single-user surfaces (AC-SU-09)', () => {
     expect(again.json.data.find((n: { id: number }) => n.id === first.id).read_at).toBeTruthy()
   })
 
-  it.fails('AC-SU-09 + AC-HOST-06: the class panel / course menu can make a real share link for a course', async () => {
-    // The course menu's "Invite coursemates" and `CompanionClassPanel.invite()` call this; main answers 404 today.
+  it('AC-SU-09 + AC-HOST-06: the class panel / course menu can make a real share link for a course', async () => {
+    // The course menu's "Invite coursemates" and `CompanionClassPanel.invite()` call this; DEV-124 serves the link.
     const { h, token } = await start()
     const course = await seedCourse(h, token)
     const made = await api(h, token, 'POST', `/api/companion/subjects/${course.id}/share`, {})
@@ -159,7 +159,7 @@ describe('M5-A public, read-only and share pages (AC-SU-11, AC-HOST-06)', () => 
     expect((await api(h, token, 'GET', '/api/companion/shares/00000000-0000-4000-8000-000000000001')).status).toBe(404)
   })
 
-  it.fails('AC-SU-11 + AC-HOST-06: a share code opens a read-only card without a session, and a replaced code stops working', async () => {
+  it('AC-SU-11 + AC-HOST-06: a share code opens a read-only card without a session, and a replaced code stops working', async () => {
     const { h, token } = await start()
     const course = await seedCourse(h, token)
     const made = await api(h, token, 'POST', `/api/companion/subjects/${course.id}/share`, {})
@@ -168,7 +168,7 @@ describe('M5-A public, read-only and share pages (AC-SU-11, AC-HOST-06)', () => 
     // Signed out: the public link shows the card and the owner's content (read-only), not a 401 sign-in wall.
     const card = await call(h.base, 'GET', `/api/public/shares/${encodeURIComponent(code)}`)
     expect(card.status).toBe(200)
-    expect(card.json).toMatchObject({ code, title: 'Biology', by: 'Ada', members: 1 })
+    expect(card.json.data).toMatchObject({ code, title: 'Biology', by: 'Ada', members: 1 })
     // A code that does not exist is refused as not found, not as a sign-in prompt.
     expect((await call(h.base, 'GET', '/api/public/shares/not-a-real-code')).status).toBe(404)
     // New link: the old code stops working; the new one still opens the card.
@@ -179,14 +179,15 @@ describe('M5-A public, read-only and share pages (AC-SU-11, AC-HOST-06)', () => 
     expect((await call(h.base, 'GET', `/api/public/shares/${encodeURIComponent(rotated.json.data.code)}`)).status).toBe(200)
   })
 
-  it.fails('AC-SU-11: joining a share link answers a clear single-user explanation instead of 404 Not found', async () => {
+  it('AC-SU-11: joining a share link answers a clear single-user explanation instead of 404 Not found', async () => {
     const { h, token } = await start()
     const course = await seedCourse(h, token)
     const made = await api(h, token, 'POST', `/api/companion/subjects/${course.id}/share`, {})
     expect(made.status).toBe(200)
-    const join = await call(h.base, 'POST', `/api/companion/shares/join/${encodeURIComponent(made.json.data.code)}`, { body: {} })
-    expect(join.status).not.toBe(404)
-    expect(typeof join.json.message).toBe('string')
+    const join = await api(h, token, 'POST', `/api/companion/shares/join/${encodeURIComponent(made.json.data.code)}`, {})
+    expect(join.status).toBe(403)
+    expect(join.json.code).toBe('single_user')
+    expect(join.json.message).toMatch(/single-user/i)
     expect(join.json.message.length).toBeGreaterThan(10)
   })
 })

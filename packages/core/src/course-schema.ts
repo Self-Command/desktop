@@ -6,8 +6,8 @@
 // validation; add it here + in CHANGELOG.md when another lane must rely on it.
 import { z } from 'zod';
 import { ARCHETYPES, AUDIENCES, BLOCK_TYPES, CODE_LANGUAGES, FILE_KINDS, FILE_ROLES, MARKS, SKINS, TRACKS } from './types.ts';
-import { AssessmentItemSchema, CiteSchema, ENABLED_TYPES, PAYLOAD_SCHEMAS, isEnabledType } from './blocks.ts';
-import type { EnabledBlockType } from './blocks.ts';
+import { AssessmentItemSchema, CiteSchema, PAYLOAD_SCHEMAS, isEnabledType } from './blocks.ts';
+import type { BlockType } from './types.ts';
 
 export { CiteSchema };
 export type { Cite } from './blocks.ts';
@@ -25,11 +25,11 @@ const blockBase = {
   title: z.string().nullable().optional(),                       // block title (explainer heading, example title, ...)
   cites: z.array(CiteSchema),                                     // [] when the block has no source (then no chip)
 };
-const blockOf = <T extends EnabledBlockType>(t: T) => z.object({
+const blockOf = <T extends BlockType>(t: T) => z.object({
   ...blockBase,
   type: z.literal(t),
   payload: PAYLOAD_SCHEMAS[t],
-  assessments: z.array(AssessmentItemSchema),                     // only quiz/project/code carry items; [] elsewhere
+  assessments: z.array(AssessmentItemSchema),                     // only quiz/exam/project/code carry items; [] elsewhere
 });
 /** One rendered block: discriminated on `type`, payload typed per type (see blocks.ts PayloadOf). */
 export const CourseBlockSchema = z.discriminatedUnion('type', [
@@ -38,11 +38,12 @@ export const CourseBlockSchema = z.discriminatedUnion('type', [
   blockOf('reference_table'), blockOf('flashcards'), blockOf('scenario'), blockOf('worked_example'),
   blockOf('playground'), blockOf('speaking'), blockOf('dialogue'), blockOf('quiz'),
   blockOf('key_points'), blockOf('misconception'), blockOf('audio'), blockOf('reflection'),
+  blockOf('exam'), blockOf('illustration'), blockOf('annotated_media'), blockOf('video'), blockOf('resource'),
 ]);
 export type CourseBlock = z.infer<typeof CourseBlockSchema>;
 export type CourseAssessment = z.infer<typeof AssessmentItemSchema>;
 /** Narrow a block by type: `if (isBlock(b, 'code')) b.payload.tests`. */
-export const isBlock = <T extends EnabledBlockType>(b: CourseBlock, t: T): b is Extract<CourseBlock, { type: T }> => b.type === t;
+export const isBlock = <T extends BlockType>(b: CourseBlock, t: T): b is Extract<CourseBlock, { type: T }> => b.type === t;
 
 // ---------- narration ----------
 export const NarrationSentenceSchema = z.object({

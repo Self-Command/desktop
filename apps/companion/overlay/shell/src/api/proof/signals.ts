@@ -26,6 +26,7 @@ const CHANNELS: Record<string, string> = {
   email: 'an email the student received and forwarded to their BiliMind address',
   transcript: 'part of the transcript of a lecture the student recorded',
   pdf: "the rows about the student's own courses, cut from an exam timetable PDF their university published",
+  photo: 'a photo of a timetable, exam schedule or notice the student took',
 }
 
 const SYSTEM = `You read one thing a university student received — a group-chat message, an email,
@@ -105,6 +106,14 @@ document's title and column headings above them. Each row is one exam:
 - \`when\`: the row's date as day, month and year, and its start time;
 - \`location\`: the row's venue or room;
 - \`evidence\`: the row itself, exactly as written.`
+
+const PHOTO_RULES = `PHOTO OF A TIMETABLE OR NOTICE
+The image is a photo of a timetable, exam schedule, whiteboard notice or similar. Read the visible text carefully.
+- Emit one deadline.create per dated entry that names one of the student's courses; ignore entries for other courses.
+- \`kind\`: final / exam / midterm as written, otherwise the closest allowed kind (quiz, lab, assignment...).
+- \`when\`: the date and start time as written on the image; \`location\`: the room or venue when shown.
+- \`evidence\`: the shortest visible words, copied as they appear in the image, that state the fact.
+- If the photo has no readable date or no entry for the student's courses, return an empty facts list.`
 
 const whenSchema = (description: string) => ({
   type: ['object', 'null'],
@@ -358,13 +367,15 @@ function sessionFact(store: Store, draft: Raw, fact: Raw, c: Context): Raw | str
   return draft
 }
 
-export function normaliseFacts(store: Store, raw: unknown[], text: string, c: Context): Raw[] {
+export function normaliseFacts(store: Store, raw: unknown[], text: string, c: Context, opts: { trustEvidence?: boolean } = {}): Raw[] {
   const facts: Raw[] = []
   const seen = new Set<string>()
   for (const fact of raw as Raw[]) {
     if (!fact || !TYPES.includes(fact.type)) continue
-    const evidence = locateEvidence(typeof fact.evidence === 'string' ? fact.evidence : '', text)
-    if (!evidence) continue
+    const evidence = opts.trustEvidence
+      ? clean(fact.evidence, 600) ?? clean(fact.title, 600) ?? null
+      : locateEvidence(typeof fact.evidence === 'string' ? fact.evidence : '', text)
+    if (!evidence || [...evidence].length < 6) continue
     const code = clean(fact.course_code, 24)
     const title = clean(fact.course_title, 160)
     // A course the model NAMED but we cannot match stays unmatched: falling back to the course it was shared from
@@ -412,7 +423,12 @@ export function parseUser(text: string, c: Context, extra: string | null): strin
 
 const confidenceFor = (channel: string) => (channel === 'manual' || channel === 'pdf' || channel === 'photo' ? 'own' : channel === 'ics' ? 'official' : 'shared')
 
-export function createSignals(store: Store, ask: Ask) {
+export interface SignalVision {
+  ready(): boolean
+  askJson<T>(input: { system: string; user: string; image: string; stage: string; schema: Record<string, unknown>; maxTokens?: number }): Promise<T>
+}
+
+export function createSignals(store: Store, ask: Ask, vision?: SignalVision) {
   async function parse(text: string, channel: string, hint: Row | null, extra: string | null = null): Promise<Raw | null> {
     const clipped = clip(text)
     if (!clipped.trim()) return null
@@ -480,6 +496,25 @@ export function createSignals(store: Store, ask: Ask) {
     const parsed = await parse(excerpt, 'pdf', hint, EXAM_RULES)
     if (parsed) parsed.facts = parsed.facts.filter((f: Raw) => f.subject_guess?.id && (f.type !== 'deadline.create' || EXAM_KINDS.includes(f.payload.kind)))
     return { signals: record('pdf', parsed, hint?.id ?? null) }
+  }
+
+  /** A timetable or notice photographed by the student, read by the vision model; evidence is what it transcribed. */
+  async function photo(image: string, hint: Row | null): Promise<{ signals: Row[]; message?: string }> {
+    if (!vision?.ready()) throw new Invalid({ file: ['Reading a photo needs a vision-capable model.'] })
+    const c = contextFor(store, 'photo', hint)
+    const answer = await vision.askJson<{ facts?: unknown[] }>({
+      system: `${SYSTEM}\n\n${PHOTO_RULES}`,
+      user: parseUser('(the student attached a photo; the text is in the image)', c, PHOTO_RULES),
+      image,
+      stage: 'vision_ingest',
+      schema: SCHEMA,
+      maxTokens: 4096,
+    })
+    const facts = normaliseFacts(store, Array.isArray(answer.facts) ? answer.facts : [], '', c, { trustEvidence: true })
+      .filter((f: Raw) => f.subject_guess?.id)
+    if (!facts.length) return { signals: [], message: 'None of your courses was readable in that photo.' }
+    const excerpt = facts.map((f: Raw) => String(f.evidence ?? '')).join('\n').slice(0, MAX_EXCERPT)
+    return { signals: record('photo', { text: excerpt, facts }, hint?.id ?? null) }
   }
 
   function subjectFor(signal: Row, fact: Raw): Row | null {
@@ -604,5 +639,5 @@ export function createSignals(store: Store, ask: Ask) {
     })
   }
 
-  return { text, examPdf, apply, hintOf }
+  return { text, examPdf, photo, apply, hintOf }
 }

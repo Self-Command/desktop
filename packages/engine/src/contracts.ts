@@ -107,7 +107,8 @@ export type LoadConfig = (opts?: { env?: Record<string, string | undefined>; rep
 
 // ---------- llm.ts ----------
 export interface LlmRequest {
-  stage: 'outline' | 'relabel' | 'expand' | 'expand_block' | 'higher_order' | 'rewrite_item' | 'explain' | 'probe' | 'auto_check' | 'fact_check';
+  stage: 'outline' | 'relabel' | 'expand' | 'expand_block' | 'higher_order' | 'rewrite_item' | 'explain' | 'probe' | 'auto_check' | 'fact_check'
+    | 'speech_coach' | 'speech_dialogue';
   system: string;
   user: string;
   schema?: Record<string, unknown>;          // JSON-schema subset (required/types/enums/min/max) checked with one corrective turn
