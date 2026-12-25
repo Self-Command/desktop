@@ -252,8 +252,8 @@ try {
     await page.goto(`${base}${classRoute}`)
     await settle(page)
     const classText = await mainText(page)
-    xfail('AC-SU-09 the official class page (/app/class/:id, linked from the course class panel) exists and opens', !classText.includes('Nothing here.'), classText.slice(0, 90))
-    await shot(page, '11-class-route-missing.png')
+    check('AC-SU-09 the official class page (/app/class/:id) exists and is an honest single-user page', classText.includes('Your class') && classText.includes('Classes are hosted') && !classText.includes('Nothing here.'), classText.slice(0, 90))
+    await shot(page, '11-class-route.png')
 
     const hostedRoutes = ['/app/classes', '/app/org', '/app/teams', '/app/teachers', '/app/institutions', '/app/groups']
     const missingSurfaces = []
@@ -262,6 +262,8 @@ try {
       await settle(page)
       if ((await mainText(page)).includes('Nothing here.')) missingSurfaces.push(path)
     }
+    // Retained XFAIL (outside baseline D4): hosted-only classes / groups / teacher / institution routes are not
+    // part of the DEV-124/DEV-125 scope (single-user class page + Team settings are covered above and below).
     xfail('AC-SU-09 official classes / groups / teacher / institution pages all open (not the not-found page)', missingSurfaces.length === 0, missingSurfaces.join(','))
 
     // The account menu is where institution modes would live.
@@ -272,6 +274,7 @@ try {
     await menu.waitFor({ state: 'visible', timeout: 8000 })
     const menuText = (await menu.innerText()).replace(/\s+/g, ' ')
     check('AC-SU-09 account menu opens with Settings and Sign out', /Settings/.test(menuText) && /Sign out/.test(menuText), menuText.slice(0, 120))
+    // Retained XFAIL (outside baseline D4): the hosted institution / class modes entry is not in the M5 scope.
     xfail('AC-SU-09 the account menu exposes the official institution / class modes entry', /class|institution|school|teacher/i.test(menuText), menuText.slice(0, 120))
     await page.keyboard.press('Escape')
 
@@ -295,8 +298,9 @@ try {
     }, 6000)
     page.off('response', onResponse)
     const toastLine = toastShown ? (toastShown.match(/Couldn't make the link[^z]*|Link copied[^z]*/) ?? [''])[0].trim() : ''
-    xfail('AC-SU-09 "Invite coursemates" either works or says plainly it is single-user — never a generic connection error', /Link copied/i.test(toastLine) || /single|self-hosted|no one else/i.test(toastLine), `toast="${toastLine.slice(0, 120)}" shareStatus=${inviteResponses.join(',') || 'none'}`)
-    await shot(page, '12-invite-error.png')
+    check('AC-SU-09 "Invite coursemates" creates the single-user read-only share link (never a generic connection error)', /Link copied/i.test(toastLine) || /single|self-hosted|no one else/i.test(toastLine), `toast="${toastLine.slice(0, 120)}" shareStatus=${inviteResponses.join(',') || 'none'}`)
+    check('AC-SU-09 "Invite coursemates" reaches the share endpoint successfully', inviteResponses.some((status) => status === 200 || status === 201), inviteResponses.join(',') || 'none')
+    await shot(page, '12-invite-share-link.png')
   })
 
   /* ==================================================================== */
@@ -304,8 +308,12 @@ try {
   /* ==================================================================== */
   await section('AC-SU-10 plan, usage and billing', async () => {
     await page.goto(`${base}/app/settings?section=plan`)
-    await page.getByRole('heading', { level: 1, name: 'Settings' }).waitFor({ timeout: 15_000 })
-    const planText = await mainText(page)
+    await page.getByRole('heading', { level: 2, name: 'Plan & billing' }).waitFor({ timeout: 15_000 })
+    // The usage totals arrive with GET /companion/usage after the heading renders: wait for them instead of reading early.
+    const planText = await until(async () => {
+      const t = await mainText(page)
+      return /Today: \$0\.02 · This week: \$0\.02/.test(t) ? t : null
+    }, 10_000) ?? await mainText(page)
     check('AC-SU-10 Plan & billing states the self-hosted single-user state plainly', planText.includes('This instance is self-hosted for one user.') && planText.includes('There is no plan, subscription, billing or credits here.'))
     check('AC-SU-10 Plan & billing shows real plan and payment values, not a fake subscription', planText.includes('Local (single user)') && planText.includes('None — nothing is billed here.'))
     check('AC-SU-10 Plan & billing shows real usage totals from the ledger', /Today: \$0\.02 · This week: \$0\.02/.test(planText), (planText.match(/Today: \$[0-9.]+ · This week: \$[0-9.]+/) ?? [''])[0])
@@ -370,10 +378,10 @@ try {
       const text = await mainText(anonPage)
       if (text.includes('Nothing here.')) publicMissing.push(path)
     }
-    xfail('AC-SU-11 + AC-HOST-06 official public / read-only / share page forms exist for own content', publicMissing.length === 0, publicMissing.join(','))
-    await shot(anonPage, '30-public-share-missing.png')
+    check('AC-SU-11 + AC-HOST-06 official public / read-only / share page forms exist for own content', publicMissing.length === 0, publicMissing.join(','))
+    await shot(anonPage, '30-public-share-pages.png')
     const publicApi = await api('GET', '/public/shares/abc123', undefined, null)
-    xfail('AC-HOST-06 GET /api/public/shares/:code answers signed-out readers (card or 404), never 401', publicApi.status === 200 || publicApi.status === 404, `status=${publicApi.status}`)
+    check('AC-HOST-06 GET /api/public/shares/:code answers signed-out readers (card or 404), never 401', publicApi.status === 200 || publicApi.status === 404, `status=${publicApi.status}`)
     await anon.close()
   })
 

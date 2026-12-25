@@ -1,0 +1,13 @@
+round: 3 (final; DEV-123 + DEV-124 + DEV-125 merged)
+date: 2026-12-25T10:09:08Z
+branch: agent/filter/dev-121-m5b-final
+head: bd425816781a0f1238c67485a85727dbd39ad45d
+origin/main: bd425816781a0f1238c67485a85727dbd39ad45d
+node: v24.22.2
+pnpm: 10.18.1
+dist/main.cjs: 5353355 bytes
+dist/folder-worker.cjs: 5598482 bytes
+bd42581 docs(product): record Operator approval of R8 in acceptance criteria (DEV-140) (#122)
+167e0a5 fix(api): mark in-flight work stale only when delete-all's wipe commits (DEV-139) (#121)
+1cbc5b9 test(qa): guard DEV-139 failed delete-all leaving in-flight writer stuck (#120)
+50f28c2 feat(companion): M5 hosted surfaces — capabilities, share pages, class fallback and block states (DEV-125) (#107)

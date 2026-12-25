@@ -1,0 +1,85 @@
+PASS AC-SU-09 Settings → Team states this instance has one account
+PASS AC-SU-09 Team explains hosted teams/classes/invitations are not run here
+PASS AC-SU-09 Team lists exactly the one real member, no invented members  rows=1
+PASS AC-SU-09 Team has no add-member/invite button pretending to work  (no buttons)
+SHOT 10-settings-team.png
+PASS AC-SU-09 Preferences gives the single-user class-sharing state (no fake class)
+PASS AC-SU-09 Account states the one-account rule and honest avatar state
+PASS AC-SU-09 Account has no dead avatar-upload control
+PASS AC-SU-09 any Account file input is the labeled backup restore one  (none)
+PASS AC-SU-09 the official class page (/app/class/:id) exists and is an honest single-user page  Your class · BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Note
+SHOT 11-class-route.png
+XFAIL AC-SU-09 official classes / groups / teacher / institution pages all open (not the not-found page)  /app/classes,/app/org,/app/teams,/app/teachers,/app/institutions,/app/groups
+PASS AC-SU-09 account menu opens with Settings and Sign out  Operator Theme Settings Sign out
+XFAIL AC-SU-09 the account menu exposes the official institution / class modes entry  Operator Theme Settings Sign out
+PASS AC-SU-09 course menu exposes "Invite coursemates"  Rename Icon and colour… Move to group… Ask about this course Invite coursemates Make me try first Download this course Download offline course page Download cal
+PASS AC-SU-09 "Invite coursemates" creates the single-user read-only share link (never a generic connection error)  toast="Link copied: 127.0.0.1:60896/shared/ArQO48srfiQnkV7RoLjyQH6vZWmI" shareStatus=200
+PASS AC-SU-09 "Invite coursemates" reaches the share endpoint successfully  200
+SHOT 12-invite-share-link.png
+PASS AC-SU-10 Plan & billing states the self-hosted single-user state plainly
+PASS AC-SU-10 Plan & billing shows real plan and payment values, not a fake subscription
+PASS AC-SU-10 Plan & billing shows real usage totals from the ledger  Today: $0.02 · This week: $0.02
+PASS AC-SU-10 Plan & billing offers no buy/upgrade/checkout/credits control  Usage|Spending|Preferences|Integrations|Account|Plan & billing|API keys|Team|Local logs|View usage|Spending limits|AI keys and models
+SHOT 20-settings-plan.png
+PASS AC-SU-10 "View usage" opens the Usage tab
+PASS AC-SU-10 Usage shows real ledger spend today against the daily limit  Today Tasks Courses Notes Calendar Chats Every chat is kept here: questions, quizzes, the course plans you drafted. OP Operator Settings Set
+PASS AC-SU-10 Usage shows the week total and its stage split
+PASS AC-SU-10 Usage shows no invented plan, credits or upgrade
+SHOT 21-settings-usage.png
+PASS AC-SU-10 "Spending limits" opens Spending with the real daily limit  Settings · BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Every chat is k
+PASS AC-SU-10 GET /companion/usage reports self_hosted with zero credits and no packs
+PASS AC-SU-10 GET /allowance is unmetered with no plan limit or top-up credits
+PASS AC-SU-10 no billing/orders/credits/checkout route answers with a fake success  /companion/billing=404 /companion/subscription=404 /companion/orders=404 /companion/credits=404 /companion/checkout=404
+PASS AC-SU-10 pages made 0 external requests (no payment or hosted service contact)
+PASS AC-SU-11 a signed-out visitor is refused private app content (sent to sign in)  /login?next=/app/notes/94d9d02c-c838-440d-82c3-c355c2932892
+PASS AC-SU-11 private API rows refuse missing sessions with 401  401/401
+PASS AC-SU-11 + AC-HOST-06 official public / read-only / share page forms exist for own content
+SHOT 30-public-share-pages.png
+PASS AC-HOST-06 GET /api/public/shares/:code answers signed-out readers (card or 404), never 401  status=404
+AUDIT /app -> /app | h="Check yourself · BiliMind" | controls=57 unnamed=0 stubs=0 notFound=false
+AUDIT /app/courses -> /app/courses | h="Courses · BiliMind" | controls=54 unnamed=0 stubs=0 notFound=false
+AUDIT /app/courses/849f48bd-d21b-4d5a-b748-037bddd258d1 -> /app/courses/849f48bd-d21b-4d5a-b748-037bddd258d1 | h="Biology · BiliMind" | controls=62 unnamed=0 stubs=0 notFound=false
+AUDIT /app/notes -> /app/notes | h="Notes · BiliMind" | controls=69 unnamed=0 stubs=0 notFound=false
+AUDIT /app/notes/94d9d02c-c838-440d-82c3-c355c2932892 -> /app/notes/94d9d02c-c838-440d-82c3-c355c2932892 | h="Photosynthesis notes · BiliMind" | controls=65 unnamed=0 stubs=0 notFound=false
+AUDIT /app/b/83f2a6c9-97a4-45d9-b072-a69e231b0eb9 -> /app/notes/83f2a6c9-97a4-45d9-b072-a69e231b0eb9 | h="Cell diagram board · BiliMind" | controls=79 unnamed=0 stubs=0 notFound=false
+AUDIT /app/chat -> /app/chat | h="New chat · BiliMind" | controls=39 unnamed=0 stubs=0 notFound=false
+AUDIT /app/ask -> /app/chat | h="New chat · BiliMind" | controls=39 unnamed=0 stubs=0 notFound=false
+AUDIT /app/new -> /app/chat | h="New course · BiliMind" | controls=43 unnamed=0 stubs=0 notFound=false
+AUDIT /app/start -> /app/chat | h="New course · BiliMind" | controls=43 unnamed=0 stubs=0 notFound=false
+AUDIT /app/calendar -> /app/calendar | h="BiliMind" | controls=51 unnamed=0 stubs=0 notFound=false
+AUDIT /app/tasks -> /app/tasks | h="Tasks · BiliMind" | controls=58 unnamed=0 stubs=0 notFound=false
+AUDIT /app/tasks/d7481fb9-9b24-4c35-902c-f564c711a16f -> /app/tasks/d7481fb9-9b24-4c35-902c-f564c711a16f | h="Review cells · BiliMind" | controls=50 unnamed=0 stubs=0 notFound=false
+AUDIT /app/d/e97c3dde-4162-4739-bf8e-48d03b48ced2 -> /app/d/e97c3dde-4162-4739-bf8e-48d03b48ced2 | h="BiliMind" | controls=43 unnamed=0 stubs=0 notFound=false
+AUDIT /app/practice -> /app/practice | h="BiliMind" | controls=40 unnamed=0 stubs=0 notFound=false
+AUDIT /app/check -> /app/check | h="BiliMind" | controls=17 unnamed=0 stubs=0 notFound=false
+AUDIT /app/notion -> /app/notion | h="Bring in your Notion · BiliMind" | controls=40 unnamed=0 stubs=0 notFound=false
+AUDIT /app/connect -> /app/settings?section=integrations | h="Settings · BiliMind" | controls=76 unnamed=0 stubs=0 notFound=false
+AUDIT /app/settings -> /app/settings | h="Settings · BiliMind" | controls=48 unnamed=0 stubs=0 notFound=false
+AUDIT /app/settings?section=usage -> /app/settings?section=usage | h="Settings · BiliMind" | controls=48 unnamed=0 stubs=0 notFound=false
+AUDIT /app/settings?section=spending -> /app/settings?section=spending | h="Settings · BiliMind" | controls=50 unnamed=0 stubs=0 notFound=false
+AUDIT /app/settings?section=preferences -> /app/settings?section=preferences | h="Settings · BiliMind" | controls=60 unnamed=0 stubs=0 notFound=false
+AUDIT /app/settings?section=integrations -> /app/settings?section=integrations | h="Settings · BiliMind" | controls=76 unnamed=0 stubs=0 notFound=false
+AUDIT /app/settings?section=account -> /app/settings?section=account | h="Settings · BiliMind" | controls=55 unnamed=0 stubs=0 notFound=false
+AUDIT /app/settings?section=plan -> /app/settings?section=plan | h="Settings · BiliMind" | controls=50 unnamed=0 stubs=0 notFound=false
+AUDIT /app/settings?section=keys -> /app/settings?section=keys | h="Settings · BiliMind" | controls=56 unnamed=0 stubs=0 notFound=false
+AUDIT /app/settings?section=team -> /app/settings?section=team | h="Settings · BiliMind" | controls=47 unnamed=0 stubs=0 notFound=false
+AUDIT /app/settings?section=logs -> /app/settings?section=logs | h="Settings · BiliMind" | controls=48 unnamed=0 stubs=0 notFound=false
+AUDIT /sandbox -> /sandbox | h="BiliMind Sandbox" | controls=8 unnamed=0 stubs=0 notFound=false
+PASS AC-UI-07 crawled every reachable route: no placeholder pages, no "coming soon"/"not supported" text
+PASS AC-UI-07 no internal link from a reachable page leads to the not-found page
+PASS AC-UI-07 every visible control has an accessible name  unnamed=0 over 29 pages
+PASS AC-UI-07 all 9 Settings tabs switch, update ?section and render content  Usage=Usage | Spending=Today | Preferences=About this instance | Integrations=Integrations | Account=Profile | Plan & billing=Plan & billing | API keys=API keys | Team=Team | Local logs=Local logs
+PASS AC-UI-07 the theme toggle changes the page theme  has-js|system -> has-js|dark
+PASS AC-UI-07 the Activity panel lists real reminders with Mark all read  Cells quiz is due tomorrow 06:15 1 minute ago Biology · quiz Today's plan is ready 1 minute ago 3 tasks · about 34 min Mark all read Close z
+PASS AC-UI-07 Mark all read marks the notifications read on the server  unread=0
+PASS AC-UI-07 Ctrl+K search opens and finds the seeded note
+PASS AC-UI-07 Integrations category filter narrows the list to the 4 school apps
+PASS AC-UI-07 Integrations hosted-only entries carry an explicit self-hosted state, not a dead button
+PASS AC-UI-07 tablet 834x1112: M5 pages render without horizontal overflow or blank content
+PASS AC-UI-07 phone 390x844: M5 pages render without horizontal overflow or blank content
+SHOT 40-phone-settings-team.png
+AUDIT SUMMARY routes=29 controls=1471 linksChecked=11 brokenLinks=0 stubs=0
+PASS AC-UI-07 audit found no unreachable page errors
+PASS AC-UI-07 0 external requests during the whole run
+
+SUMMARY: FAIL=0 XFAIL=2
