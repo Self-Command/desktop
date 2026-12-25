@@ -135,7 +135,7 @@ export function readInput(store: Store, body: Record<string, any>): AskInput {
   }
 }
 
-export function createAsker(store: Store, reader: Reader, deps: { key: () => KeyState; zone: () => string; tryFirstEverywhere: () => boolean; fallbackFetch?: typeof fetch; draftLedger: () => string; folders: ReturnType<typeof folderBuilds> }) {
+export function createAsker(store: Store, reader: Reader, deps: { key: () => KeyState; zone: () => string; tryFirstEverywhere: () => boolean; fallbackFetch?: typeof fetch; draftLedger: () => string; folders: ReturnType<typeof folderBuilds>; chatImages?: () => { allowed: boolean; model: string | null } }) {
   const db = store.db
   const insertMessage = db.prepare('INSERT INTO messages (id, thread_id, role, body) VALUES (?, ?, ?, ?)')
   const putThread = db.prepare(`INSERT INTO threads (id, body, updated_ms, deleted) VALUES (?, ?, ?, ?)
@@ -483,6 +483,16 @@ export function createAsker(store: Store, reader: Reader, deps: { key: () => Key
     }
 
     const grounding = await buildGrounding(store, reader, turn.input, (t) => sink.status(t), attachedInThread(turn), deps.zone(), deps.tryFirstEverywhere())
+    const imageTurns = grounding.media.filter((m) => m.kind === 'image')
+    const imagePolicy = imageTurns.length ? (deps.chatImages?.() ?? { allowed: true, model: null }) : { allowed: true, model: null }
+    // An explicit "off" in Settings is honoured before the model is called; otherwise a text-only model's own refusal
+    // (mapped by llm.ts to unsupported_capability) is the answer, with the same switch target.
+    if (imageTurns.length && !imagePolicy.allowed) {
+      throw new BilimindError('Image reading is turned off in Settings. Turn it back on to ask about a picture, or remove the image and ask again.', undefined, {
+        category: 'unsupported_capability',
+        details: { capability: 'image', capabilities: ['image'], retryable: true, provider: key.config.provider, model: key.config.models.fast, switch: { route: '/app/settings?section=keys', label: 'AI service settings' } },
+      })
+    }
     const open = openDraft(turn.thread.id)
     const prompt = userPrompt(grounding, turn.input.message, turn.input.quote, turn.input.intent, turn.input.attachments.map((a) => String(a.label ?? '').trim()).filter(Boolean))
     // Media parts ride on the user turn itself: text first (the prompt), then the image/audio/video the learner attached.
@@ -504,6 +514,7 @@ export function createAsker(store: Store, reader: Reader, deps: { key: () => Key
       messages,
       temperature: 0.5,
       maxTokens: 8192,
+      ...(imageTurns.length && imagePolicy.model ? { model: imagePolicy.model } : {}),
       signal,
       fallbackFetch: deps.fallbackFetch,
       onDelta(piece) {

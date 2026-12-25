@@ -12,7 +12,7 @@ import { setEngineConfig } from '@bilimind/engine/llm'
 import { ORIGIN } from '../origin.ts'
 import { message, json, notFound, ok, empty } from '../respond.ts'
 import { Invalid, UUID } from '../rules.ts'
-import type { Rec, Store } from '../store.ts'
+import type { Raw, Rec, Store } from '../store.ts'
 import { attemptEnvelope, attemptsList, setProgress, syncProgress } from './attempts.ts'
 import { syncBlocks, type BlockSpec } from './blocks.ts'
 import { markerOf, markExact, markWithRubric, rubricUnavailable, selfMarked } from './grading.ts'
@@ -36,10 +36,12 @@ export interface LessonDeps {
   fallbackFetch?: typeof fetch
   reader: Reader
   zone: () => string
+  /** A generated picture for an illustration block, merged into its payload at read time. */
+  imageFor?: (blockId: number, origin: string) => Raw | null
 }
 
 export function lessonApi(store: Store, filesDir: string, writer: ReturnType<typeof createWriter>, deps: LessonDeps) {
-  const nodeWireOf = (node: Rec, origin = ORIGIN) => nodeWire(store, node, writer.draftOf(node.id), origin)
+  const nodeWireOf = (node: Rec, origin = ORIGIN) => nodeWire(store, node, writer.draftOf(node.id), origin, (id) => deps.imageFor?.(id, origin) ?? null)
   const instructionOf = (input: Record<string, any>) => (typeof input.instruction === 'string' && input.instruction.trim() ? input.instruction.trim().slice(0, 2000) : null)
 
   function answer(method: string, path: string, params: URLSearchParams, input: Record<string, any>, origin = ORIGIN): Response | null {

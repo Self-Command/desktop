@@ -8,19 +8,21 @@ import { currentZone, dayKey, setZone, shiftDay } from '../../../app/companion/t
 import { createAsker, readInput } from './ask/asker.ts'
 import { materialReader } from './ask/material.ts'
 import { calendarApi } from './calendar.ts'
+import { createCapabilities } from './capabilities.ts'
 import { credentials, type Vault } from './credentials.ts'
 import { proofApi } from './proof/routes.ts'
 import { folderBuilds, type FolderDeps } from './lessons/folder.ts'
 import { chunksForCourse } from './lessons/grounding.ts'
 import { ACCEPTED, cleanName, MAX_UPLOAD_BYTES, serveFile, sniff } from './files.ts'
 import { extractHtml } from './html.ts'
+import { createIllustration } from './illustration.ts'
 import { lessonApi } from './lessons/routes.ts'
 import { createWriter } from './lessons/writer.ts'
 import { NOTION_PICKER_UNAVAILABLE, importNotionZip, notionStatus } from './imports/notion.ts'
 import { integrationsApi, type IntegrationOptions } from './integrations/api.ts'
 import { listNotifications, markRead } from './notifications.ts'
 import { offlineExport, type OfflineExportOptions } from './offline.ts'
-import { empty, json, message, notFound, ok, UpstreamError } from './respond.ts'
+import { empty, HttpFailure, json, message, notFound, ok, UpstreamError } from './respond.ts'
 import { removeStarterKit, seedStarterKit } from './starter.ts'
 import { setCaps, spendView } from './spend.ts'
 import { searchStore } from './search.ts'
@@ -33,6 +35,8 @@ import { COLLECTIONS, openStore, wireTime, type Collection, type Migration, type
 import { todayView } from './today.ts'
 import { unfurlLink, hostOf } from './unfurl.ts'
 import { usageView } from './usage.ts'
+import { createVision } from './vision.ts'
+import { createVoice } from './voice.ts'
 import { zoneFor } from './zone.ts'
 
 const MAX_UPDATE_BYTES = 2_000_000
@@ -232,14 +236,17 @@ export function createApi(options: ApiOptions) {
   const note = (event: { kind: string; action: string; outcome: string; [key: string]: unknown }) => {
     try { options.observe?.(event) } catch { /* logging must never fail the operation */ }
   }
+  const capabilities = createCapabilities({ configDir: options.configDir, key: () => keys.keyState(), note })
+  const vision = createVision({ capabilities, key: () => keys.keyState(), store, filesDir, note, ...(options.fallbackFetch ? { fallbackFetch: options.fallbackFetch } : {}) })
+  const illustration = createIllustration({ capabilities, key: () => keys.keyState(), store, filesDir, dataDir: options.dataDir, configDir: options.configDir, note, ...(options.now ? { now: options.now } : {}) })
   const calendar = calendarApi(store, {
     observe: note,
     ...(options.unfurlFetch ? { fetch: options.unfurlFetch } : {}),
     ...(options.now ? { now: options.now } : {}),
   })
   const name = options.userName
-  const reader = materialReader(store, filesDir)
-  const folders = folderBuilds(store, { dataDir: options.dataDir, filesDir, zone: () => zoneFor(store), uploadsDir: join(options.dataDir, 'imports'), observe: note, ...(options.folders ? { host: options.folders } : {}) })
+  const reader = materialReader(store, filesDir, undefined, { describe: (item) => vision.describeItem(item), canDescribe: () => vision.ready() })
+  const folders = folderBuilds(store, { dataDir: options.dataDir, filesDir, zone: () => zoneFor(store), uploadsDir: join(options.dataDir, 'imports'), observe: note, voiceAllowed: (type) => capabilities.voiceBlockAllowed(type), ...(options.folders ? { host: options.folders } : {}) })
   const asker = createAsker(store, reader, {
     key: () => keys.keyState(),
     zone: () => {
@@ -251,14 +258,16 @@ export function createApi(options: ApiOptions) {
     fallbackFetch: options.fallbackFetch,
     draftLedger: () => join(options.dataDir, 'drafts', crypto.randomUUID()),
     folders,
+    chatImages: () => ({ allowed: capabilities.chatImagesAllowed(), model: capabilities.visionModelOverride() }),
   })
-  const writer = createWriter(store, { key: () => keys.keyState(), dataDir: options.dataDir, fallbackFetch: options.fallbackFetch, chunksFor: (course, node) => chunksForCourse(store, reader, course, node) })
+  const writer = createWriter(store, { key: () => keys.keyState(), dataDir: options.dataDir, fallbackFetch: options.fallbackFetch, voiceAllowed: (type) => capabilities.voiceBlockAllowed(type), chunksFor: (course, node) => chunksForCourse(store, reader, course, node) })
   const lessons = lessonApi(store, filesDir, writer, { key: () => keys.keyState(), dataDir: options.dataDir, fallbackFetch: options.fallbackFetch, reader, zone: () => {
     const zone = zoneFor(store)
     setZone(zone)
     return zone
-  } })
-  const proof = proofApi(store, { key: () => keys.keyState(), fallbackFetch: options.fallbackFetch, reader, dataDir: options.dataDir })
+  }, imageFor: (blockId) => illustration.imageOf(blockId) })
+  const proof = proofApi(store, { key: () => keys.keyState(), fallbackFetch: options.fallbackFetch, reader, dataDir: options.dataDir, vision })
+  const voice = createVoice({ capabilities, key: () => keys.keyState(), store, filesDir, note, ...(options.fallbackFetch ? { fallbackFetch: options.fallbackFetch } : {}) })
 
   // A new computer gets the sample to look around in. Once: removing it stays removed.
   if (options.seedStarter !== false && !store.getMeta('starter_seeded')) {
@@ -297,6 +306,10 @@ export function createApi(options: ApiOptions) {
     if (early) return early
     const integrated = await integrations.early(req, method, path)
     if (integrated) return integrated
+    const spoken = await voice.early(req, method, path)
+    if (spoken) return spoken
+    const drawn = await illustration.early(req, method, path)
+    if (drawn) return drawn
     const fileMatch = path.match(/^\/companion-files\/([^/]+)$/)
     if (fileMatch && (method === 'GET' || method === 'HEAD')) {
       const item = byId('items', fileMatch[1]!, 'That file is no longer here.')
@@ -542,6 +555,8 @@ export function createApi(options: ApiOptions) {
 
     // The local user and the stubs that make the hosted app's account screens stand down.
     if (key === 'GET /auth/me') return json(me(store, name))
+    if (key === 'GET /capabilities') return ok(capabilities.status())
+    if (key === 'PUT /capabilities') return ok(capabilities.update(input))
     if (key === 'PATCH /auth/profile') return json(updateProfile(store, name, input, note))
     if (key === 'POST /auth/logout') return empty()
     if (key === 'GET /allowance') {
@@ -759,6 +774,7 @@ export function createApi(options: ApiOptions) {
 
   return {
     store,
+    capabilities,
 
     async handle(req: Request): Promise<Response> {
       const url = new URL(req.url)
@@ -766,6 +782,7 @@ export function createApi(options: ApiOptions) {
       try {
         return await route(req, url, path, requestOrigin(req))
       } catch (error) {
+        if (error instanceof HttpFailure) return json(error.body, error.status)
         if (error instanceof Invalid) return json({ message: error.message, errors: error.errors, ...(error.code ? { code: error.code } : {}) }, 422)
         const storage = classifyStorageError(error)
         if (storage) {
