@@ -1,0 +1,10 @@
+# m3b-acceptance.test.ts in native Asia/Shanghai (UTC+8), BEFORE the day() fix — main 658ce19 — 2026-12-24T16:26:57Z
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  test/m3b-acceptance.test.ts > AC-PLN-04 / AC-PLN-05 / AC-PLN-07 task fields, deadlines and timezone > AC-PLN-02 / PLN-06 study slots and the goal drive the week plan; changing them re-plans the day
+AssertionError: expected undefined to match object { …(3) }
+ FAIL  test/m3b-acceptance.test.ts > AC-PLN-01 defect guard: removing the starter samples must not freeze today empty > AC-PLN-01 after DELETE /companion/samples, Today builds the new day plan from real data
+AssertionError: expected 0 to be greater than 0
+ Test Files  1 failed (1)
+      Tests  2 failed | 18 passed (20)
+   Start at  00:21:41
+   Duration  13.36s (tests 83%, import 11%, transform 6%)
