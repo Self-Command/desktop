@@ -1,5 +1,7 @@
 <script setup lang="ts">
 /** What the AI has cost on their key: the day, each course, each thing by name, and the limits they can change. */
+import { storageFailureText } from '~/companion/storage-error'
+
 interface Spending {
   today_usd: number
   caps: { run_usd: number; day_usd: number }
@@ -31,7 +33,7 @@ async function save(): Promise<void> {
     await load()
     toast.success('Limits saved.')
   } catch (error) {
-    toast.error(error instanceof Error ? error.message : 'Those limits could not be saved.')
+    toast.error(storageFailureText(error) ?? (error instanceof Error ? error.message : 'Those limits could not be saved.'))
   } finally {
     saving.value = false
   }

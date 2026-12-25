@@ -54,6 +54,7 @@
  */
 import { computed, effectScope, nextTick, reactive, ref, toRaw, watch } from 'vue'
 import { useToast } from '~/composables/useToast'
+import { storageFailureText } from '../storage-error'
 import { nowIso } from '../time'
 import { useAi, type AiRequest } from './state'
 import type { AiAction, AiAskBody, AiAttachment, AiContext, AiMessage, AiProposal, AiScope, AiStep, AiThread } from './types'
@@ -668,9 +669,10 @@ function removeThread(id: string): void {
     deleting.delete(id)
     try {
       await deleteThread(id)
-    } catch {
+    } catch (error) {
       putBack(thread)
-      toast.error('That chat couldn\'t be deleted. Try again.')
+      const storage = storageFailureText(error)
+      toast.error(storage ? { title: "That chat couldn't be deleted", body: storage } : 'That chat couldn\'t be deleted. Try again.')
     }
   }, 5000)
   deleting.set(id, { timer, thread })
@@ -700,9 +702,11 @@ async function renameThread(id: string, title: string): Promise<void> {
   if (thread) threads.value = threads.value.map((t) => (t.id === id ? { ...t, title: name } : t))
   try {
     await renameRemote(id, name)
-  } catch {
+  } catch (error) {
     threads.value = threads.value.map((t) => (t.id === id ? { ...t, title: before } : t))
-    useToast().error('That name didn\'t save. Try again.')
+    const storage = storageFailureText(error)
+    const fallback = 'That name didn\'t save. Try again.'
+    useToast().error(storage ? { title: fallback, body: storage } : fallback)
   }
 }
 

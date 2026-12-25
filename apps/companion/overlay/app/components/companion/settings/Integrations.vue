@@ -11,6 +11,7 @@ import type { MenuAction } from '~/components/ui/Menu.vue'
 import { toApiError } from '~/composables/useApi'
 import type { Credential } from '~/composables/useCredentials'
 import { useCompanion } from '~/companion/store'
+import { storageFailureText } from '~/companion/storage-error'
 import type { Connection } from '~/companion/types'
 import {
   DEEP_LINK_SHEETS,
@@ -385,8 +386,10 @@ async function syncTimetable(): Promise<void> {
   } catch (raw) {
     const apiError = toApiError(raw)
     if (apiError.status === 401) return
-    timetableError.value = apiError.message || t('integrations.hub.rowStoppedDefault')
-    toast.error(t('selfhosted.m4.integrations.syncFailed', { name }))
+    const storage = storageFailureText(raw)
+    timetableError.value = storage ?? (apiError.message || t('integrations.hub.rowStoppedDefault'))
+    const fallback = t('selfhosted.m4.integrations.syncFailed', { name })
+    toast.error(storage ? { title: fallback, body: storage } : fallback)
   } finally {
     syncing.value = false
   }
@@ -409,9 +412,11 @@ async function connectClassroom(): Promise<void> {
   } catch (raw) {
     const apiError = toApiError(raw)
     if (apiError.status === 401) return
-    classroomError.value = apiError.message || t('integrations.hub.classroomFailed')
+    const storage = storageFailureText(raw)
+    classroomError.value = storage ?? (apiError.message || t('integrations.hub.classroomFailed'))
     classroomErrorScope.value = 'connect'
-    toast.error(t('integrations.hub.classroomFailed'))
+    const fallback = t('integrations.hub.classroomFailed')
+    toast.error(storage ? { title: fallback, body: storage } : fallback)
   } finally {
     classroomBusy.value = null
   }
@@ -433,9 +438,11 @@ async function syncClassroom(): Promise<void> {
   } catch (raw) {
     const apiError = toApiError(raw)
     if (apiError.status === 401) return
-    classroomError.value = apiError.message || t('integrations.hub.rowStoppedDefault')
+    const storage = storageFailureText(raw)
+    classroomError.value = storage ?? (apiError.message || t('integrations.hub.rowStoppedDefault'))
     classroomErrorScope.value = 'sync'
-    toast.error(t('selfhosted.m4.integrations.syncFailed', { name }))
+    const fallback = t('selfhosted.m4.integrations.syncFailed', { name })
+    toast.error(storage ? { title: fallback, body: storage } : fallback)
   } finally {
     classroomBusy.value = null
   }
@@ -526,7 +533,7 @@ async function confirmDisconnect(): Promise<void> {
   } catch (raw) {
     const apiError = toApiError(raw)
     if (apiError.status === 401) return
-    disconnectError.value = `${t('selfhosted.m4.integrations.disconnectFailed', { name: target.name })} ${apiError.message}`.trim()
+    disconnectError.value = storageFailureText(raw) ?? `${t('selfhosted.m4.integrations.disconnectFailed', { name: target.name })} ${apiError.message}`.trim()
   } finally {
     disconnectBusy.value = false
   }

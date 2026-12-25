@@ -6,6 +6,7 @@
  * (`folder:<uuid>`), never a path.
  */
 import { AUTH_COOKIE, apiBaseUrl, authCookieOptions, useApi } from '~/composables/useApi'
+import { storageFailureText } from './storage-error'
 
 export type FolderOrigin = 'upload' | 'server' | 'desktop'
 
@@ -56,6 +57,8 @@ export class FolderRequestError extends Error {
     message: string,
     readonly status: number,
     readonly code: string | null = null,
+    /** The response body, so a DEV-90 storage failure keeps its `message` and `hint`. */
+    readonly data: unknown = null,
   ) {
     super(message)
   }
@@ -66,6 +69,8 @@ interface UploadReply {
   message?: string
   errors?: Record<string, string[]>
   code?: string
+  hint?: string
+  retryable?: boolean
 }
 
 function token(): string | null {
@@ -84,6 +89,8 @@ export { isAbort as isFolderAbort }
 
 /** The sentence to show for a failed folder call; 422 messages come from the server's `errors`. */
 export function folderErrorText(error: unknown): string {
+  const storage = storageFailureText(error)
+  if (storage) return storage
   if (error instanceof FolderRequestError) return error.message
   const fields = (error as { errors?: Record<string, string[]> } | null)?.errors
   if (fields && typeof fields === 'object') {
@@ -151,7 +158,7 @@ export function uploadFolderZip(
           : xhr.status === 401 || xhr.status === 419
             ? 'You have been signed out. Sign in again, then try again.'
             : 'The upload did not go through. Try again.'
-      reject(new FolderRequestError(xhr.status === 413 ? 'That .zip is over the 50 MB limit.' : (said || fallback), xhr.status, body?.code ?? null))
+      reject(new FolderRequestError(xhr.status === 413 ? 'That .zip is over the 50 MB limit.' : (said || fallback), xhr.status, body?.code ?? null, body))
     }
     xhr.onerror = () => reject(new FolderRequestError('Can\'t reach BiliMind. Check your connection and try again.', 0))
     xhr.onabort = () => reject(new DOMException('Cancelled', 'AbortError'))
