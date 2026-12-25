@@ -1,16 +1,17 @@
 // DEV-127: durable job records (schema v3) — lesson writing and folder builds persist their state beside the
 // backup/restore/delete jobs; after a restart a job that was running reads as interrupted with a reason and a retry,
 // finished jobs keep their results, and backup / restore / delete stay consistent with the jobs table.
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { unzipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 import { SCHEMA_VERSION } from '../../companion/merged/shell/src/api/store.ts'
 import { newJob, saveJob } from '../../companion/merged/shell/src/api/jobs.ts'
 import { fakeProvider, inPieces, type FakeReply } from '../../companion/test/fake-provider.ts'
-import { call, KEY, login, startHost, type Running } from './helpers.ts'
+import { call, KEY, login, parseEvents, startHost, type Running } from './helpers.ts'
 
 const running: Running[] = []
 const providers: { close(): Promise<unknown> }[] = []
@@ -39,6 +40,65 @@ const LESSON = {
 }
 
 const REWRITE = { blocks: [{ type: 'analogy', payload: { markdown: 'A new mirror.', breaks_down_when: 'Never quite.' } }] }
+
+const showcase = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'showcase', 'courses', 'ds-final')
+
+/** Make delete-all fail inside its database transaction, after the file cleanup has run; the tables stay as they were. */
+async function failDelete(h: Running, token: string): Promise<void> {
+  h.host.api.store.db.exec(`
+    CREATE TABLE injected_delete_failure (id INTEGER PRIMARY KEY);
+    INSERT INTO injected_delete_failure (id) VALUES (1);
+    CREATE TRIGGER injected_delete_failure_abort BEFORE DELETE ON injected_delete_failure
+    BEGIN SELECT RAISE(ABORT, 'injected delete-all failure'); END;
+  `)
+  const started = await call(h.base, 'POST', '/api/data/delete', { token, body: { confirm: 'delete-all' } })
+  expect(started.status, started.text).toBe(202)
+  const failed = await waitDataJob(h.base, token, started.json.data.id)
+  expect(failed.state).toBe('failed')
+  expect(failed.error).toMatchObject({ code: 'delete_failed', retryable: true })
+}
+
+/** A folder build held open until `release()`; `started()` turns true once the build worker is entered. */
+function gatedBuild() {
+  let release!: () => void
+  let started = false
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  return {
+    started: () => started,
+    release: () => release(),
+    build: async () => {
+      started = true
+      await gate
+      return { course: showcase }
+    },
+  }
+}
+
+/** A server import root with one readable file, named `notes`. */
+function folderRoot(prefix: string): string {
+  const root = mkdtempSync(join(tmpdir(), prefix))
+  tempDirs.push(root)
+  mkdirSync(join(root, 'notes'), { recursive: true })
+  writeFileSync(join(root, 'notes', 'lecture.md'), '# Lecture\n\nContent.\n')
+  return root
+}
+
+/** Pick the `notes` server folder and start asking the chat to build a course from it; the SSE call stays in flight. */
+async function startFolderBuild(h: Running, token: string): Promise<{ reply: ReturnType<typeof call> }> {
+  const picked = await api(h, token, 'POST', '/api/companion/folders/pick', { path: 'notes' })
+  expect(picked.status, picked.text).toBe(200)
+  expect(picked.json.data).toMatchObject({ title: 'notes', source: 'server' })
+  const reply = call(h.base, 'POST', '/api/companion/ask', {
+    token,
+    headers: { accept: 'text/event-stream' },
+    body: { message: 'Get me ready', scope: 'everything', context: { kind: 'everything' }, attachments: [{ kind: 'moodle', label: picked.json.data.title, subject_id: picked.json.data.id }] },
+  })
+  return { reply }
+}
+
+async function waitForBuildJob(h: Running, token: string): Promise<void> {
+  await waitFor(async () => (await api(h, token, 'GET', '/api/jobs?kind=folder.build')).json.data.some((j: any) => j.state === 'running'), 'the folder build job to be running')
+}
 
 function replyFor(lesson: () => FakeReply, rewrite: () => FakeReply = () => ({ pieces: [JSON.stringify(REWRITE)] })) {
   return (body: any): FakeReply => {
@@ -293,6 +353,125 @@ describe('delete and restore races with in-flight work', () => {
     expect((await api(h, token, 'GET', `/api/jobs/${lessonJob.id}`)).status).toBe(404)
     // The deleted lesson's instruction did not come back into any file under the data root.
     expect(dataFilesContain(h.dataDir, 'secret topic note')).toBe(false)
+  }, 60_000)
+
+  // DEV-139: delete-all marks in-flight work stale only when its wipe commits. A delete that fails with the tables
+  // intact leaves the writer live, so it finishes its job and its node normally instead of sticking mid-flight.
+  it('DEV-139: a delete-all that fails midway leaves no in-flight writer job running and no node generating', async () => {
+    const pieces = inPieces(JSON.stringify(LESSON), 40)
+    const { h, token, provider } = await start({ lesson: () => ({ pieces, delayMs: 100 }) })
+    await seedCourse(h, token)
+    const bridge = await startLesson(h, token, 'Topic A')
+    const expanded = await api(h, token, 'POST', `/api/courses/${bridge.course_id}/expand`, { node_ids: [bridge.node_id] })
+    expect(expanded.status, expanded.text).toBe(202)
+    // Wait until the writer is streaming its lesson, so the delete runs while the write is in flight.
+    await waitFor(async () => provider.requests.some((r: any) => r.body?.stream === true), 'the lesson model call to start')
+    const lessonJob = (await api(h, token, 'GET', '/api/jobs?state=running')).json.data.find((j: any) => j.kind === 'lesson.generate')
+    expect(lessonJob).toMatchObject({ state: 'running', phase: 'generating' })
+    expect((await api(h, token, 'GET', `/api/nodes/${bridge.node_id}`)).json.data.status).toBe('generating')
+
+    await failDelete(h, token)
+
+    // The writer finishes its model call after the failed delete. Neither its job nor its lesson may stay mid-flight.
+    await h.host.api.settled()
+    expect((await api(h, token, 'GET', '/api/jobs?state=running')).json.data).toEqual([])
+    const stored = (await api(h, token, 'GET', `/api/jobs/${lessonJob.id}`)).json.data
+    expect(stored).toMatchObject({ state: 'done', phase: 'done', error: null })
+    expect(stored.finished_at).toBeTruthy()
+    const node = (await api(h, token, 'GET', `/api/nodes/${bridge.node_id}`)).json.data
+    expect(node.status).toBe('ready')
+    expect(node.writing_for).toBeNull()
+    expect(node.blocks.length).toBeGreaterThan(0)
+    // The failed delete kept the tables, so the lesson write was not a wipe and its records are still there.
+    const db = h.host.api.store.db
+    expect((db.prepare('SELECT count(*) AS n FROM records').get() as { n: number }).n).toBeGreaterThan(0)
+  }, 60_000)
+
+  it('DEV-139: a block rewrite in flight when delete-all fails finishes its job and its block', async () => {
+    const { h, token, provider } = await start({ rewrite: () => ({ pieces: [JSON.stringify(REWRITE)], delayMs: 400 }) })
+    await seedCourse(h, token)
+    const bridge = await startLesson(h, token, 'Topic A')
+    await api(h, token, 'POST', `/api/courses/${bridge.course_id}/expand`, { node_ids: [bridge.node_id] })
+    await h.host.api.settled()
+    const node = (await api(h, token, 'GET', `/api/nodes/${bridge.node_id}`)).json.data
+    const block = node.blocks.find((b: any) => b.type === 'analogy')
+    expect(block).toBeTruthy()
+
+    const rewritten = await api(h, token, 'POST', `/api/nodes/${bridge.node_id}/blocks/${block.id}/rewrite`, { instruction: 'tighter' })
+    expect(rewritten.status, rewritten.text).toBe(202)
+    // Wait until the rewrite's model call is in flight, so the delete runs while the rewrite is waiting on it.
+    await waitFor(async () => provider.requests.some((r: any) => String(r.body?.messages?.at(-1)?.content ?? '').includes('THE PART TO REWRITE')), 'the rewrite model call to start')
+    expect((await api(h, token, 'GET', '/api/jobs?state=running')).json.data.some((j: any) => j.kind === 'block.rewrite')).toBe(true)
+    expect((await api(h, token, 'GET', `/api/nodes/${bridge.node_id}`)).json.data.blocks.find((b: any) => b.id === block.id).rewriting).toBe(true)
+
+    await failDelete(h, token)
+    await h.host.api.settled()
+
+    expect((await api(h, token, 'GET', '/api/jobs?state=running')).json.data).toEqual([])
+    const stored = (await api(h, token, 'GET', '/api/jobs?kind=block.rewrite')).json.data[0]
+    expect(stored).toMatchObject({ state: 'done', phase: 'done', result: { node_id: bridge.node_id, block_id: block.id } })
+    expect(stored.finished_at).toBeTruthy()
+    const after = (await api(h, token, 'GET', `/api/nodes/${bridge.node_id}`)).json.data
+    const updated = after.blocks.find((b: any) => b.id === block.id)
+    expect(updated.rewriting).toBe(false)
+    expect(updated.payload.markdown).toBe('A new mirror.')
+    expect(after.status).toBe('ready')
+  }, 60_000)
+
+  it('DEV-139: a folder build in flight when delete-all fails finishes its job and imports the course', async () => {
+    const build = gatedBuild()
+    const { h, token } = await start({ host: { importRoot: folderRoot('bm-delete-fail-folder-'), folders: { build: build.build } } })
+    try {
+      const { reply } = await startFolderBuild(h, token)
+      await waitFor(async () => build.started(), 'the folder build to start')
+      await waitForBuildJob(h, token)
+
+      await failDelete(h, token)
+      build.release()
+      const answer = await reply
+      expect(answer.status, answer.text.slice(0, 200)).toBe(200)
+      const done = parseEvents(answer.text).find((e) => e.event === 'done')
+      expect(done?.data.message.text).toContain('lessons from 5 files')
+
+      expect((await api(h, token, 'GET', '/api/jobs?state=running')).json.data).toEqual([])
+      const stored = (await api(h, token, 'GET', '/api/jobs?kind=folder.build')).json.data[0]
+      expect(stored).toMatchObject({ state: 'done', phase: 'done', detail: { origin: 'server' } })
+      expect(stored.finished_at).toBeTruthy()
+      expect(typeof stored.result.course_id).toBe('number')
+      expect((h.host.api.store.db.prepare('SELECT count(*) AS n FROM records').get() as { n: number }).n).toBeGreaterThan(0)
+    } finally {
+      build.release()
+    }
+  }, 60_000)
+
+  it('DEV-139: a delete-all that fails after the tables were cleared still leaves in-flight work writing nothing', async () => {
+    const build = gatedBuild()
+    const { h, token } = await start({ host: { importRoot: folderRoot('bm-delete-wiped-folder-'), faults: { deleteAfterWipe: true }, folders: { build: build.build } } })
+    try {
+      const { reply } = await startFolderBuild(h, token)
+      await waitFor(async () => build.started(), 'the folder build to start')
+      await waitForBuildJob(h, token)
+
+      const started = await call(h.base, 'POST', '/api/data/delete', { token, body: { confirm: 'delete-all' } })
+      expect(started.status, started.text).toBe(202)
+      const failed = await waitDataJob(h.base, token, started.json.data.id)
+      expect(failed.state).toBe('failed')
+      expect(failed.error).toMatchObject({ code: 'delete_failed', retryable: true })
+
+      build.release()
+      const answer = await reply
+      const done = parseEvents(answer.text).find((e) => e.event === 'done')
+      expect(done?.data.message.text).toContain('cleared or restored')
+
+      // The wipe committed before the failure: the build is stale and writes nothing into the empty database.
+      const db = h.host.api.store.db
+      expect((db.prepare('SELECT count(*) AS n FROM records').get() as { n: number }).n).toBe(0)
+      expect((await api(h, token, 'GET', '/api/companion/subjects')).json.data).toEqual([])
+      expect((await api(h, token, 'GET', '/api/jobs')).json.data.map((j: any) => j.id)).toEqual([failed.id])
+      expect((await api(h, token, 'GET', '/api/jobs?state=running')).json.data).toEqual([])
+    } finally {
+      build.release()
+    }
   }, 60_000)
 
   it('restore leaves no trace of a lesson write that was in flight when the database was swapped', async () => {
