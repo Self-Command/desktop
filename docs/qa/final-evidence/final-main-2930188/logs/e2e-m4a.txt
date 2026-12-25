@@ -1,0 +1,82 @@
+PASS AC-SRC-01 Ctrl+K opens the official global search palette with the field focused
+PASS AC-SRC-01 idle state shows the search hint before anything is typed  Search across every course, every lesson and every file you have added. ↑ ↓ to move ↵ to open esc to
+PASS AC-SRC-01 a one-letter query shows the short-state hint instead of searching
+PASS AC-SRC-01 keyword search finds the seeded note and groups results (Lessons, Content, Materials)  9 results Lessons Photosynthesis Photosynthesis Biology Content Photosynthesis Diagram Photosynthesis Biology Photosynth
+SHOT 10-search-results.png
+PASS AC-SRC-01 content search finds a phrase that exists only in a lesson block, rendered as <mark>  marks=granumstack
+PASS AC-SRC-01 content search: a phrase that exists only in the note body finds the note, highlighted
+PASS AC-SRC-01 a query that matches nothing shows the empty state with nothing-to-search guidance  No results Nothing matches “zzzznothingmatches” Lessons nobody has written yet have nothing to search. ↑ ↓ to move ↵ to 
+PASS AC-SRC-01 a failed search shows the failure reason and a Try again control  Search failed Search is down for this check. Try again ↑ ↓ to move ↵ to open esc to close
+PASS AC-SRC-01 Try again re-runs the failed search and shows its results
+PASS AC-SRC-01/AC-HOST-02 GET /api/search answers the palette contract with highlight marks and the block locator  status=200 url=/app/courses/7b51e815-0358-44a2-b955-ed19420a6807?open=lesson:30#block-35
+PASS AC-SRC-02 a course hit opens /app/courses/<subjectId>  /app/courses/7b51e815-0358-44a2-b955-ed19420a6807
+PASS AC-SRC-02 a lesson hit opens ?open=lesson:<nodeId> and reads the lesson  /app/courses/7b51e815-0358-44a2-b955-ed19420a6807?open=lesson:30
+SHOT 11-search-block-anchor.png
+PASS AC-SRC-02 a block hit opens ?open=lesson:<nodeId>#block-<blockId> and lands on the block  /app/courses/7b51e815-0358-44a2-b955-ed19420a6807?open=lesson:30#block-35
+PASS AC-SRC-02 the target block scrolls into the active pane and flashes the anchor ring  {"exists":true,"inert":false,"boxShadow":"0 0 0 8px var(--accent-soft), 0 0 0 9px var(--accent-line)","inView":true,"top":195,"settle":{"settled":true,"flashed":true,"top":195}}
+PASS AC-SRC-02 a cold open of the block deep link lands on the block and flashes it  {"exists":true,"inert":false,"boxShadow":"0 0 0 8px var(--accent-soft), 0 0 0 9px var(--accent-line)","inView":true,"top":195,"settle":{"settled":true,"flashed":true,"top":195}}
+PASS AC-SRC-02 choosing the same block hit again on the same route flashes it again  {"exists":true,"inert":false,"boxShadow":"0 0 0 8px var(--accent-soft), 0 0 0 9px var(--accent-line)","inView":true,"top":128,"settle":{"settled":true,"flashed":true,"top":128}}
+PASS AC-SRC-01 a search that led somewhere is kept under Recent  In Biology Recent granumstack ↑ ↓ to move ↵ to open esc to close ⌫ to search everywhere
+PASS AC-SRC-01 a recent search re-runs in place  value=granumstack
+PASS AC-SRC-02 an in-course material hit opens ?open=note:<itemId> and never lands on /materials  /app/courses/7b51e815-0358-44a2-b955-ed19420a6807?open=note:b54959db-29c1-4c9f-9a10-d887f5869259
+PASS AC-SRC-02 a loose material hit opens /app/notes/<itemId>  /app/notes/772b25e1-2260-446e-ac4b-3b9e0f4d71a7
+PASS AC-SRC-02 an unbridged topic hit opens the course with the topic brief in view  /app/courses/0cade95f-f015-493a-a33d-9743b9abd836
+PASS AC-SRC-03 the course page opens search narrowed to the course with an In <course> chip  aria=Search in Biology
+SHOT 12-search-scope.png
+PASS AC-SRC-03 a course-scoped search sends course_id and excludes the other course  scoped=true other=0
+PASS AC-SRC-03 the global search can be narrowed to the course on screen (scope/filter)
+PASS AC-SRC-03 the chip x widens the search and offers Only Biology
+PASS AC-SRC-03 Only Biology restores the scoped search
+PASS AC-SRC-03 Backspace in an empty box widens the scope
+PASS AC-SRC-03 a scoped search with no match shows the official empty state and Search everywhere  In Biology No results Nothing matches “rate laws” This search is limited to Biology. Search everywhere ↑ ↓ to move ↵ to 
+PASS AC-SRC-03 Search everywhere from the empty state widens and finds the other course
+PASS AC-SRC-03 leaving the course in-app clears the published scope (the next search is global)
+PASS AC-HOST-02 bare / still opens CompanionPalette (Search and ask)
+PASS AC-SRC-01 Ctrl+K swaps an open CompanionPalette for the global search without stacking
+PASS AC-SET-05 web Settings offers the seven official tabs plus Spending and Local logs, in the official order  Usage | Spending | Preferences | Integrations | Account | Plan & billing | API keys | Team | Local logs
+PASS AC-SET-05 Settings opens on Usage by default on the web host
+SHOT 20-settings-tabs.png
+PASS AC-SRC-07 + AC-SET-05 /app/settings?section=integrations lists all 20 integrations in 7 groups  rows=20 tabs=All 20 | School 4 | Calendar 1 | Files & notes 5 | Videos & courses 3 | Cards 1 | AI assistants 3 | Chat & email 3
+PASS AC-SET-05 the Integrations directory shows real connection states and actions for connectable apps  timetable=Timetable link Classes, rooms and times from your student portal’s calendar link Not connected Add a link classroom=Google Classroom Your classes, and every assignment with a due date Not available on this self-hosted instance Connect
+PASS AC-SRC-09 a failed Classroom connect keeps the entry and offers Try again with the reason  Google Classroom sign-in is not set up on this instance. Add your classes and due dates yourself, or configure a Google OAuth client to connect Classroom. Try a
+SHOT 21-settings-integrations.png
+PASS AC-SRC-07 /app/connect redirects to Settings → Integrations  /app/settings?section=integrations
+PASS AC-SRC-07 the Settings → Integrations destination lists the connected apps  rows=20
+PASS AC-CRT-04 the folder row opens the folder dialog with a zip upload and its limits  Build from a folder Turn a folder of PDFs, slides, notes or pages into a course. Server folders aren't available on this instance. BILIMIND_
+PASS AC-CRT-04 without BILIMIND_IMPORT_ROOT only the zip path is offered, with an honest note
+SHOT 30-folder-dialog.png
+PASS DEV-116 the Today drawer attach menu paints above the drawer (hit test lands on the row)
+PASS DEV-116 Build from a folder opens from inside the Today drawer
+PASS DEV-116 Esc closes the folder dialog and leaves the Ask Bili drawer open
+PASS AC-CRT-04 the folder dialog uploads a zip and shows its readable files before building  files=2
+SHOT 31-folder-ready.png
+PASS AC-CRT-04 the chat builds the course from the uploaded folder and offers its source files
+PASS AC-CRT-04 the built course offers a source-files link to its Materials tab  /app/courses/74a5b4c9-dee9-4ae1-a96c-7b89c194ea16?tab=materials
+SHOT 32-folder-built.png
+PASS AC-CRT-04 after the build, the source-files link opens the Materials tab with both uploaded .zip source rows  Biology Basics from the Folder On your own · about 5 h 15 min a week 0 of 7 lessons done Continue · Lesson 1 · Concept A next on your path Path Notes Materials 
+SHOT 33-folder-materials.png
+PASS AC-SRC-04 HTML lands in the tray as an extracted plain-text material, with no refusal
+PASS AC-SRC-06 several files chosen together upload in one gesture and all land in My notes  lecture-1.md,diagram.png,page.html
+PASS AC-SRC-04 the HTML upload created a text/plain item with no raw markup on disk  text/plain dfc372f4-542f-4259-af2f-175506f914cd.txt
+PASS AC-SRC-04 the HTML material downloads as text/plain with only the extracted text  200 text/plain "Lecture page\nhi"
+SHOT 40-composer-tray.png
+PASS AC-SRC-06 uploaded materials are listed in Notes with their original file names
+SHOT 41-notes-uploads.png
+PASS AC-SRC-05 the page saves an added link with a readable title  titleRows=3
+PASS AC-SRC-05 the UI asks POST /companion/links/unfurl for the preview  status=422
+PASS AC-SRC-05 the link is stored on the page with its URL  id=1cc43256-a378-453e-9505-26a05f78f0b2
+SHOT 50-link-added-to-page.png
+PASS AC-SRC-05 the server refuses to unfurl a private/local address (422)  status=422
+PASS AC-SRC-05 a local address is stored on the page without preview data  preview={"url":"http://127.0.0.1:9/secret","title":null,"provider":null,"thumbnail":null,"embed_url":null}
+PASS AC-SRC-09 the Notion page keeps its export-zip entry when the Notion picker is not configured
+INFO Notion picker entry hidden when the instance has no Notion app (connect buttons: 0)
+SHOT 60-notion-page.png
+PASS AC-SRC-11 a Notion export zip imports its page into My notes
+PASS AC-SRC-11 the imported page carries its source marker and stable reference  count=1 ref=notion:12345678901234567890123456789012
+SHOT 61-notion-imported.png
+PASS AC-SRC-11 importing the same export again adds no duplicate page  count=1
+SHOT 62-notion-repeat-import.png
+PASS the browser made zero requests to outside origins (no bilimind.com, no CDN)
+PASS no uncaught page errors across the M4-A pass
+INFO http errors seen: 500 /api/search | 503 /api/companion/imports/classroom/connect | 422 /api/companion/links/unfurl
+e2e-m4a: all checks passed · 0 known-defect guard(s) XFAIL

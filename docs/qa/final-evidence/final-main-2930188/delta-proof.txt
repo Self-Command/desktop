@@ -1,0 +1,40 @@
+== delta 0f37abf -> 2930188 ==
+2930188 fix(companion): move 5 modified exported files into overlay (DEV-145) (#139)
+4e3b4ab test(qa): final delivery acceptance audit — AC-DEL matrix, UI-07 rerun and DEL-07 flow guard (DEV-145, DEV-33) (#135)
+dde22d1 docs(product): sync R3b/R4 Operator confirmations in acceptance criteria (DEV-145) (#136)
+119d977 docs(adrs): sync confirmations, close ADR-002/005/007, fix ADR-003, file ADR-011 for B-1 (DEV-145) (#137)
+eb8fc18 test(qa): add DEV-144 transcript focus and capabilities-gate regression probe (#138)
+72b80a0 fix(companion): gate transcript controls on capabilities and keep save-failure focus (DEV-144) (#133)
+f538ecb docs(runbooks): record final delivery drill on 1ce009d (DEV-146) (#132)
+d4bb582 fix(companion): paint the composer + menu above the Ask Bili drawer (DEV-116) (#134)
+--- diff stat ---
+ docs/qa/final-evidence/logs/e2e-m5b.txt            |  89 +++
+ .../qa/final-evidence/logs/m4b-export-ui-probe.txt |  78 ++
+ docs/qa/final-evidence/logs/m5a-probe.txt          |  52 ++
+ docs/qa/final-evidence/logs/offline-open.txt       |  14 +
+ .../logs/pnpm-test-7d9e6f2-core-timeout.txt        |  31 +
+ docs/qa/final-evidence/logs/pnpm-test-7d9e6f2.txt  | 120 +++
+ docs/qa/final-evidence/logs/smoke.txt              |  14 +
+ docs/qa/final-evidence/logs/summary.txt            |  78 ++
+ docs/qa/final-evidence/pnpm-test.txt               | 117 +++
+ docs/qa/final-evidence/tested-sha-final-head.txt   |   1 +
+ docs/qa/final-evidence/tested-sha.txt              |   1 +
+ docs/qa/final-evidence/typecheck.txt               |  19 +
+ docs/qa/final-evidence/ui07/10-settings-team.png   | Bin 0 -> 109634 bytes
+ docs/qa/final-evidence/ui07/11-class-fallback.png  | Bin 0 -> 96960 bytes
+ docs/qa/final-evidence/ui07/12-invite-shared.png   | Bin 0 -> 159610 bytes
+ docs/qa/final-evidence/ui07/13-class-panel.png     | Bin 0 -> 151753 bytes
+ docs/qa/final-evidence/ui07/20-settings-plan.png   | Bin 0 -> 139264 bytes
+ docs/qa/final-evidence/ui07/21-settings-usage.png  | Bin 0 -> 115956 bytes
+ docs/qa/final-evidence/ui07/30-shared-page.png     | Bin 0 -> 39258 bytes
+ docs/qa/final-evidence/ui07/31-join-page.png       | Bin 0 -> 44807 bytes
+ .../final-evidence/ui07/32-share-unavailable.png   | Bin 0 -> 36815 bytes
+ .../final-evidence/ui07/40-phone-settings-team.png | Bin 0 -> 35637 bytes
+ .../final-evidence/ui07/41-phone-shared-page.png   | Bin 0 -> 34090 bytes
+ .../ui07/50-settings-capabilities.png              | Bin 0 -> 159132 bytes
+ docs/qa/final-evidence/ui07/ui07-audit.json        | 340 +++++++++
+ docs/runbooks/README.md                            |   1 +
+ .../drills/2026-12-25-final-delivery-drill.md      | 333 +++++++++
+ docs/runbooks/self-hosted-web.md                   |  11 +-
+ docs/self-hosting.md                               |   7 +-
+ 113 files changed, 7700 insertions(+), 139 deletions(-)

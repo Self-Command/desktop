@@ -1,0 +1,169 @@
+PASS signed in on the web host  token 64
+PASS fake provider credential stored
+PASS starter samples removed for a deterministic Today
+PASS seeded the course  status=201
+PASS lesson generated for Passato prossimo  status=ready blocks=3 assessments=0 
+PASS lesson generated for Ordering food  status=ready blocks=3 assessments=0 
+PASS lesson generated for Giving directions  status=ready blocks=4 assessments=1 
+PASS lesson generated for Assessment lab  status=ready blocks=6 assessments=10 
+PASS lesson generated for Vocabulary  status=ready blocks=3 assessments=0 
+PASS AC-PRC-09 boundary: a Python code block from the model reaches the lesson with its tests and a code item  blocks=explainer,diagram,analogy,code assessments=1 language=python
+PASS seeded deadlines, classes and two due cards
+PASS AC-PLN-01 after removing the samples, Today builds the new day plan from real data  tasks=1
+PASS AC-PLN-01 an explicit plan rebuild builds today from the real course, cards and deadlines  check:Check yourself on Passato prossimo and Ordering food | lesson:Lesson 1: Passato prossimo | prepare:Prepare for Quiz 1 | review:Review 2 flashcards
+PASS AC-PRC-01 the lesson renders every official assessment kind and grader label  missing=
+PASS AC-PRC-01 mcq submits to the grading endpoint (wrong answer stored)  status=201
+PASS AC-PRC-04 a wrong answer shows Not yet in the same session, without a reload
+PASS AC-PRC-04 a wrong answer offers Try again in the same session
+PASS AC-PRC-01 mcq right answer submits  status=201
+PASS AC-PRC-04 a passed answer shows Passed and Try a different answer at once, without a reload
+PASS AC-PRC-01 multi_select submits
+PASS AC-PRC-01 cloze submits
+PASS AC-PRC-01 numeric submits
+PASS AC-PRC-01 ordering starts with its options in an answerable order  buttons=·|·|·|·|·|·|Check the order
+PASS AC-PRC-01 ordering submits
+PASS AC-PRC-05/AI-08 rubric short answer calls the model grader  rubricCalls=1
+PASS AC-PRC-01/AI-08 essay submits to the rubric grader
+PASS AC-PRC-01 self-assessed kind submits
+PASS AC-PRC-01 project submits to the rubric grader
+PASS AC-PRC-09 a JavaScript code exercise runs its check in the browser sandbox (1/1 passing)  1/1 passing
+PASS AC-PRC-01 code exercise submits the browser-reported results to the grader
+PASS AC-PRC-04 after a reload the mcq shows both attempts, the latest mark and the explanation  Multiple choice Checked instantly 2 attempts Which helper does andare take? Passed Correct. Try a di
+PASS AC-PRC-01 multi_select result is stored and shown after a reload  Select all that apply Checked instantly 1 attempt Which verbs are motion verbs? 
+PASS AC-PRC-01 cloze result is stored and shown after a reload  Fill the blanks Checked instantly 1 attempt Passed Correct. Try a different answ
+PASS AC-PRC-01 numeric result is stored and shown after a reload  Numeric answer Checked instantly 1 attempt How many auxiliaries are there? Passe
+PASS AC-PRC-01 ordering result is stored and shown after a reload  Put in order Checked instantly 1 attempt Put the steps in order. Passed Correct 
+PASS AC-PRC-05/AI-08 rubric short answer shows score, feedback quoting the words and per-criterion breakdown  Short answer Marked by AI 1 attempt When do you use essere? Passed 80 / 100 · pass mark 70 80% You wrote "Essere is used
+PASS AC-PRC-01/AI-08 essay is rubric-marked with score and feedback
+PASS AC-PRC-01/AI-08 self-assessed kind records completion with no invented score  Short answer You mark it 1 attempt Self-check: write two sentences with essere. Passed Marked complete by you.
+PASS AC-PRC-01/AI-08 project is rubric-marked
+PASS AC-PRC-01/PRC-04 the code attempt is stored and shown after a reload (marked Passed, score kept)  Code Checked instantly 1 attempt Return the sum. Passed All 1 test passed. Scored from the test resu
+PASS AC-PRC-01 all eight quiz checks pass and show 8/8 passed  8/8 passed
+PASS AC-PRC-09 with the code check passing, all ten checks pass and the lesson completes itself  8/8 passed
+PASS AC-PRC-02/PRC-07 the course Practice tab shows the checks due and the cards due from real data  Italian to B1 · BiliMind z New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Every chat is kept here: questions, quizzes, the course pla
+PASS AC-PRC-07 Due count and the practice queue agree (cards due = today reviews_due = 2)  reviews_due=2
+PASS AC-PRC-02 the course Practice entry links to a check scoped to the course  /app/check?subject=b0f2e086-c275-4c2f-8c73-31e4a272675f&from=%2Fapp%2Fcourses%2Fb0f2e086-c275-4c2f-8c73-31e4a272675f%3Ftab%3Dpractice
+PASS AC-PRC-02 the course Deadlines entry links to a check scoped to the deadline  /app/check?deadline=15631ef0-c3bc-40bc-a6a8-c1bbda747c29
+PASS AC-PRC-07 rating buttons show the FSRS interval each answer would schedule  Again in 1 min | Hard in 6 min | Good in 10 min | Easy in 8 d
+PASS AC-PRC-07 finishing a review shows the session summary  BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Every chat is kept here: q
+PASS AC-PRC-07 the server stored each review result (fsrs state, due date, last review)  andare:2027-01-02T14:08:58+00:00 partire:2027-01-02T14:08:58+00:00
+PASS AC-PRC-07 after rating both cards Easy, nothing is due today (Due and Practice agree)  reviews_due=0
+PASS AC-PRC-07 the course Practice tab says nothing is due after the session
+PASS AC-PRC-02/PRC-03 opening a check scoped to the course asks the model to write the sitting (4 questions for 2 topics)  POST /checks=1 check_write=1
+PASS AC-PRC-10 while checking, the assistant dock, Ask box and Ask Bili toggle are hidden  {"dock":false,"askBox":false,"askLink":false}
+PASS AC-PRC-11 reloading mid-check resumes the same sitting at the next question (no intro, no new sitting)  Why does the participle agree with the subject?
+PASS AC-PRC-05 the marked paper shows right and missed verdicts from the model marks  ch helper does andare take? The answer: Essere, because andare is a motion verb. The main point was missing. Lesson · Ordering food Done Ask about what I missed
+PASS AC-PRC-06 the marked paper shows the answer, what the learner wrote, feedback and a cited source with its quote  chip=true title=Lesson · Passato prossimo: “Essere pairs with verbs of motion.”
+PASS AC-PRC-04/PRC-11 the sitting is one batch of four checks, each answered and marked once  rows=4 batches=1 answered=4
+PASS AC-PRC-08 readiness is computed from the cold checks (one topic right, one missed → 50%)  {"percent":50,"checked":2}
+PASS AC-AI-08 after a check with misses, "Ask about what I missed" is offered
+PASS AC-AI-08 the follow-up chat carries the missed questions and answers  I just checked myself on Passato prossimo and Ordering food… · BiliMind z BiliMind New chat Alt Space Search Ctrl K Toda
+PASS AC-PRC-02 the lesson offers a teach-back check scoped to its topic  /app/check?purpose=teach&topics=b8f683b7-b44a-4d76-baac-5b125bc8054d&from=%2Fapp%2Fcourses%2Fb0f2e086-c275-4c2f-8c73-31e4a272675f%3Fopen%3Dlesson%3A31
+PASS AC-PRC-03/PRC-11 opening a check from a lesson starts one sitting with one model call  POST /checks=1 check_write=1
+PASS AC-AI-08 teach-back asks one follow-up question back before marking
+PASS AC-PRC-11 offline submission keeps the answer and says it could not be marked, with a retry   the subject. Asked back: Why does mangiare take avere instead? You said: Because mangiare is not a verb of motion. Done
+PASS AC-PRC-11 retrying after the connection is back marks the same check once  answered=1 result=right
+PASS AC-PRC-11 a teach-back sitting is one check, not a duplicate batch  explain rows=1
+PASS AC-PRC-06 clicking the cited source opens the lesson it came from
+PASS AC-PRC-12 grades entry: weight 30% and mark 74% give "74% so far" with what is left  Your grade 74% so far From 1 mark, 30% of the grade. 70% still to come: Final. So far you have 74% on the 30% that's been marked. To finish on 70% overall, you need about 69% on what's left. Aiming for % overal
+PASS AC-PRC-12 target score: the rest of the course needs about 69% to finish on 70% overall  So far you have 74% on the 30% that's been marked. To finish on 70% overall, you need about 69% on what's left. Aiming for % overall, until you set your ow
+PASS AC-PRC-12 "The score you need" is calculated from weights and marks and follows the grade picked
+PASS AC-PRC-12 the aim (target score) the learner sets persists after a reload  value="85" after setting 85
+PASS AC-PRC-12 what the rest needs follows the saved aim (85% overall needs about 90% on what is left)  So far you have 74% on the 30% that's been marked. To finish on 85% overall, you need about 90% on what's left. Aiming for % overall As
+PASS AC-PRC-12 the grade and weight persist after a reload
+PASS AC-HOME-03/AC-PRC-12 Today shows the real grade and what the rest needs
+PASS AC-PRC-12 Today's grades card follows the saved aim of 85%  To finish on 85% overall, you need about 90% on what's left. 74%
+PASS AC-PRC-08 the deadline page compares what readiness said with the real grade  Readiness said 50%. You got 74%. You did better than your checks showed. What it covers Passat
+PASS AC-PRC-08 the deadline page lists its topics with their check state (checked vs missed)
+PASS D-2 the source standing on a deadline page is translated, not a raw i18n key
+PASS AC-HOME-03 Today reflects the course, the completed lesson, the review state and the grade from real data  Friday 25 December Good evening, Operator Revise for Italian to B1 final Flashcards · Unit 1 Course Check my attempt Lecture notes Flashcards Quiz Drawing Mind map Study plan Summary Exam revision How much time? Pick how
+PASS AC-HOME-04 Today lists the deadlines due soon ("Coming up") from real data  sections=1
+PASS AC-HOME-04 a Today "Coming up" deadline opens its deadline page
+PASS AC-HOME-04 the Today pick opens its object (course/lesson)  /app/courses/b0f2e086-c275-4c2f-8c73-31e4a272675f?open=lesson%3A32
+PASS AC-HOME-04 the Today week header opens the calendar
+PASS AC-HOME-04 a Today week class block opens the course at that class  /app/courses/b0f2e086-c275-4c2f-8c73-31e4a272675f?open=note:9a0bd48b-ff7a-4510-93a1-9b3be1df60dc
+PASS AC-PLN-01 a task added on Today appears in the day's plan
+PASS AC-PLN-01 "Move to tomorrow" moves a task off today's plan and stays moved after a reload  still on today's plan=0
+PASS AC-PLN-01 a completed plan task stays done after a reload
+PASS AC-PLN-08 seeded an overdue task for yesterday
+PASS AC-PLN-08 an unfinished task from an earlier day is called out with its fix  1 task is behind Move one Keep it Drag a block to another day. Classes today
+PASS AC-PLN-08 "Move one" fixes the overdue task: its date is today and it joins the plan  date=2026-12-25
+PASS AC-PLN-02 the course path shows the pace note with its two fixes when the plan slips  move=1 add=1
+PASS AC-PLN-02 moving the finish line saves the goal's new end date  ends_on 2027-01-24 -> 2027-02-07
+PASS AC-PLN-02 adding a study day saves a new weekly study slot the planner uses  slots 0 -> 1
+PASS AC-PLN-02 the plan is redrawn around the changed goal and slot  plan tasks=5
+PASS AC-PLN-04 the board shows To do / Doing / Done columns with the deadlines and tasks  Tasks · BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Today I just check
+PASS AC-PLN-08 an overdue deadline shows on the board with the overdue (rose) marker  card=1 rose=true
+PASS AC-PLN-04 a checklist step added on a task page is kept
+PASS AC-PLN-04 a task note persists after a reload
+PASS AC-PLN-04 a task's priority and checklist steps persist after a reload  step=true priority=true
+PASS AC-PLN-04 moving a card to Doing puts it in the Doing column
+PASS AC-PLN-04 a card moved to Doing stays in Doing after a reload  doing=true todo=false
+PASS AC-PLN-04 the task list view renders the same tasks
+PASS AC-PLN-04 the task search filters and shows an empty state
+PASS AC-PLN-04 deleting a task removes it from the board and the server
+PASS AC-PLN-03 the week view shows classes and deadlines from real data  BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Today I just checked myself on Passato prossimo and Ordering… OP Operator Calendar Calendar, 21–27 Decembe
+PASS AC-PLN-02/PLN-03 the week view places the day's plan blocks on their days  planned=true
+PASS AC-PLN-03 the calendar steps to another week and back
+PASS AC-PLN-03 the month view shows the deadlines of the month with classes and study counts  BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Today I just checked myself on Passato prossimo and Ordering… OP O
+PASS AC-PLN-03 picking a day in the month opens its week
+PASS AC-PLN-03 the list (All deadlines) view lists the upcoming deadlines by week  BiliMind z BiliMind New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Today I just checked myself on Passato prossimo and Ordering… OP O
+PASS AC-PLN-03 clicking a calendar entry opens the deadline it stands for
+PASS AC-PLN-06 "Plan my week" leaves a block moved by hand where it was put (no second copy on the old day)  title="Go back over Ordering food" re-planned=0 tomorrow=1
+PASS AC-PLN-05 the deadline page offers edit and delete for date, time, course and kind  controls=Edit deadline|Delete deadline
+PASS AC-PLN-05 the course Deadlines view shows the deadlines with weight, date and standing  Italian to B1 · BiliMind z New chat Alt Space Search Ctrl K Today Tasks Courses Notes Calendar Chats Today I just checked myself on Passato prossimo and Orderin
+PASS AC-PLN-07 the time zone can be changed from Settings  controls=2
+PASS AC-PLN-07 a date format setting exists and can be changed  controls=1
+PASS AC-R-01 reminder / notification switches exist in Settings (the D-8 XFAIL guard is now a plain check)  switches=Quiet AI, Make me try first, Today's plan, Deadlines and exams, Flashcards due, Browser notifications
+PASS AC-R-01 the Reminders group sits after the older switches and before Language, with the four defaults  labels=Quiet AI, Make me try first, Today's plan, Deadlines and exams, Flashcards due, Browser notifications checked=true,true,true,false order=540/645/1071
+PASS AC-R-02 turning Today's plan off sends the complete four-key reminders object  status=200 reminders={"plan":false,"deadlines":true,"reviews":true,"browser":false}
+PASS AC-R-02 the switch stays off after a reload  aria-checked=false
+PASS AC-R-02 a second browser session reads the saved switch as off  aria-checked=false
+PASS AC-R-02 turning the switch back on saves again
+PASS AC-R-03 a failed save rolls the switch back to its saved state beside the error toast  aria-checked=true
+PASS AC-R-08 the bell shows an unread dot after a new reminder arrives
+PASS AC-R-08 the Activity panel shows the reminder title, body and relative time  row="Badge check is due tomorrow 10:09 now Italian to B1 · quiz" relative="now"
+PASS AC-R-08 clicking a row marks it read on the server and clears both unread dots  status=200 rowRead=1 bellDot=0
+PASS AC-R-08 the read state survives a reload  bellDot=0 rowRead=1
+PASS AC-R-08 Mark all read marks every unread row and clears the bell dot  reads=200,200 unread=0 bellDot=0
+PASS AC-R-08 all-read state persists after a reload
+PASS AC-R-08 POST /notifications/999999/read answers 404  status=404
+PASS AC-R-09 N1: a reminder type is on and the list is empty, so Activity shows the official Nothing yet copy  Activity Daily plans and generation updates. Nothing yet Your daily plan lands here every morning once a course is scheduled.
+PASS AC-R-09 N2: all three types off shows the off copy and Open reminder settings  Activity Daily plans and generation updates. Nothing yet Reminders are off. Turn them on in Settings → Preferences. Open reminder settings
+PASS AC-R-09 Open reminder settings closes the panel and opens Settings → Preferences
+PASS AC-R-10 a failed first load shows the U3 error state with Try again, not the empty state or a stuck skeleton  skeletons=0 text=Activity Daily plans and generation updates. Couldn't load your notifications. Check that BiliMind is running, then try again. Try again
+PASS AC-R-10 Try again loads the list once the channel answers
+PASS AC-R-10 a failed poll keeps the loaded list and adds the inline error bar with Try again  rows=5 alerts=1 text=Activity Daily plans and generation updates. Couldn't load your notifications. Try again Essay draft is due tomorrow 12:09 now Italian to B1 · quiz Lab quiz is 
+PASS AC-R-10 Try again after a failed poll clears the inline error bar
+PASS AC-R-11 U1: without the Notification API the browser switch is disabled, explains that Activity still works, and sends no PATCH  disabled=true patches=0
+PASS AC-R-11 U2: an insecure context disables the browser switch, explains HTTPS/localhost, sends no PATCH and asks no permission  disabled=true patches=0 asked=0
+PASS AC-R-12 D2: a dismissed permission prompt keeps the switch off, asks once and sends no PATCH  {"checked":"false","asked":1,"patches":0}
+PASS AC-R-12 D1: a denied permission prompt leaves the switch off, shows the blocking copy and Check again, with no PATCH  {"checked":"false","asked":2,"patches":0,"recheck":1}
+PASS AC-R-12 Check again re-reads a denied permission without asking again, changing the status or throwing  {"text":true,"asked":2}
+PASS AC-R-12 with permission already denied, clicking the switch does not call requestPermission again or send a PATCH  asked=2 patches=0
+PASS AC-R-12 OK: a granted prompt saves browser:true with all four keys, turns the switch on and shows the honest copy  status=200 reminders={"plan":true,"deadlines":true,"reviews":true,"browser":true}
+PASS AC-R-12 D3: a saved ON preference without local permission keeps the switch on, shows the copy and Allow notifications
+PASS AC-R-12 Allow notifications asks once and moves D3 to OK without a PATCH
+PASS AC-R-12 D1′: a saved ON preference whose permission was revoked keeps the switch on, explains the block and offers Check again
+PASS AC-R-13 rows already there on the first load are never popped  calls=0
+PASS AC-R-13 a new unread row found by a poll pops exactly once with its title, body and tag bilimind:<id>  calls=[{"title":"Delivery live is due tomorrow 11","tag":"bilimind:110","body":"Italian to B1 · quiz"}]
+PASS AC-R-13 a new row that is already read is not popped  before=1 after=1
+PASS AC-R-13 with the browser preference off a new row is not popped  saved=false before=1 after=1
+PASS AC-R-13 the new reminder still lands in the in-app Activity list while browser notifications are off  Activity Daily plans and generation updates. Delivery off is due tomorrow 13:09 now Italian to B1 · quiz Delivery read is due tomorrow 12:09 now Italian to B1 ·
+PASS AC-R-13 with the permission denied a new row is not popped and nothing throws  before=1 after=1
+PASS AC-R-13 a denied browser permission keeps the reminder visible in Activity
+PASS AC-R-14 all seven locales render Preferences and Activity with real copy, never a raw i18n key  checked=en,es,fr,pt,ru,tr,uz
+PASS AC-UI-03 Today on a 390px phone: no horizontal scroll and the bottom navigation is there  {"overflow":false,"nav":true}
+PASS AC-UI-03 Calendar on a 390px phone: one-day grid with the week strip and no horizontal scroll  {"overflow":false,"days":7}
+PASS AC-UI-03 Tasks on a 390px phone: one column at a time, no horizontal scroll  {"overflow":false,"column":true}
+PASS AC-UI-03 Grades on a 390px phone: no horizontal scroll
+PASS AC-R-01 / AC-UI-03 Reminders in Preferences on a 390px phone: four switches, no horizontal scroll  {"overflow":false,"reminders":true,"switches":4}
+PASS AC-UI-03 Today on a 768px tablet: no horizontal scroll
+PASS AC-UI-03 Calendar on a 768px tablet: no horizontal scroll
+PASS the host process never reached bilimind.com or an unexpected host  api.deepseek.com
+PASS the browser made zero requests other than to the instance (no CDN, no bilimind.com, no third party)
+PASS no page errors across the M3 pass
+INFO console errors seen: 12 (A: Failed to load resource: the server responded with a status of 500 (Internal Server Error) | rem-poll: Failed to load resource: the server responded with a status of 500 (Internal Server Error))
+INFO provider calls by kind: classify=5 lesson_write=5 higher_order=6 rubric=3 check_write=2 check_grade=5 ask=1 check_follow_up=1
+INFO http errors seen: 500 PATCH /api/auth/profile | 500 GET /api/notifications
+e2e-m3b: all checks passed · 0 known-defect guard(s) XFAIL
