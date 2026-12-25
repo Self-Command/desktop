@@ -104,12 +104,35 @@ const BASELINE_SQL = `
     );
 `
 
+// Course share links: one row per link ever made; a revoked or expired row is kept for the audit trail, and the
+// partial unique index guarantees one live (unrevoked) link per course.
+const SHARES_SQL = `
+    CREATE TABLE IF NOT EXISTS course_shares (
+      id TEXT PRIMARY KEY,
+      subject_id TEXT NOT NULL,
+      code TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      expires_at TEXT,
+      rotated_at TEXT,
+      revoked_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS course_shares_by_subject ON course_shares (subject_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS course_shares_one_live ON course_shares (subject_id) WHERE revoked_at IS NULL;
+`
+
 export const MIGRATIONS: Migration[] = [
   {
     version: 1,
     name: 'baseline',
     up(db) {
       db.exec(BASELINE_SQL)
+    },
+  },
+  {
+    version: 2,
+    name: 'course-shares',
+    up(db) {
+      db.exec(SHARES_SQL)
     },
   },
 ]

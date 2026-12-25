@@ -124,6 +124,27 @@ export function blockWire(b: Rec, image?: Raw | null): Raw {
   }
 }
 
+/** An assessment as a read-only share page sees it: the question and its public rubric, never anyone's attempts or scores. */
+export function publicAssessmentWire(a: Rec): Raw {
+  return {
+    id: a.id,
+    node_id: a.node_id,
+    block_id: a.block_id,
+    kind: a.kind,
+    kind_label: KIND_LABEL[a.kind] ?? a.kind,
+    prompt: a.prompt,
+    options: publicOptions(a),
+    input_hint: a.kind === 'numeric' ? { kind: 'numeric', unit: typeof a.answer_key?.unit === 'string' && a.answer_key.unit.trim() ? a.answer_key.unit.trim() : null } : null,
+    rubric: publicRubric(a),
+    grader: a.grader,
+    grader_label: GRADER_LABEL[a.grader] ?? a.grader,
+    graded_automatically: a.grader !== 'self',
+    max_score: a.max_score,
+    pass_score: passScore(a.max_score),
+    position: a.position,
+  }
+}
+
 export function attachmentWire(a: Rec, origin = ORIGIN): Raw {
   const kind = a.mime?.startsWith('image/') ? 'image' : a.mime === 'application/pdf' ? 'pdf' : a.mime?.startsWith('audio/') ? 'audio' : a.mime?.startsWith('video/') ? 'video'
     : a.mime === 'application/zip' ? 'file' : 'document'

@@ -15,7 +15,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MIGRATIONS, type Migration } from '../../companion/merged/shell/src/api/store.ts'
+import { MIGRATIONS, SCHEMA_VERSION, type Migration } from '../../companion/merged/shell/src/api/store.ts'
 import { fakeProvider, type FakeReply } from '../../companion/test/fake-provider.ts'
 import { call, KEY, login, parseEvents, PNG, startHost, type Running } from './helpers.ts'
 
@@ -276,7 +276,7 @@ describe('AC-EXP-07 / AC-DATA-10 / AC-SET-09 in-app delete-all and /api/data/* r
 
       const idle = await api(h, token, 'GET', '/api/data/status')
       expect(idle.status).toBe(200)
-      expect(idle.json.data).toMatchObject({ version: '1.1.0', schema_version: 1, storage: { writable: true }, active_job: null })
+      expect(idle.json.data).toMatchObject({ version: '1.1.0', schema_version: 2, storage: { writable: true }, active_job: null })
       expect(typeof idle.json.data.database.bytes).toBe('number')
       expect(typeof idle.json.data.backups.count).toBe('number')
 
@@ -667,7 +667,7 @@ describe('AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and resto
     expect(job.result).toMatchObject({
       filename: job.result.backup_id,
       download_url: `/api/data/backups/${encodeURIComponent(job.result.backup_id)}/download`,
-      manifest: { format: 'bilimind-backup/1', sqlite_user_version: 1, secrets_included: false },
+      manifest: { format: 'bilimind-backup/1', sqlite_user_version: 2, secrets_included: false },
     })
     expect(job.result.sha256).toMatch(/^[0-9a-f]{64}$/)
     expect(job.result.manifest.companion_db_sha256).toMatch(/^[0-9a-f]{64}$/)
@@ -695,12 +695,12 @@ describe('AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and resto
       const checked = new DatabaseSync(snapshotDb, { readOnly: true })
       try {
         expect(checked.prepare('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }])
-        expect(checked.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 })
+        expect(checked.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 })
       } finally { checked.close() }
     } finally { rmSync(snapshotRoot, { recursive: true, force: true }) }
 
     const status = await api(h, token, 'GET', '/api/data/status')
-    expect(status.json.data).toMatchObject({ schema_version: 1, storage: { writable: true }, active_job: null })
+    expect(status.json.data).toMatchObject({ schema_version: 2, storage: { writable: true }, active_job: null })
     expect(status.json.data.backups.count).toBeGreaterThanOrEqual(1)
   })
 
@@ -732,7 +732,7 @@ describe('AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and resto
     // Same-environment restore by backup_id.
     const same = await startRestore(source.h, source.token, { backup_id: backup.result.backup_id })
     expect(same).toMatchObject({ state: 'done', phase: 'done' })
-    expect(same.result).toMatchObject({ source: 'backup_id', backup_id: backup.result.backup_id, schema_version: 1, migrated_from: null })
+    expect(same.result).toMatchObject({ source: 'backup_id', backup_id: backup.result.backup_id, schema_version: 2, migrated_from: null })
     expect(same.result.files_restored).toBeGreaterThanOrEqual(1)
     expect(same.result.bytes_restored).toBeGreaterThan(0)
     expect(same.result.pre_restore_snapshot).toMatch(/^pre-restore-/)
@@ -762,7 +762,7 @@ describe('AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and resto
       expect((await api(fresh, freshToken, 'GET', '/api/companion/bootstrap')).json.data.subjects).toEqual([])
       const uploaded = await startRestore(fresh, freshToken, zip)
       expect(uploaded).toMatchObject({ state: 'done' })
-      expect(uploaded.result).toMatchObject({ source: 'upload', backup_id: null, schema_version: 1 })
+      expect(uploaded.result).toMatchObject({ source: 'upload', backup_id: null, schema_version: 2 })
       expect((await api(fresh, freshToken, 'GET', '/api/auth/me')).json.user.name).toBe('Ada In-App')
       const state = (await api(fresh, freshToken, 'GET', '/api/companion/bootstrap')).json.data
       expect(state.subjects.map((s: any) => s.title)).toEqual(['In-app Backup Course'])
@@ -1025,7 +1025,7 @@ describe('AC-DATA-07 upgrade path', () => {
     expect(runbook).toMatch(/pre-migration/)
   })
 
-  it('migrates an unversioned data root to schema v1 with a pre-migration snapshot, and rolls back a failed v2 migration', async () => {
+  it('migrates an unversioned data root to the current schema with a pre-migration snapshot, and rolls back a failed next migration', async () => {
     const root = mkdtempSync(join(tmpdir(), 'bm-m4b-migrate-'))
     try {
       const first = await startHost({ dir: root })
@@ -1052,17 +1052,17 @@ describe('AC-DATA-07 upgrade path', () => {
           expect((snapshot.prepare("SELECT count(*) AS n FROM rows WHERE collection = 'subjects'").get() as { n: number }).n).toBe(1)
         } finally { snapshot.close() }
         const live = new DatabaseSync(join(root, 'data', 'companion.db'), { readOnly: true })
-        try { expect(live.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 }) } finally { live.close() }
+        try { expect(live.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION }) } finally { live.close() }
         const events = (await api(upgraded, upgradedToken, 'GET', '/api/logs?limit=1000')).json.data.events as any[]
         expect(events.some((e) => e.kind === 'backup' && e.action === 'pre-migration' && e.outcome === 'ok')).toBe(true)
-        expect(events.some((e) => e.kind === 'migration' && e.action === 'schema' && e.outcome === 'ok' && e.from === 0 && e.to === 1)).toBe(true)
+        expect(events.some((e) => e.kind === 'migration' && e.action === 'schema' && e.outcome === 'ok' && e.from === 0 && e.to === SCHEMA_VERSION)).toBe(true)
       } finally {
         await upgraded.close()
       }
 
-      // A failing v2 migration rolls back its transaction, snapshots first, and the previous version still starts.
+      // A failing next migration rolls back its transaction, snapshots first, and the previous version still starts.
       const broken: Migration = {
-        version: 2, name: 'broken-m4b',
+        version: SCHEMA_VERSION + 1, name: 'broken-m4b',
         up(db) { db.exec('CREATE TABLE should_roll_back (x INTEGER)'); throw new Error('simulated migration failure') },
       }
       let thrown: unknown = null
@@ -1070,11 +1070,11 @@ describe('AC-DATA-07 upgrade path', () => {
       expect(thrown).toBeTruthy()
       const message = thrown instanceof Error ? thrown.message : String(thrown)
       expect(message).toMatch(/simulated migration failure/)
-      expect(message).toMatch(/Pre-migration snapshot: backups\/pre-migration-v1-/)
-      expect(readdirSync(join(root, 'data', 'backups')).some((name) => /^pre-migration-v1-.*\.db$/.test(name))).toBe(true)
+      expect(message).toMatch(new RegExp(`Pre-migration snapshot: backups\\/pre-migration-v${SCHEMA_VERSION}-`))
+      expect(readdirSync(join(root, 'data', 'backups')).some((name) => new RegExp(`^pre-migration-v${SCHEMA_VERSION}-.*\\.db$`).test(name))).toBe(true)
       const db = new DatabaseSync(join(root, 'data', 'companion.db'), { readOnly: true })
       try {
-        expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 })
+        expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION })
         expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'should_roll_back'").get()).toBeUndefined()
         expect((db.prepare("SELECT count(*) AS n FROM rows WHERE collection = 'subjects'").get() as { n: number }).n).toBe(1)
       } finally { db.close() }

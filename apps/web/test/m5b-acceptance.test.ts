@@ -15,6 +15,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DISABLED_TYPES, ENABLED_TYPES, disabledBlockTypes, enabledBlockTypes, isEnabledType } from '@bilimind/core'
 import { NEEDS_VOICE } from '../../companion/merged/shell/src/api/lessons/writer.ts'
+import { SCHEMA_VERSION } from '../../companion/merged/shell/src/api/store.ts'
 import { fakeProvider, inPieces, type FakeReply, type FakeRoutes } from '../../companion/test/fake-provider.ts'
 import { call, KEY, login, parseEvents, PNG, startHost, type Running } from './helpers.ts'
 
@@ -774,18 +775,18 @@ describe('AC-DATA-02 lifecycle matrix', () => {
     const tokenE = await login(upgraded.base)
     await assertAll(upgraded.base, tokenE, objects, 'after upgrade migration')
     const live = new DatabaseSync(join(h.dir, 'data', 'companion.db'), { readOnly: true })
-    try { expect(live.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 }) } finally { live.close() }
+    try { expect(live.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION }) } finally { live.close() }
     const backups = readdirSync(join(h.dir, 'data', 'backups'))
     expect(backups.some((name) => /^pre-migration-v0-.*\.db$/.test(name))).toBe(true)
     const events = (await api(upgraded, tokenE, 'GET', '/api/logs?limit=1000')).json.data.events as any[]
-    expect(events.some((e) => e.kind === 'migration' && e.action === 'schema' && e.outcome === 'ok' && e.from === 0 && e.to === 1)).toBe(true)
+    expect(events.some((e) => e.kind === 'migration' && e.action === 'schema' && e.outcome === 'ok' && e.from === 0 && e.to === SCHEMA_VERSION)).toBe(true)
   }, 60_000)
 })
 
 /* ---------- AC-HOST-11: README "Not here" checklist probes ---------- */
 
 describe('AC-HOST-11 README "Not here" checklist probes on current main', () => {
-  it('search, calendar-link ingest and backups answer on main; the classes/share surface does not', async () => {
+  it('search, calendar-link ingest, backups and the course share link answer; hosted class/organisation routes stay absent', async () => {
     const { h, token } = await start()
     // 7) search across everything: the API answers with the four official groups.
     const search = await api(h, token, 'GET', '/api/search?q=memory')
@@ -809,11 +810,16 @@ describe('AC-HOST-11 README "Not here" checklist probes on current main', () => 
     expect(backup.status, backup.text).toBe(202)
     expect(backup.json.data).toMatchObject({ kind: 'backup', state: 'running' })
 
-    // 3) classes: single-user class panel exists on the course home, but its share/invite endpoint is absent on main.
+    // 3) classes: the single-user share link is real (DEV-124); the hosted-only class, organisation and team
+    // collections stay absent, and the class/institution pages themselves belong to DEV-122/125.
     const { subjectId } = await seedCourse(h, token)
     const share = await api(h, token, 'POST', `/api/companion/subjects/${subjectId}/share`, {})
-    expect(share.status).toBe(404)
-    expect(share.json).toEqual({ message: 'Not found.' })
+    expect(share.status, share.text).toBe(200)
+    expect(share.json.data).toMatchObject({ subject_id: subjectId, role: 'owner', members_count: 1, single_user: true })
+    expect(share.json.data.members).toHaveLength(1)
+    for (const path of ['/api/companion/classes', '/api/companion/orgs', '/api/companion/teams']) {
+      expect((await api(h, token, 'GET', path)).status, path).toBe(404)
+    }
   })
 })
 

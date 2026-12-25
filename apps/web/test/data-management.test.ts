@@ -12,7 +12,7 @@ import { createBackup } from '../src/backup.ts'
 import { backupCommand, restoreCommand, type CliIo } from '../src/cli.ts'
 import { createWebHost } from '../src/app.ts'
 import { errorBodyOf } from '../src/errors.ts'
-import { MIGRATIONS, type Migration } from '../../companion/merged/shell/src/api/store.ts'
+import { MIGRATIONS, SCHEMA_VERSION, type Migration } from '../../companion/merged/shell/src/api/store.ts'
 import { call, login, makeFixtureSpa, PNG, startHost, type Running } from './helpers.ts'
 
 const running: Running[] = []
@@ -149,7 +149,7 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     expect(job.result).toMatchObject({
       filename: job.result.backup_id,
       download_url: `/api/data/backups/${encodeURIComponent(job.result.backup_id)}/download`,
-      manifest: { format: 'bilimind-backup/1', sqlite_user_version: 1, secrets_included: false },
+      manifest: { format: 'bilimind-backup/1', sqlite_user_version: 2, secrets_included: false },
     })
     expect(job.result.backup_id).toMatch(/^bilimind-backup-\d{8}T\d{6}Z\.zip$/)
     expect(job.result.manifest.stats.files).toBeGreaterThanOrEqual(1)
@@ -176,7 +176,7 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     const checked = new DatabaseSync(snapshotDb, { readOnly: true })
     try {
       expect(checked.prepare('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }])
-      expect(checked.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 })
+      expect(checked.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 })
     } finally { checked.close() }
 
     // Change things after the backup.
@@ -191,7 +191,7 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     expect(restoreJob.state).toBe('done')
     expect(restoreJob.phase).toBe('done')
     expect(restoreJob.progress.percent).toBe(100)
-    expect(restoreJob.result).toMatchObject({ source: 'backup_id', backup_id: job.result.backup_id, schema_version: 1, migrated_from: null })
+    expect(restoreJob.result).toMatchObject({ source: 'backup_id', backup_id: job.result.backup_id, schema_version: 2, migrated_from: null })
     expect(restoreJob.result.files_restored).toBeGreaterThanOrEqual(1)
     expect(restoreJob.result.bytes_restored).toBeGreaterThan(0)
     expect(restoreJob.result.pre_restore_snapshot).toMatch(/^pre-restore-/)
@@ -260,7 +260,7 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     expect((await bootstrap(fresh.base, freshToken)).subjects).toEqual([])
     const restoredJob = await startRestore(fresh.base, freshToken, zip)
     expect(restoredJob.state).toBe('done')
-    expect(restoredJob.result).toMatchObject({ source: 'upload', backup_id: null, schema_version: 1 })
+    expect(restoredJob.result).toMatchObject({ source: 'upload', backup_id: null, schema_version: 2 })
     expect((await call(fresh.base, 'GET', '/api/auth/me', { token: freshToken })).json.user.name).toBe('Ada Source')
     const state = await bootstrap(fresh.base, freshToken)
     expect(state.subjects.map((s: any) => s.title)).toEqual(['Biology'])
@@ -282,21 +282,21 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     await source.cleanup()
     running.splice(running.indexOf(source), 1)
 
-    const v2: Migration = {
-      version: 2,
-      name: 'v2-marker',
-      up(db) { db.exec('CREATE TABLE IF NOT EXISTS v2_marker (id INTEGER PRIMARY KEY)') },
+    const next: Migration = {
+      version: SCHEMA_VERSION + 1,
+      name: 'next-marker',
+      up(db) { db.exec('CREATE TABLE IF NOT EXISTS next_marker (id INTEGER PRIMARY KEY)') },
     }
-    const upgraded = await host({ migrations: [...MIGRATIONS, v2] })
+    const upgraded = await host({ migrations: [...MIGRATIONS, next] })
     const token = await login(upgraded.base)
     const restoredJob = await startRestore(upgraded.base, token, zip)
     expect(restoredJob.state).toBe('done')
-    expect(restoredJob.result).toMatchObject({ schema_version: 2, migrated_from: 1 })
+    expect(restoredJob.result).toMatchObject({ schema_version: SCHEMA_VERSION + 1, migrated_from: SCHEMA_VERSION })
     expect((await bootstrap(upgraded.base, token)).subjects.map((s: any) => s.title)).toEqual(['Old Course'])
     const db = new DatabaseSync(join(upgraded.dataDir, 'companion.db'), { readOnly: true })
     try {
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 })
-      expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'v2_marker'").get()).toBeTruthy()
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION + 1 })
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'next_marker'").get()).toBeTruthy()
     } finally { db.close() }
   })
 
@@ -321,7 +321,7 @@ describe('backup and restore (AC-EXP-04/05/06, AC-HOST-03, AC-DATA-06)', () => {
     const restored = await restoreCommand(['--restore', outFile, '--data-dir', freshDir], process.env, fresh.io)
     expect(restored, fresh.err.join('\n')).toBe(0)
     const restoredJson = JSON.parse(fresh.out.at(-1)!)
-    expect(restoredJson).toMatchObject({ ok: true, source: 'cli', schema_version: 1 })
+    expect(restoredJson).toMatchObject({ ok: true, source: 'cli', schema_version: 2 })
     expect(existsSync(join(freshDir, 'companion.db'))).toBe(true)
 
     const reopened = await host({ dir: tempDir(), dataDir: freshDir, masterKey: MASTER_KEY, seedStarter: false })
@@ -470,7 +470,7 @@ describe('API guards and job rules', () => {
     expect(first.status).toBe(202)
     const status = await call(h.base, 'GET', '/api/data/status', { token })
     expect(status.status).toBe(200)
-    expect(status.json.data).toMatchObject({ version: '1.1.0', schema_version: 1, storage: { writable: true } })
+    expect(status.json.data).toMatchObject({ version: '1.1.0', schema_version: 2, storage: { writable: true } })
     expect(typeof status.json.data.database.bytes).toBe('number')
     expect(status.json.data.active_job?.id).toBe(first.json.data.id)
 
@@ -643,7 +643,7 @@ describe('storage failures are visible, retryable and never fake success (AC-DAT
 })
 
 describe('schema migrations and rollback (AC-DATA-07)', () => {
-  it('snapshots an unversioned database, migrates it to v1 and keeps its data', async () => {
+  it('snapshots an unversioned database, migrates it to the current schema and keeps its data', async () => {
     const first = await host()
     const token = await login(first.base)
     await createSubject(first.base, token, 'Legacy Course')
@@ -669,11 +669,11 @@ describe('schema migrations and rollback (AC-DATA-07)', () => {
       expect((snapshot.prepare("SELECT count(*) AS n FROM rows WHERE collection = 'subjects'").get() as { n: number }).n).toBe(1)
     } finally { snapshot.close() }
     const live = new DatabaseSync(join(reopened.dataDir, 'companion.db'), { readOnly: true })
-    try { expect(live.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 }) } finally { live.close() }
+    try { expect(live.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION }) } finally { live.close() }
     const logs = await call(reopened.base, 'GET', '/api/logs?limit=1000', { token: reopenedToken })
     const events = logs.json.data.events as any[]
     expect(events.some((e) => e.kind === 'backup' && e.action === 'pre-migration' && e.outcome === 'ok')).toBe(true)
-    expect(events.some((e) => e.kind === 'migration' && e.action === 'schema' && e.outcome === 'ok' && e.from === 0 && e.to === 1)).toBe(true)
+    expect(events.some((e) => e.kind === 'migration' && e.action === 'schema' && e.outcome === 'ok' && e.from === 0 && e.to === SCHEMA_VERSION)).toBe(true)
   })
 
   it('a failed migration rolls back its transaction, snapshots first, and the previous version still starts', async () => {
@@ -684,7 +684,7 @@ describe('schema migrations and rollback (AC-DATA-07)', () => {
     running.splice(running.indexOf(first), 1)
 
     const broken: Migration = {
-      version: 2,
+      version: SCHEMA_VERSION + 1,
       name: 'broken',
       up(db) {
         db.exec('CREATE TABLE should_roll_back (x INTEGER)')
@@ -699,14 +699,14 @@ describe('schema migrations and rollback (AC-DATA-07)', () => {
     const body = errorBodyOf(thrown)
     expect(body.code).toBe('migration_failed')
     expect(body.message).toMatch(/simulated migration failure/)
-    expect(body.message).toMatch(/Pre-migration snapshot: backups\/pre-migration-v1-/)
+    expect(body.message).toMatch(new RegExp(`Pre-migration snapshot: backups\\/pre-migration-v${SCHEMA_VERSION}-`))
     expect(body.hint).toMatch(/previous/i)
 
     const backups = readdirSync(join(first.dataDir, 'backups'))
-    expect(backups.some((name) => /^pre-migration-v1-.*\.db$/.test(name))).toBe(true)
+    expect(backups.some((name) => new RegExp(`^pre-migration-v${SCHEMA_VERSION}-.*\\.db$`).test(name))).toBe(true)
     const db = new DatabaseSync(join(first.dataDir, 'companion.db'), { readOnly: true })
     try {
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 })
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION })
       expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'should_roll_back'").get()).toBeUndefined()
       expect((db.prepare("SELECT count(*) AS n FROM rows WHERE collection = 'subjects'").get() as { n: number }).n).toBe(1)
     } finally { db.close() }
@@ -721,12 +721,12 @@ describe('schema migrations and rollback (AC-DATA-07)', () => {
   })
 
   it('refuses a database written by a newer version with schema_newer and does not touch it', async () => {
-    const v2: Migration = {
-      version: 2,
-      name: 'v2-marker',
-      up(db) { db.exec('CREATE TABLE v2_marker (id INTEGER PRIMARY KEY)') },
+    const newerVersion: Migration = {
+      version: SCHEMA_VERSION + 1,
+      name: 'newer-marker',
+      up(db) { db.exec('CREATE TABLE newer_marker (id INTEGER PRIMARY KEY)') },
     }
-    const newer = await host({ migrations: [...MIGRATIONS, v2] })
+    const newer = await host({ migrations: [...MIGRATIONS, newerVersion] })
     const token = await login(newer.base)
     await createSubject(newer.base, token, 'Future')
     await newer.close()
@@ -742,7 +742,7 @@ describe('schema migrations and rollback (AC-DATA-07)', () => {
     expect(body.hint).toMatch(/previous version/i)
     const db = new DatabaseSync(join(newer.dataDir, 'companion.db'), { readOnly: true })
     try {
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 })
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION + 1 })
       expect((db.prepare("SELECT count(*) AS n FROM rows WHERE collection = 'subjects'").get() as { n: number }).n).toBe(1)
     } finally { db.close() }
   })
@@ -757,7 +757,7 @@ describe('schema migrations and rollback (AC-DATA-07)', () => {
     running.splice(running.indexOf(source), 1)
 
     const picky: Migration = {
-      version: 2,
+      version: SCHEMA_VERSION + 1,
       name: 'picky',
       up(db) {
         db.exec('CREATE TABLE IF NOT EXISTS picky_marker (id INTEGER PRIMARY KEY)')
