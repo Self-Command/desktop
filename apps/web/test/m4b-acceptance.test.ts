@@ -276,7 +276,7 @@ describe('AC-EXP-07 / AC-DATA-10 / AC-SET-09 in-app delete-all and /api/data/* r
 
       const idle = await api(h, token, 'GET', '/api/data/status')
       expect(idle.status).toBe(200)
-      expect(idle.json.data).toMatchObject({ version: '1.1.0', schema_version: 2, storage: { writable: true }, active_job: null })
+      expect(idle.json.data).toMatchObject({ version: '1.1.0', schema_version: 3, storage: { writable: true }, active_job: null })
       expect(typeof idle.json.data.database.bytes).toBe('number')
       expect(typeof idle.json.data.backups.count).toBe('number')
 
@@ -667,7 +667,7 @@ describe('AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and resto
     expect(job.result).toMatchObject({
       filename: job.result.backup_id,
       download_url: `/api/data/backups/${encodeURIComponent(job.result.backup_id)}/download`,
-      manifest: { format: 'bilimind-backup/1', sqlite_user_version: 2, secrets_included: false },
+      manifest: { format: 'bilimind-backup/1', sqlite_user_version: 3, secrets_included: false },
     })
     expect(job.result.sha256).toMatch(/^[0-9a-f]{64}$/)
     expect(job.result.manifest.companion_db_sha256).toMatch(/^[0-9a-f]{64}$/)
@@ -695,12 +695,12 @@ describe('AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and resto
       const checked = new DatabaseSync(snapshotDb, { readOnly: true })
       try {
         expect(checked.prepare('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }])
-        expect(checked.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 })
+        expect(checked.prepare('PRAGMA user_version').get()).toEqual({ user_version: 3 })
       } finally { checked.close() }
     } finally { rmSync(snapshotRoot, { recursive: true, force: true }) }
 
     const status = await api(h, token, 'GET', '/api/data/status')
-    expect(status.json.data).toMatchObject({ schema_version: 2, storage: { writable: true }, active_job: null })
+    expect(status.json.data).toMatchObject({ schema_version: 3, storage: { writable: true }, active_job: null })
     expect(status.json.data.backups.count).toBeGreaterThanOrEqual(1)
   })
 
@@ -732,7 +732,7 @@ describe('AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and resto
     // Same-environment restore by backup_id.
     const same = await startRestore(source.h, source.token, { backup_id: backup.result.backup_id })
     expect(same).toMatchObject({ state: 'done', phase: 'done' })
-    expect(same.result).toMatchObject({ source: 'backup_id', backup_id: backup.result.backup_id, schema_version: 2, migrated_from: null })
+    expect(same.result).toMatchObject({ source: 'backup_id', backup_id: backup.result.backup_id, schema_version: 3, migrated_from: null })
     expect(same.result.files_restored).toBeGreaterThanOrEqual(1)
     expect(same.result.bytes_restored).toBeGreaterThan(0)
     expect(same.result.pre_restore_snapshot).toMatch(/^pre-restore-/)
@@ -762,7 +762,7 @@ describe('AC-EXP-04/05/06 / AC-HOST-03 / AC-DATA-06 in-app full backup and resto
       expect((await api(fresh, freshToken, 'GET', '/api/companion/bootstrap')).json.data.subjects).toEqual([])
       const uploaded = await startRestore(fresh, freshToken, zip)
       expect(uploaded).toMatchObject({ state: 'done' })
-      expect(uploaded.result).toMatchObject({ source: 'upload', backup_id: null, schema_version: 2 })
+      expect(uploaded.result).toMatchObject({ source: 'upload', backup_id: null, schema_version: 3 })
       expect((await api(fresh, freshToken, 'GET', '/api/auth/me')).json.user.name).toBe('Ada In-App')
       const state = (await api(fresh, freshToken, 'GET', '/api/companion/bootstrap')).json.data
       expect(state.subjects.map((s: any) => s.title)).toEqual(['In-app Backup Course'])

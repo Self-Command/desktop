@@ -438,6 +438,11 @@ describe('building a course from an uploaded zip', () => {
 
     const eventsLog = h.host.log.query({ kind: 'folder' }).events
     expect(eventsLog.some((e) => e.action === 'build' && e.outcome === 'ok' && e.source === 'upload' && typeof e.course_id === 'number')).toBe(true)
+
+    // The build is a persisted job with the course it made (DEV-127).
+    const buildJob = (await api(h, token, 'GET', '/api/jobs?kind=folder.build')).json.data[0]
+    expect(buildJob).toMatchObject({ state: 'done', phase: 'done', detail: { title: 'Data Structures', origin: 'upload' } })
+    expect(buildJob.result).toMatchObject({ course_id: course.id, subject_id: subject.id })
   })
 
   it('keeps the chat-level errors for an unknown token and for a failed build', async () => {
@@ -450,6 +455,11 @@ describe('building a course from an uploaded zip', () => {
     expect(uploaded.status).toBe(201)
     const failed = parseEvents((await askFolder(h, token, uploaded.json.data.id, uploaded.json.data.title)).text).find((e) => e.event === 'done')!
     expect(failed.data.message.text).toContain("couldn't finish building")
+    // A failed build is a failed job with its reason (DEV-127).
+    const failedJob = (await api(h, token, 'GET', '/api/jobs?kind=folder.build')).json.data[0]
+    expect(failedJob).toMatchObject({ state: 'failed', detail: { origin: 'upload' } })
+    expect(failedJob.error).toMatchObject({ code: 'build_failed', retryable: true })
+    expect(failedJob.error.message).toContain('stopped before it finished')
   })
 })
 
