@@ -1,0 +1,6 @@
+﻿
+> @bilimind/web@1.1.0 build C:\Users\BY9700\multica_workspaces\by9700-80b16ecd9b61\dev-106-7262365e19f8\workdir\desktop\apps\web
+> node scripts/build.mjs
+
+dist/main.cjs 5106 KB
+dist/folder-worker.cjs 5462 KB

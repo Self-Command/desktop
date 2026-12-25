@@ -107,6 +107,7 @@ const capture = useCapture()
 const toast = useToast()
 // Exports.
 const exp = useExport()
+const { t } = useI18n()
 const api = useApi()
 const ai = useAi()
 const { quiet } = useQuietAi()
@@ -1285,8 +1286,11 @@ const actions = computed<MenuAction[]>(() => {
     })
   }
   list.push({ label: 'Icon and colour…', icon: 'image', run: () => (lookOpen.value = true) })
-  // Exports: the whole course as one zip, as on its card on the shelf.
+  // Exports: the whole course as one zip, as on its card on the shelf, then the
+  // host's offline single-file page and calendar file (DEV-106).
   list.push({ label: 'Download this course', icon: 'download', run: () => void exp.course(s) })
+  list.push({ label: t('selfhosted.m4.export.offlineCourse'), icon: 'download', run: () => void exp.offlineCourse(s) })
+  list.push({ label: t('selfhosted.m4.export.calendar'), icon: 'calendar', run: () => void exp.calendar(s.id) })
   list.push(
     archived.value
       ? { label: 'Restore to the shelf', icon: 'refresh', run: () => void unarchive() }
