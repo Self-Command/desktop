@@ -1,0 +1,31 @@
+
+ RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-121-9db168775a08/workdir/desktop/apps/web
+
+ ✓ test/m5b-acceptance.test.ts > AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration, annotated_media, video, resource, exam) > current main catalog: five types are disabled and the three voice types are filtered out of the writer 3ms
+ ✓ test/m5b-acceptance.test.ts > AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration, annotated_media, video, resource, exam) > generation on main filters the three voice types out of the written lesson and keeps a complete, non-empty lesson 2348ms
+ ✓ test/m5b-acceptance.test.ts > AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration, annotated_media, video, resource, exam) > a reply naming a disabled type is refused by the response schema, so those five never reach a lesson 2740ms
+ ✓ test/m5b-acceptance.test.ts > AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration, annotated_media, video, resource, exam) > AC-CRT-13 gap (DEV-123): the no-service exam block is generated when the model writes it 1341ms
+ ✓ test/m5b-acceptance.test.ts > AC-CRT-13 hosted block types (audio, speaking, dialogue, illustration, annotated_media, video, resource, exam) > AC-CRT-13 gap (DEV-123): the writer accepts voice and illustration blocks when the capability is configured 1135ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech and illustration endpoints > probe on current main: every runtime endpoint answers 404 "Not found." (no unconfigured envelope, no retry hint) 506ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech and illustration endpoints > AC-AI-14 gap: GET /api/audio/voices returns configured voices or an explicit unconfigured retryable error 464ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech and illustration endpoints > AC-AI-14 gap: POST /api/audio/tts returns real audio or an explicit unconfigured reason (never a 404 or a fake clip) 842ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech and illustration endpoints > AC-AI-15 gap: POST /api/speech/transcribe returns a transcript or an explicit unconfigured retryable error 978ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech and illustration endpoints > AC-AI-14 gap: POST /api/speech/dialogue answers in character with the text model 1030ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-12 / AC-AI-14 / AC-AI-15 / AC-HOST-07..09 hosted voice, speech and illustration endpoints > AC-AI-12 gap: POST /api/blocks/:id/illustration answers the illustration contract for the owner (ready / generating / unavailable with reason and message) 1733ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-16 / AC-HOST-10 image understanding with the configured model service > vision-capable provider: an attached image reaches the model as an image_url content part and the answer is saved 1551ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-16 / AC-HOST-10 image understanding with the configured model service > text-only provider: an image attachment is refused with unsupported_capability, retryable and the settings path; a retry succeeds 575ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-16 / AC-HOST-10 image understanding with the configured model service > timetable photo import refuses every image with a text-only wording even though a vision provider is configured 465ms
+ ✓ test/m5b-acceptance.test.ts > AC-AI-16 / AC-HOST-10 image understanding with the configured model service > AC-AI-16 gap: timetable photo import accepts an image when a vision-capable provider is configured 694ms
+ ✓ test/m5b-acceptance.test.ts > AC-DATA-01 object persistence > every object class is stored in the self-hosted data root and survives a restart 2085ms
+ ✓ test/m5b-acceptance.test.ts > AC-DATA-02 lifecycle matrix > every object class survives write -> read -> re-login -> logout/login -> restart -> upgrade (unversioned schema migration) 2296ms
+ ✓ test/m5b-acceptance.test.ts > AC-HOST-11 README "Not here" checklist probes on current main > search, calendar-link ingest and backups answer on main; the classes/share surface does not 761ms
+ ✓ test/m5b-acceptance.test.ts > AC-DATA-05 long-running operations > lesson generation shows a live draft while writing, a failure gives a reason, a retry completes and results are kept 3169ms
+ ✓ test/m5b-acceptance.test.ts > AC-DATA-05 long-running operations > AI chat streams status and deltas; a provider failure is a retryable error event and the retry is saved 2466ms
+ ✓ test/m5b-acceptance.test.ts > AC-DATA-05 long-running operations > AC-DATA-05 gap: transcription and illustration operations report progress and allow retry 525ms
+ ✓ test/m5b-acceptance.test.ts > AC-DATA-05 long-running operations > AC-HOST-01 cross-device consistency > two sessions see the same data and progress; concurrent writes converge without duplicates or lost fields 1654ms
+
+ Test Files  1 passed (1)
+      Tests  13 passed | 9 expected fail (22)
+   Start at  09:25:38
+   Duration  35.69s (tests 83%, import 9%, transform 8%)
+
