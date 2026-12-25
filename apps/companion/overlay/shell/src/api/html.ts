@@ -10,10 +10,13 @@ const NAMED_ENTITIES: Record<string, string> = {
 }
 
 const DROPPED = 'script|style|noscript|template|svg|iframe|object'
+const DROPPED_EMBEDDED = 'noscript|template|svg|iframe|object'
 const BLOCKS = 'address|article|aside|blockquote|br|caption|dd|details|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul'
 // Attributes may carry `>` inside quotes; a tag only ends at an unquoted `>`.
 const ATTRS = `(?:[^>"']|"[^"]*"|'[^']*')*`
 const DROPPED_PAIR = new RegExp(`<(${DROPPED})\\b${ATTRS}>[\\s\\S]*?<\\/\\1\\s*>`, 'gi')
+// Left open, these swallow the rest of the page unless the tag is self-closing.
+const DROPPED_UNCLOSED = new RegExp(`<(?:${DROPPED_EMBEDDED})\\b${ATTRS}(?<!\\/)>[\\s\\S]*$`, 'gi')
 const DROPPED_TAG = new RegExp(`<\\/?(?:${DROPPED}|embed)\\b${ATTRS}>`, 'gi')
 const BLOCK_TAG = new RegExp(`<\\/?(?:${BLOCKS})\\b${ATTRS}>`, 'gi')
 const ANY_TAG = new RegExp(`<\\/?[a-zA-Z]${ATTRS}>`, 'g')
@@ -73,6 +76,8 @@ export function extractHtml(bytes: Buffer): HtmlText {
   page = page.replace(DROPPED_PAIR, '\n')
   // An unclosed script/style swallows the rest of the page, as it does in a browser.
   page = page.replace(new RegExp(`<(script|style)\\b${ATTRS}>[\\s\\S]*$`, 'gi'), '\n')
+  // The same for the other dropped elements when left open; `<svg/>` is closed and has no content.
+  page = page.replace(DROPPED_UNCLOSED, '\n')
   page = page.replace(DROPPED_TAG, '\n')
   const title = textOf(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(page)?.[1] ?? '')
   const body = new RegExp(`<body\\b${ATTRS}>([\\s\\S]*?)(?:<\\/body\\s*>|$)`, 'i').exec(page)

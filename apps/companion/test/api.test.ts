@@ -326,6 +326,75 @@ describe('files', () => {
     expect(readFileSync(join(t.store.filesDir, fragment.data.meta.path), 'utf8')).toBe('Fragment\n\nStill readable')
   })
 
+  it('drops the content of unclosed svg, template, noscript, iframe and object elements', async () => {
+    const repro = await t.call('POST', '/companion/items/upload', form('<html><body><p>Visible</p><svg><text>SVG HIDDEN</text></body></html>', 'repro.html'))
+    expect(repro.status).toBe(201)
+    expect(readFileSync(join(t.store.filesDir, repro.data.meta.path), 'utf8')).toBe('Visible')
+
+    for (const tag of ['svg', 'template', 'noscript', 'iframe', 'object']) {
+      const page = `<html><body><p>Visible</p><${tag}><p>${tag} HIDDEN</p></body></html>`
+      const res = await t.call('POST', '/companion/items/upload', form(page, `unclosed-${tag}.html`))
+      expect(res.status, tag).toBe(201)
+      const text = readFileSync(join(t.store.filesDir, res.data.meta.path), 'utf8')
+      expect(text, tag).toBe('Visible')
+      expect(text, tag).not.toContain('HIDDEN')
+    }
+  })
+
+  it('keeps the text after a self-closing dropped element', async () => {
+    for (const tag of ['svg', 'template', 'noscript', 'iframe', 'object']) {
+      const page = `<html><body><p>Before</p><${tag} /><p>After ${tag}</p></body></html>`
+      const res = await t.call('POST', '/companion/items/upload', form(page, `self-closing-${tag}.html`))
+      expect(res.status, tag).toBe(201)
+      expect(readFileSync(join(t.store.filesDir, res.data.meta.path), 'utf8'), tag).toBe(`Before\n\nAfter ${tag}`)
+    }
+    for (const page of [
+      '<html><body><svg/><p>Visible</p></body></html>',
+      '<html><body><iframe src="x"/><p>Visible</p></body></html>',
+      '<html><body><object data="x"/><p>Visible</p></body></html>',
+    ]) {
+      const res = await t.call('POST', '/companion/items/upload', form(page, 'tight.html'))
+      expect(res.status, page).toBe(201)
+      expect(readFileSync(join(t.store.filesDir, res.data.meta.path), 'utf8'), page).toBe('Visible')
+    }
+  })
+
+  it('extracts a UTF-16 HTML document instead of sniffing its BOM as an MP3 frame', async () => {
+    const page = '<!doctype html><html><head><title>UTF-16</title></head><body><p>UTF-16 body</p></body></html>'
+    const utf16be = (text: string) => {
+      const le = Buffer.from(text, 'utf16le')
+      for (let i = 0; i < le.length; i += 2) { const b = le[i]!; le[i] = le[i + 1]!; le[i + 1] = b }
+      return le
+    }
+    for (const [name, bytes] of [
+      ['le.html', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(page, 'utf16le')])],
+      ['be.html', Buffer.concat([Buffer.from([0xfe, 0xff]), utf16be(page)])],
+    ] as const) {
+      const res = await t.call('POST', '/companion/items/upload', form(bytes, name))
+      expect(res.status, name).toBe(201)
+      expect(res.data, name).toMatchObject({ kind: 'file', title: name, meta: { mime: 'text/plain', source_mime: 'text/html', extracted: true } })
+      expect(readFileSync(join(t.store.filesDir, res.data.meta.path), 'utf8'), name).toBe('UTF-16\nUTF-16 body')
+    }
+    // UTF-16 HTML bytes are recognised whatever the extension says; `<script>`-led content stays refused.
+    const disguised = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('<!doctype html><html><body><p>UTF-16 as text</p></body></html>', 'utf16le')])
+    const txt = await t.call('POST', '/companion/items/upload', form(disguised, 'notes.txt'))
+    expect(txt.status).toBe(201)
+    expect(readFileSync(join(t.store.filesDir, txt.data.meta.path), 'utf8')).toBe('UTF-16 as text')
+    const scriptLed = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('<script>alert(1)</script><p>hi</p>', 'utf16le')])
+    expect((await t.call('POST', '/companion/items/upload', form(scriptLed, 'script.html'))).status).toBe(422)
+  })
+
+  it('still recognises real MP3 files by ID3 tag or Layer III frame sync', async () => {
+    const id3 = Buffer.concat([Buffer.from('ID3'), Buffer.from([0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])])
+    const frame = Buffer.from([0xff, 0xfb, 0x90, 0x64, 0x00, 0x00, 0x00, 0x00])
+    for (const [label, bytes] of [['id3', id3], ['frame', frame]] as const) {
+      const res = await t.call('POST', '/companion/items/upload', form(bytes, `${label}.mp3`))
+      expect(res.status, label).toBe(201)
+      expect(res.data, label).toMatchObject({ kind: 'file', title: `${label}.mp3`, meta: { mime: 'audio/mpeg' } })
+      expect(res.data.meta.path, label).toMatch(/\.mp3$/)
+    }
+  })
+
   it('refuses SVG, script-led, script-only, empty and undecodable HTML with a reason and creates no item', async () => {
     const before = (await t.get('/companion/items')).data.length
     const cases: [string, string, RegExp][] = [
