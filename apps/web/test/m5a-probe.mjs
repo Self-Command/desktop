@@ -1,6 +1,6 @@
 // Route probe for the M5 acceptance A slice (DEV-120): prints what the built web host answers for every M5 route
-// the exported SPA and its clients call (single-user surfaces, public/share pages, plan/usage, notifications,
-// course logo). Reads only; no assertions, no external network. The verdicts are in
+// the exported SPA and its clients call (single-user surfaces, public/share pages, plan/usage, notifications, share
+// lifecycle). Reads only; no assertions, no external network. The verdicts are in
 // docs/qa/m5a-acceptance-report.md and guarded by m5a-acceptance.test.ts / e2e-m5a.mjs.
 // Run: node apps/web/test/m5a-probe.mjs
 import { spawn } from 'node:child_process'
@@ -70,24 +70,16 @@ try {
     preview: 'Probe body', meta: { template: 'blank', props: { fresh: true } }, source: 'made',
   })
 
+  console.log('--- authenticated: single-user surfaces, plan state, absent hosted routes ---')
   const authed = [
     ['GET', '/auth/me'],
+    ['GET', '/companion/single-user'],
     ['GET', '/companion/usage'],
     ['GET', '/allowance'],
     ['GET', '/notifications'],
     ['GET', '/companion/spending'],
     ['GET', '/companion/bootstrap'],
     ['GET', `/companion/subjects/${subjectId}`],
-    ['POST', `/companion/subjects/${subjectId}/share`, {}],
-    ['GET', `/companion/subjects/${subjectId}/share`],
-    ['POST', `/companion/subjects/${subjectId}/logo`, {}],
-    ['GET', `/companion/subjects/${subjectId}/logo`],
-    ['GET', `/companion/shares/${shareId}`],
-    ['POST', `/companion/shares/${shareId}/code`, {}],
-    ['POST', '/companion/shares/join/abc123', {}],
-    ['DELETE', `/companion/shares/${shareId}/membership`],
-    ['POST', `/companion/shares/${shareId}/items`, { item_id: itemId }],
-    ['POST', `/companion/shares/${shareId}/cards`, { card_ids: [] }],
     ['GET', '/companion/orgs'],
     ['GET', '/organizations'],
     ['GET', '/companion/organizations'],
@@ -100,19 +92,36 @@ try {
     ['GET', '/companion/orders'],
     ['GET', '/companion/invoices'],
     ['POST', '/companion/checkout', {}],
+    ['POST', '/billing/topup', {}],
     ['POST', '/notifications/1/read', {}],
   ]
-  console.log('--- authenticated ---')
   for (const [method, path, body] of authed) {
     const r = await call(method, path, body)
-    const shown = path === '/companion/subjects' ? '(skip echo)' : path
-    console.log(`${method} ${shown} -> ${r.status} ${r.text.replace(/\s+/g, ' ').slice(0, 180)}`)
+    console.log(`${method} ${path} -> ${r.status} ${r.text.replace(/\s+/g, ' ').slice(0, 180)}`)
+  }
+
+  console.log('--- share lifecycle: create, read-only public card, join refusal, rotate, turn off ---')
+  const made = await call('POST', `/companion/subjects/${subjectId}/share`, {})
+  const share = made.json?.data
+  console.log(`POST /companion/subjects/:id/share -> ${made.status} code=${share?.code ?? ''} url=${share?.url ?? ''}`)
+  if (share) {
+    console.log(`GET /companion/shares/:id -> ${(await call('GET', `/companion/shares/${share.id}`)).status}`)
+    const pub = await call('GET', `/public/shares/${encodeURIComponent(share.code)}`, undefined, null)
+    console.log(`GET /public/shares/:code (no auth) -> ${pub.status} ${pub.text.replace(/\s+/g, ' ').slice(0, 140)}`)
+    const joined = await call('POST', `/companion/shares/join/${encodeURIComponent(share.code)}`, {})
+    console.log(`POST /companion/shares/join/:code -> ${joined.status} ${joined.text.replace(/\s+/g, ' ').slice(0, 140)}`)
+    const rotated = await call('POST', `/companion/shares/${share.id}/code`, {})
+    const oldCode = await call('GET', `/public/shares/${encodeURIComponent(share.code)}`, undefined, null)
+    console.log(`POST /companion/shares/:id/code -> ${rotated.status} ; old code -> ${oldCode.status}`)
+    const off = await call('DELETE', `/companion/shares/${share.id}`)
+    const afterOff = await call('GET', `/public/shares/${encodeURIComponent(rotated.json?.data?.code ?? '')}`, undefined, null)
+    console.log(`DELETE /companion/shares/:id -> ${off.status} ; rotated code -> ${afterOff.status}`)
   }
 
   console.log('--- signed out ---')
   const anon = [
     ['GET', '/public/shares/abc123'],
-    ['GET', '/public/shares/' + shareId],
+    ['GET', '/public/shares/not-a-real-code'],
     ['GET', `/companion/shares/${shareId}`],
     ['POST', '/companion/shares/join/abc123', {}],
     ['GET', `/companion/items/${itemId}`],
@@ -123,7 +132,7 @@ try {
     console.log(`${method} ${path} -> ${r.status} ${r.text.replace(/\s+/g, ' ').slice(0, 180)}`)
   }
   console.log('--- spa page routes (HTTP status only; SPA fallback) ---')
-  for (const p of ['/shared/abc123', '/join/abc123', '/app/class/' + shareId, '/app/settings?section=team', '/app/settings?section=plan', `/p/operator/m5-probe-course`, '/app/p/' + itemId]) {
+  for (const p of ['/shared/abc123', '/join/abc123', '/app/class/' + subjectId, '/app/settings?section=team', '/app/settings?section=plan', `/p/operator/m5-probe-course`, '/app/p/' + itemId]) {
     for (const [who, auth] of [['anon', null], ['authed', token]]) {
       const res = await fetch(`${base}${p}`, { headers: auth ? { authorization: `Bearer ${auth}` } : {} })
       console.log(`GET ${p} (${who}) -> ${res.status} ${res.headers.get('content-type') || ''}`)

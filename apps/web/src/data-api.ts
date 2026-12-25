@@ -26,6 +26,8 @@ const ok = (data: unknown, status = 200): Response => json({ data }, status)
 export interface DataFaults {
   /** Tests only: fail right after the restored data is installed but before the store reopens. */
   restoreInstall?: boolean
+  /** Tests only: fail right after delete-all's wipe has committed, before the job can report success. */
+  deleteAfterWipe?: boolean
 }
 
 export interface DataApiDeps {
@@ -43,7 +45,7 @@ export interface DataApiDeps {
   db(): DatabaseSync
   closeStore(): void
   openStore(options?: { seed?: boolean }): void
-  /** Make in-flight writer/folder work stale before a delete-all wipes the tables (the store's epoch moves). */
+  /** Make in-flight writer/folder work stale once a delete-all's wipe has committed (the store's epoch moves). */
   invalidateStore?(): void
   sessionOf(token: string | null): { tokenHash: string; expiresAt: string } | null
 }
@@ -261,16 +263,21 @@ export function createDataApi(deps: DataApiDeps) {
       try {
         update({ phase: 'wipe', percent: 5 })
         await tick()
-        // Work that started earlier (a lesson write, a folder build) must stop writing before the tables go: it
-        // must not bring a job row — or the deleted lesson's title — back after the wipe.
-        deps.invalidateStore?.()
+        // Work that started earlier (a lesson write, a block rewrite, a folder build) must stop writing once the
+        // tables are gone: it must not bring a job row — or the deleted lesson's title — back after the wipe. Marking
+        // it stale only when the wipe commits keeps a failed delete from stranding that work mid-flight: the tables
+        // are intact, so it finishes normally.
         const result = deleteAllData({
           db: deps.db(),
           dataDir: deps.dataDir,
           configDir: deps.configDir,
           backupsDir: deps.backupsDir,
           keepSession: session,
+          onWiped: () => { deps.invalidateStore?.() },
         })
+        if (deps.faults?.deleteAfterWipe) {
+          throw new HttpError(500, 'delete_failed', 'Deleting all data did not finish: injected failure after the wipe.', { retryable: true })
+        }
         jobs.reload()
         update({ phase: 'cleanup', percent: 95 })
         deps.log.record({ kind: 'data', action: 'delete-all', outcome: 'ok', files: result.deleted.files, bytes: result.deleted.bytes, backups: result.deleted.backups })
