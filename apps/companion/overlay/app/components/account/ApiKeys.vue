@@ -3,6 +3,7 @@ import type { MenuAction } from '~/components/ui/Menu.vue'
 import { ApiError, toApiError } from '~/composables/useApi'
 import type { Credential } from '~/composables/useCredentials'
 import { canSignInWithOpenRouter, startOpenRouterSignIn } from '~/companion/openrouter'
+import { storageFailureText } from '~/companion/storage-error'
 
 /**
  * Bring your own key. A learner who hands over their own model key gets lessons and
@@ -265,6 +266,11 @@ async function submit(): Promise<void> {
       }
       return
     }
+    const storage = storageFailureText(error)
+    if (storage) {
+      addError.value = storage
+      return
+    }
     if (isCustom.value) {
       addError.value = `${t('selfhosted.m4.provider.errSave')} ${error.message}`.trim()
     } else {
@@ -278,8 +284,10 @@ async function activate(item: CredentialRow): Promise<void> {
   try {
     await credentials.activate(item.id)
     toast.success(t('selfhosted.m4.provider.switched'))
-  } catch {
-    toast.error(t('selfhosted.m4.provider.errSwitch'))
+  } catch (raw) {
+    const storage = storageFailureText(raw)
+    const fallback = t('selfhosted.m4.provider.errSwitch')
+    toast.error(storage ? { title: fallback, body: storage } : fallback)
   }
 }
 
@@ -287,8 +295,9 @@ async function remove(item: CredentialRow): Promise<void> {
   try {
     await credentials.remove(item.id)
     toast.info('Key removed.')
-  } catch {
-    toast.error('Could not remove that key.')
+  } catch (raw) {
+    const storage = storageFailureText(raw)
+    toast.error(storage ? { title: 'Could not remove that key.', body: storage } : 'Could not remove that key.')
   }
 }
 
