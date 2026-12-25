@@ -795,7 +795,15 @@ try {
       planText.includes('Local (single user)') &&
       planText.includes('None — nothing is billed here.') &&
       planText.includes('Today: $0.42 · This week: $3.10'))
-    check('Plan & billing renders no upgrade, buy, checkout or price', !/Upgrade|Buy credits|Checkout|\$\d+(\.\d+)?\s*\/\s*(month|mo|year)/i.test(planText))
+    // The self-hosted page names the hosted "Upgrades and credit packs" section in prose; what must be absent is a
+    // purchase/checkout control or a price. Check the controls themselves, not the explanatory copy.
+    const planControls = (await page.locator('main button, main a').allInnerTexts()).map((t) => t.trim()).filter(Boolean)
+    check('Plan & billing renders no upgrade, buy, checkout or price control',
+      planText.includes('Upgrades and credit packs') &&
+      planText.includes("They don't apply to this self-hosted instance") &&
+      !/\$\d+(\.\d+)?\s*\/\s*(month|mo|year)/i.test(planText) &&
+      !planControls.some((t) => /upgrade|buy|purchase|checkout|subscribe|add credits|top up|pay\b/i.test(t)),
+      planControls.join('|'))
     await page.getByRole('link', { name: 'View usage' }).click()
     await page.waitForURL((url) => url.searchParams.get('section') === 'usage', { timeout: 10_000 })
     await page.goto(`${base}/app/settings?section=plan`)
