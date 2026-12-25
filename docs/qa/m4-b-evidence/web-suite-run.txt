@@ -1,13 +1,13 @@
-
-> @bilimind/web@1.1.0 test C:\Users\BY9700\multica_workspaces\by9700-80b16ecd9b61\dev-87-4e8f03347a3e\workdir\desktop\apps\web
+﻿
+> @bilimind/web@1.1.0 test C:\Users\BY9700\multica_workspaces\by9700-80b16ecd9b61\dev-87-99d6534b11bd\workdir\desktop\apps\web
 > node scripts/ensure-merged.mjs && vitest run
 
 
- RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-87-4e8f03347a3e/workdir/desktop/apps/web
+ RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-87-99d6534b11bd/workdir/desktop/apps/web
 
 
- Test Files  14 passed (14)
-      Tests  208 passed | 2 expected fail (210)
-   Start at  05:25:52
-   Duration  47.79s (tests 76%, import 18%, transform 6%)
+ Test Files  16 passed (16)
+      Tests  232 passed | 1 expected fail (233)
+   Start at  09:26:25
+   Duration  45.21s (tests 73%, import 15%, transform 12%)
 

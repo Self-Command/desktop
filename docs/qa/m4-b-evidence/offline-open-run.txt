@@ -1,4 +1,4 @@
-PASS the seeded sample course is present  Learning how to learn
+﻿PASS the seeded sample course is present  Learning how to learn
 PASS export answers 200 HTML as an attachment  status=200 disposition=attachment; filename="Learning how to learn - offline.html"; filename*=UTF-8''Learning%20how%20to%20learn%20%E2%80%93%20offline.html
 PASS the self-hosted server is stopped
 PASS home renders the course title from file://  LEARNING HOW TO LEARN

@@ -1,0 +1,13 @@
+﻿
+> @bilimind/companion@1.1.0 test C:\Users\BY9700\multica_workspaces\by9700-80b16ecd9b61\dev-87-99d6534b11bd\workdir\desktop\apps\companion
+> node scripts/merge.mjs && vitest run
+
+
+ RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-87-99d6534b11bd/workdir/desktop/apps/companion
+
+
+ Test Files  19 passed (19)
+      Tests  307 passed (307)
+   Start at  09:38:20
+   Duration  94.05s (import 59%, tests 27%, transform 14%, worker 1%)
+
