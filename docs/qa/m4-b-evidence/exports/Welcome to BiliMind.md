@@ -12,7 +12,7 @@ The [chat](/app/chat) answers questions and makes things for you: a course on an
 
 ## Courses
 
-A course is a path of topics, and each topic is a lesson you read, answer and mark up. The sample course, [Learning how to learn](/app/courses/763b605c-80c7-4b3d-b713-89f2c25f4a44), has its first two lessons written; they take about fifteen minutes each and make everything else here work better. Make your own course from the chat, or from [Courses](/app/courses).
+A course is a path of topics, and each topic is a lesson you read, answer and mark up. The sample course, [Learning how to learn](/app/courses/cd4f2ee6-90ff-42af-9947-d0705a732f8d), has its first two lessons written; they take about fifteen minutes each and make everything else here work better. Make your own course from the chat, or from [Courses](/app/courses).
 
 ## Notes
 
@@ -20,7 +20,7 @@ A course is a path of topics, and each topic is a lesson you read, answer and ma
 
 A note stays in [My notes](/app/notes) until you file it into a course yourself. Here is a whiteboard to start from:
 
-[How learning sticks](/app/b/1c6dacd2-7cf0-4878-9758-fda5e58ec774)
+[How learning sticks](/app/b/103fe2de-4bb6-4cd1-9825-3fd4d1c8db3f)
 
 ## Flashcards
 

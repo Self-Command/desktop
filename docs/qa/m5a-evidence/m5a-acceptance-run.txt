@@ -1,0 +1,9 @@
+
+ RUN  v5.0.3 C:/Users/BY9700/multica_workspaces/by9700-80b16ecd9b61/dev-120-afa652c6686c/workdir/desktop/apps/web
+
+
+ Test Files  1 passed (1)
+      Tests  6 passed | 3 expected fail (9)
+   Start at  01:11:55
+   Duration  16.49s (import 58%, tests 24%, transform 18%)
+

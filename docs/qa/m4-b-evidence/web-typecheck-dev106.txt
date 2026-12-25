@@ -1,4 +1,0 @@
-﻿
-> @bilimind/web@1.1.0 typecheck C:\Users\BY9700\multica_workspaces\by9700-80b16ecd9b61\dev-106-7262365e19f8\workdir\desktop\apps\web
-> node scripts/ensure-merged.mjs && tsc -p tsconfig.json --noEmit
-
