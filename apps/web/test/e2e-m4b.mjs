@@ -12,7 +12,7 @@
 // Env: M4B_EVIDENCE_DIR (default docs/qa/m4-b-evidence) for screenshots and downloaded exports; M4B_SCREENSHOTS=0
 // to skip them. Under CI (CI=true) or BILIMIND_E2E_STRICT=1, a skipped browser run fails instead of passing.
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -181,6 +181,9 @@ try {
     // Seed the data the exports and the settings have to reflect.
     const seededCred = await api('POST', '/credentials', { body: { provider: 'deepseek', key: KEY } })
     if (seededCred.status !== 201) throw new Error(`seeding the preset key failed: ${seededCred.status} ${seededCred.text.slice(0, 120)}`)
+    // Same defaults as the host, written to config/config.json so a full backup carries settings too.
+    const seededCaps = await api('PUT', '/companion/spending/caps', { body: { run_usd: 1, day_usd: 2 } })
+    if (seededCaps.status !== 200) throw new Error(`seeding the spending caps failed: ${seededCaps.status} ${seededCaps.text.slice(0, 120)}`)
     await post('/companion/deadlines', { subject_id: subject.id, kind: 'quiz', title: 'M4 Quiz', due_at: wire(Date.now() + 86_400_000) })
     await post('/companion/plan-tasks', { id: uuid(), date: localDayKey(0), kind: 'own', title: 'M4 task', minutes: 15, subject_id: subject.id, position: 50 })
     await post('/companion/cards', { id: uuid(), subject_id: subject.id, front: 'M4 card front', back: 'M4 card back', due_at: wire(Date.now() - 3_600_000) })
@@ -503,15 +506,6 @@ try {
       await deleteDialog.waitFor({ state: 'detached', timeout: 10_000 })
       const subjectsAfter = (await api('GET', '/companion/subjects')).json.data.length
       check('AC-EXP-07 keeping the account leaves all data in place', subjectsAfter > 0)
-
-      // Full backup on the current branch: DEV-90 is not in main yet -> a clear retryable error and no download.
-      const noPart = pageA.waitForEvent('download', { timeout: 2_500 }).catch(() => null)
-      await pageA.getByRole('button', { name: 'Download full backup' }).click()
-      const backupErrorShown = await pageA.getByText("The backup couldn't be made. Nothing was changed. Try again.").first().waitFor({ timeout: 10_000 }).then(() => true).catch(() => false)
-      const unexpected = await noPart
-      const retryVisible = await pageA.getByRole('button', { name: 'Try again' }).first().isVisible().catch(() => false)
-      check('AC-EXP-04/08 full backup without DEV-90 shows a clear retryable error and delivers no file', backupErrorShown && unexpected === null && retryVisible, unexpected ? `download ${unexpected.suggestedFilename()}` : `error=${backupErrorShown} retry=${retryVisible}`)
-      await shot(pageA, '10-settings-account-full-backup-error')
     })
 
     // -------- Page exports: Word, Markdown, plain text, print-to-PDF (AC-EXP-01/02) --------
@@ -970,6 +964,128 @@ try {
       await shot(t, '24-tablet-settings-preferences')
       check('tablet settings page has no horizontal overflow', tabletOverflow === false)
       await tablet.close()
+    })
+
+    // -------- Data management: real full backup → restore → delete-all (AC-EXP-04..08, AC-SET-06/09, AC-HOST-03, AC-DATA-06/10) --------
+    await runSection('data-management', async () => {
+      const preBootstrap = (await api('GET', '/companion/bootstrap')).json.data
+      const preName = (await api('GET', '/auth/me')).json.user.name
+      const preCredentials = (await api('GET', '/credentials')).json.data
+      const titleList = (data) => [...data.subjects.map((s) => s.title)].sort()
+      const idList = (rows) => rows.map((r) => r.id).sort()
+      const preTitles = titleList(preBootstrap)
+      const preItems = idList(preBootstrap.items)
+      const preCards = idList(preBootstrap.cards)
+      const preDeadlines = idList(preBootstrap.deadlines)
+
+      // Full backup through Settings → Account: real job, real zip download.
+      await pageA.goto(`${base}/app/settings?section=account`)
+      await pageA.getByRole('heading', { level: 2, name: 'Profile' }).waitFor({ timeout: 20_000 })
+      const backup = await downloadFrom(() => pageA.getByRole('button', { name: 'Download full backup' }).click(), 45_000)
+      await pageA.getByText('Backup downloaded.').last().waitFor({ timeout: 20_000 }).catch(() => undefined)
+      let backupNames = []
+      let manifest = null
+      if (backup) {
+        try {
+          const entries = unzipSync(new Uint8Array(backup.bytes))
+          backupNames = Object.keys(entries)
+          manifest = JSON.parse(strFromU8(entries['manifest.json'] ?? new Uint8Array()))
+        } catch { /* asserted below */ }
+      }
+      const uploadedItem = (await api('GET', '/companion/items')).json.data.find((i) => i.title === 'm4-upload.png')
+      check('AC-EXP-04/05 Full backup in Settings downloads a real backup zip with manifest, DB, uploads, config and logs, no secrets',
+        Boolean(backup) && /^bilimind-backup-\d{8}T\d{6}Z\.zip$/.test(backup.name)
+        && backupNames.includes('manifest.json') && backupNames.includes('companion.db')
+        && backupNames.includes('config/config.json') && backupNames.includes('logs/acceptance.jsonl')
+        && backupNames.some((n) => n.startsWith('files/') && n.endsWith('.png'))
+        && !backupNames.includes('auth.json') && !backupNames.includes('keys.json') && !backupNames.includes('master.key')
+        && manifest?.format === 'bilimind-backup/1' && manifest?.secrets_included === false && manifest?.sqlite_user_version === 1
+        && Boolean(uploadedItem),
+        backup ? `${backup.name} entries=${backupNames.length} format=${manifest?.format}` : 'no download')
+      const dataStatus = (await api('GET', '/data/status')).json?.data
+      check('AC-HOST-03 /api/data/status reports the schema and stored backup after the UI backup',
+        Boolean(dataStatus) && dataStatus.schema_version === 1 && dataStatus.storage?.writable === true && dataStatus.active_job === null && dataStatus.backups?.count >= 1,
+        JSON.stringify({ schema: dataStatus?.schema_version, backups: dataStatus?.backups?.count, active: dataStatus?.active_job }))
+      await shot(pageA, '25-settings-account-full-backup')
+
+      // Mutate after the backup so the restore has something to undo.
+      await post('/companion/subjects', { title: 'After Backup' })
+      await api('PATCH', '/auth/profile', { body: { name: 'Grace Hopper' } })
+      check('setup: data changed after the backup', (await api('GET', '/companion/subjects')).json.data.some((s) => s.title === 'After Backup') && (await api('GET', '/auth/me')).json.user.name === 'Grace Hopper')
+
+      // Restore failure path: a corrupt .zip is rejected by the server; the dialog keeps live data and can retry.
+      await pageA.goto(`${base}/app/settings?section=account`)
+      await pageA.getByRole('heading', { level: 2, name: 'Profile' }).waitFor({ timeout: 20_000 })
+      await pageA.getByRole('button', { name: 'Restore from a backup…' }).click()
+      const restoreDialog = pageA.getByRole('dialog')
+      await restoreDialog.getByRole('heading', { name: 'Restore from a backup' }).waitFor({ timeout: 10_000 })
+      await restoreDialog.locator('input[type="file"]').setInputFiles({ name: 'broken-backup.zip', mimeType: 'application/zip', buffer: Buffer.from('PK\x03\x04this is not a real backup') })
+      await restoreDialog.getByText(/broken-backup\.zip/).waitFor({ timeout: 5_000 })
+      await restoreDialog.getByRole('button', { name: 'Restore everything' }).click()
+      const restoreFailed = await restoreDialog.getByText("The backup couldn't be restored. Nothing was changed.").first().waitFor({ timeout: 20_000 }).then(() => true).catch(() => false)
+      const stillMutated = (await api('GET', '/companion/subjects')).json.data.some((s) => s.title === 'After Backup')
+      check('AC-EXP-08 a bad backup shows a clear restore error, keeps the dialog and leaves live data untouched', restoreFailed && stillMutated && (await restoreDialog.getByRole('button', { name: 'Keep everything' }).isEnabled()))
+      await shot(pageA, '26-settings-account-restore-failure')
+
+      // Retry with the real backup: the restore succeeds, reloads and brings the data back to the backup point.
+      await restoreDialog.locator('input[type="file"]').setInputFiles({ name: backup.name, mimeType: 'application/zip', buffer: backup.bytes })
+      await restoreDialog.getByText(new RegExp(backup.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).waitFor({ timeout: 5_000 }).catch(() => undefined)
+      const reloaded = pageA.waitForEvent('framenavigated', (frame) => frame === pageA.mainFrame(), { timeout: 40_000 }).catch(() => null)
+      await restoreDialog.getByRole('button', { name: 'Restore everything' }).click()
+      await pageA.getByText('Backup restored. Reloading…').waitFor({ timeout: 25_000 }).catch(() => undefined)
+      await reloaded
+      await pageA.getByRole('heading', { level: 2, name: 'Profile' }).waitFor({ timeout: 30_000 })
+      const postBootstrap = (await api('GET', '/companion/bootstrap')).json.data
+      const postName = (await api('GET', '/auth/me')).json.user.name
+      const postCredentials = (await api('GET', '/credentials')).json.data
+      const fileAfterRestore = uploadedItem ? (await fetch(`${base}/api/companion-files/${uploadedItem.id}`, { headers: { authorization: `Bearer ${token}` } })).status : 0
+      const preRestoreDirs = existsSync(join(dataDir, 'backups')) ? readdirSync(join(dataDir, 'backups')).filter((n) => n.startsWith('pre-restore-')) : []
+      check('AC-EXP-06/AC-DATA-06 restoring from the downloaded backup brings the backup state back and keeps the session signed in',
+        JSON.stringify(titleList(postBootstrap)) === JSON.stringify(preTitles)
+          && !postBootstrap.subjects.some((s) => s.title === 'After Backup')
+          && postName === preName && postName === 'Operator'
+          && JSON.stringify(idList(postBootstrap.items)) === JSON.stringify(preItems)
+          && JSON.stringify(idList(postBootstrap.cards)) === JSON.stringify(preCards)
+          && JSON.stringify(idList(postBootstrap.deadlines)) === JSON.stringify(preDeadlines)
+          && JSON.stringify(postCredentials.map((c) => [c.provider, c.active, c.last_four])) === JSON.stringify(preCredentials.map((c) => [c.provider, c.active, c.last_four]))
+          && fileAfterRestore === 200 && preRestoreDirs.length >= 1,
+        `titles=${titleList(postBootstrap).join(',')} name=${postName} file=${fileAfterRestore} snapshots=${preRestoreDirs.length}`)
+      await shot(pageA, '27-settings-account-restored')
+
+      // Delete all data for real from Settings → Account.
+      await pageA.getByRole('button', { name: 'Delete my account' }).click()
+      const deleteDialog = pageA.getByRole('dialog')
+      await deleteDialog.getByRole('heading', { name: 'Delete all data on this instance' }).waitFor({ timeout: 10_000 })
+      await deleteDialog.getByLabel('Type DELETE to confirm').fill('DELETE')
+      await deleteDialog.getByRole('button', { name: 'Delete everything' }).click()
+      await pageA.getByText('All data on this instance was deleted.').waitFor({ timeout: 30_000 })
+      await waitPath(pageA, '/app')
+      await pageA.getByText('Get set up').first().waitFor({ timeout: 20_000 }).catch(() => undefined)
+      await pageA.waitForTimeout(800)
+
+      // The UI session survived the delete; sign in again through the API for the checks (other sessions were cleared).
+      const relogin = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) })
+      const freshToken = (await relogin.json()).token
+      const apiAfter = (method, path) => api(method, path, { tok: freshToken })
+      const emptyBootstrap = (await apiAfter('GET', '/companion/bootstrap')).json.data
+      const emptyModules = ['goals', 'subjects', 'slots', 'sessions', 'items', 'topics', 'deadlines', 'cards', 'plan_tasks', 'signals', 'connections', 'checks']
+      const stillSomewhere = emptyModules.filter((key) => (emptyBootstrap[key] ?? []).length > 0)
+      const credsEmpty = (await apiAfter('GET', '/credentials')).json.data.length === 0
+      const backupsEmpty = (await apiAfter('GET', '/data/backups')).json.data.length === 0
+      const backupsDirEmpty = readdirSync(join(dataDir, 'backups')).length === 0
+      const filesEmpty = readdirSync(join(dataDir, 'files')).length === 0
+      const configGone = !existsSync(join(dataDir, 'config', 'config.json'))
+      const keysGone = !existsSync(join(dataDir, 'keys.json'))
+      const authKept = existsSync(join(dataDir, 'auth.json'))
+      const logText = existsSync(join(dataDir, 'logs', 'acceptance.jsonl')) ? readFileSync(join(dataDir, 'logs', 'acceptance.jsonl'), 'utf8') : ''
+      const bodyAfter = await pageA.locator('body').innerText()
+      check('AC-EXP-07/AC-SET-09/AC-DATA-10 Delete my account really deletes all data and files with no residue, keeps sign-in and lands on an empty app',
+        stillSomewhere.length === 0 && credsEmpty && backupsEmpty && backupsDirEmpty && filesEmpty && configGone && keysGone && authKept
+          && (await apiAfter('GET', '/auth/me')).json?.user?.name === 'Operator'
+          && logText.includes('"action":"delete-all"') && !logText.includes('"action":"backup"')
+          && /Get set up/.test(bodyAfter) && !/Learning how to learn/.test(bodyAfter) && /New chat|Today/.test(bodyAfter),
+        `nonEmpty=${stillSomewhere.join(',')} files=${filesEmpty} config=${configGone} keys=${keysGone} auth=${authKept}`)
+      await shot(pageA, '28-settings-account-deleted-empty')
     })
 
     await contextA.close()
