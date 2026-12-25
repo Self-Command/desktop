@@ -359,6 +359,33 @@ describe('files', () => {
     }
   })
 
+  it('does not treat quoted attribute values or title text as unclosed dropped elements', async () => {
+    for (const page of [
+      '<p title="<svg>">Visible</p>',
+      '<p title="<template>">Visible</p>',
+      '<p title="a <object> b">Visible</p>',
+      '<p title="<script>">Visible</p>',
+      "<p title='<iframe src=\"x\">'>Visible</p>",
+    ]) {
+      const res = await t.call('POST', '/companion/items/upload', form(page, 'attr.html'))
+      expect(res.status, page).toBe(201)
+      expect(readFileSync(join(t.store.filesDir, res.data.meta.path), 'utf8'), page).toBe('Visible')
+    }
+
+    // `<title>` is RCDATA: `<svg>` there is text, not an element, so nothing is dropped.
+    const titled = await t.call('POST', '/companion/items/upload', form('<title>Using <svg></title></head><body><p>Visible</p>', 'title.html'))
+    expect(titled.status).toBe(201)
+    expect(readFileSync(join(t.store.filesDir, titled.data.meta.path), 'utf8')).toBe('Using\nVisible')
+
+    // The other RCDATA element, `<textarea>`, behaves the same.
+    const textarea = await t.call('POST', '/companion/items/upload', form('<html><body><textarea>Use <svg> here</textarea><p>Visible</p></body></html>', 'textarea.html'))
+    expect(textarea.status).toBe(201)
+    const areaText = readFileSync(join(t.store.filesDir, textarea.data.meta.path), 'utf8')
+    expect(areaText).toContain('Use')
+    expect(areaText).toContain('Visible')
+    expect(areaText).not.toContain('<')
+  })
+
   it('extracts a UTF-16 HTML document instead of sniffing its BOM as an MP3 frame', async () => {
     const page = '<!doctype html><html><head><title>UTF-16</title></head><body><p>UTF-16 body</p></body></html>'
     const utf16be = (text: string) => {
