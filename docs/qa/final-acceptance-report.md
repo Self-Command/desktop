@@ -3,7 +3,7 @@
 - **日期**：2026-12-25（首轮终验 `2026-12-25T11:03:50Z`–`12:17:55Z`，被验 `0f37abf`，结论「有 blocker（3 项）」；**收尾终复验** 被验 `2930188`，完成 `2026-12-25T14:12:48Z`）
 - **验收人**：@filter（独立验收，未参与实现）
 - **父 issue**：DEV-33 · 本单 DEV-145（Operator 已于 2026-12-25T13:50Z 置 `done`；本报告为收尾核对后的最终判定）
-- **被验 SHA（产品 / 复跑终态）**：`2930188ccab35742d130746630d2c90b6962a96f`（2026-12-25T13:50:05Z 合入 PR #139 / B-1 方案 A；审计时点 13:51Z：open PR = 0）。**审计结束后** PR #140 合入 → 当前 main head `6f4340cc53ebf05b9d213ce08b41e2fbe904ad94`（仅 `.github/workflows/ci.yml`：`e2e-final-del` 接入 web smoke；产品代码与 `2930188` 零差异、open PR = 0）；本报告 PR 基于 `6f4340c`。
+- **被验 SHA（产品 / 复跑终态）**：`2930188ccab35742d130746630d2c90b6962a96f`（2026-12-25T13:50:05Z 合入 PR #139 / B-1 方案 A；审计时点 13:51Z：open PR = 0）。**审计结束后** PR #140 合入 → 当前 main head `6f4340cc53ebf05b9d213ce08b41e2fbe904ad94`（仅 `.github/workflows/ci.yml`：`e2e-final-del` 接入 web smoke；产品代码与 `2930188` 零差异；本报告 PR 创建前 open PR = 0）；本报告 PR 基于 `6f4340c`。
 - **历史分层（verified，`git log`）**：`cdc4ec2`（首轮起点）→ `1ce009d`（#127）→ `1d14d1e`（#130）→ `3f3bf0a`（#125）→ `7d9e6f2`（#113）→ `0f37abf`（#131；首轮终验）→ `d4bb582`（#134）→ `f538ecb`（#132）→ `72b80a0`（#133）→ `eb8fc18`（#138）→ `119d977`（#137）→ `dde22d1`（#136）→ `4e3b4ab`（#135）→ **`2930188`**（#139，最终）。按 SHA 分层的复跑见 §2。
 - **上游基准**：`bilimind/desktop` 的 `main` = `5899658b5b9251c9a1b349f6f52781d9d9c266fd`（= fork `merge-base`）；**`git diff 5899658 2930188 -- apps/companion/exported` 为空**（729 文件，0 增 / 0 删 / 0 改）
 - **AC 口径**：`docs/product/bilimind-self-hosted-web-acceptance-criteria.md`（main，含 R1–R8、R3a/R3b/R4/R6b/R7 的 Operator 确认记录、ADR-009、DEV-122 D4）：**193 条 AC**（179 条属切片验收报告矩阵 + AC-DEL-01..13 + AC-MET-02）
@@ -383,7 +383,7 @@
 
 - **DEV-145 / DEV-33**：Operator 已于 2026-12-25T13:50Z 置 `done`；本轮为收尾核对——在 `2930188` 上重建复跑并更新本报告。
 - **交付状态**：`2930188` 时点 open PR = 0；follow-up（§1.2）中 #132/#133/#134/#135/#136/#137/#138/#139 均已合入 main；本报告更新以 docs-only PR 提交（回链 DEV-145 / DEV-33），不改变产品行为。
-- **`e2e-final-del` 接入 CI**：PR #140（`ci(web): gate final delivery acceptance e2e in web smoke (DEV-145)`）已合入 `6f4340c`：`ci.yml` web smoke 在 `e2e-m5b` 后 / DEV-110 前新增 step（`BILIMIND_E2E_STRICT=1` + `FINAL_DEL_EVIDENCE_DIR`，timeout 15 min 不变）；当前 open PR = 0。
+- **`e2e-final-del` 接入 CI**：PR #140（`ci(web): gate final delivery acceptance e2e in web smoke (DEV-145)`）已合入 `6f4340c`：`ci.yml` web smoke 在 `e2e-m5b` 后 / DEV-110 前新增 step（`BILIMIND_E2E_STRICT=1` + `FINAL_DEL_EVIDENCE_DIR`，timeout 15 min 不变）；本报告 PR 创建前 open PR = 0，PR #141 为本轮唯一 open PR。
 - **非阻塞遗留**：
   1. DEV-146 演练记录的 Docker 级项（Compose+Caddy 干净部署、`rollback.sh --to-image`、公网域名 ACME/真机 HTTPS）保持 unknown，获取方式见 §8 U-1/U-2；Node 路径与升级/回滚已实测。
   2. ADR-009 能力边界：真实 TTS/STT/图像生成与真实视觉调用 unknown（Operator 当前服务不具备），未配置态与 fake 配置态已验（U-5/U-6）。
