@@ -120,8 +120,9 @@ pre-release. The website in `site/` is published to
 GitHub Pages by [.github/workflows/pages.yml](../.github/workflows/pages.yml), which copies the showcase
 courses to `/courses/<slug>/` ([site/scripts/assemble.mjs](../site/scripts/assemble.mjs)).
 
-End-to-end checks: [apps/companion/test/e2e.mjs](../apps/companion/test/e2e.mjs) (`pnpm e2e` after `pnpm spa` and
-`pnpm build`, or with `BILIMIND_E2E_EXE=<packaged app>`). It drives the real app with nothing on screen, against a
+End-to-end checks: [apps/companion/test/e2e.mjs](../apps/companion/test/e2e.mjs) (`pnpm --filter @bilimind/companion e2e`
+after `pnpm --filter @bilimind/companion spa` and `pnpm --filter @bilimind/companion build`, or with
+`BILIMIND_E2E_EXE=<packaged app>`). It drives the real app with nothing on screen, against a
 fake AI provider.
 
 On Ubuntu 24.04 and later, the development Electron stops with "The SUID sandbox helper binary was found, but
